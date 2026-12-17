@@ -11,7 +11,6 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiDownload: vi.fn(), apiFetch: vi.fn() }));
 
 const openGuacamole = vi.fn();
 vi.mock("./guacamole", () => ({
@@ -48,11 +47,11 @@ vi.mock("@xterm/xterm", () => {
   return { Terminal: FakeXTerm };
 });
 
-import { apiFetch } from "@/api/client";
 
 import { TerminalWorkspacePage } from "./TerminalWorkspacePage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 let restoreWebSocket: () => void;
 
 function instance(overrides: Partial<InstancePresentation> = {}): InstancePresentation {
@@ -91,9 +90,9 @@ function currentRange(overrides: Partial<RangePresentation> = {}): CurrentRangeR
     },
     connection_urls: [],
     raes_projection: null,
-    raes_participant_runtime: null,
     lifecycle: null,
     vpn_profile_available: false,
+    scenario_name: null,
   } as CurrentRangeResponse;
 }
 

@@ -16,12 +16,14 @@ PLATFORM_DIR = Path(__file__).resolve().parents[2]
 SHIFTER_DIR = PLATFORM_DIR.parent
 
 
-def test_require_environment_raises_when_unset():
+def test_require_environment_raises_when_unset(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["gunicorn"])
     with pytest.raises(ImproperlyConfigured, match="ENVIRONMENT is required"):
         require_environment({})
 
 
-def test_require_environment_raises_when_blank():
+def test_require_environment_raises_when_blank(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["gunicorn"])
     with pytest.raises(ImproperlyConfigured, match="ENVIRONMENT is required"):
         require_environment({"ENVIRONMENT": "   "})
 
@@ -35,6 +37,9 @@ def test_settings_import_fails_without_environment():
     env = {k: v for k, v in os.environ.items() if k not in {"ENVIRONMENT", "TESTING", "DJANGO_SETTINGS_MODULE"}}
     env.update(
         {
+            # Pin the dev-default posture so the only missing input is
+            # ENVIRONMENT, whatever the caller's own environment holds.
+            "DJANGO_DEBUG": "true",
             "DJANGO_SECRET_KEY": "import-test-secret",
             "DJANGO_SETTINGS_MODULE": "config.settings",
             "PYTHONPATH": os.pathsep.join([str(PLATFORM_DIR), str(SHIFTER_DIR)]),

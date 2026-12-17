@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from installation.settings_gcp import GcpBackendSettings
+from installation.settings_gcp import GcpBackendSettings, resolve_openfga_settings
 
 
-def _settings(**overrides: str | dict[str, str]) -> dict[str, object]:
+def _settings(**overrides: object) -> dict[str, object]:
     return {
         "project_id": "acme-shifter",
         "dynamic_secret_project_id": "acme-range-secrets",
@@ -18,6 +18,71 @@ def _settings(**overrides: str | dict[str, str]) -> dict[str, object]:
 
 
 class TestGcpBackendSettings:
+    def test_native_sql_and_policy_settings_are_closed_operator_intent(self):
+        settings = GcpBackendSettings.model_validate(
+            _settings(
+                cloud_sql_iam_auth=True,
+                openfga={
+                    "enabled": True,
+                    "store_id": "01J00000000000000000000001",
+                    "model_id": "01J00000000000000000000000",
+                    "runtime_secret_ref": "projects/acme-shifter/secrets/policy-runtime",
+                    "admin_secret_ref": "projects/acme-shifter/secrets/policy-admin",
+                    "ca_secret_ref": "projects/acme-shifter/secrets/policy-ca",
+                },
+            )
+        )
+        assert settings.cloud_sql_iam_auth is True
+        assert settings.openfga.enabled is True
+        for bad in (
+            {"arbitrary_proxy_args": ["--impersonate-service-account=operator"]},
+            {"runtime_secret_ref": "secret-payload"},
+        ):
+            with pytest.raises(ValidationError):
+                GcpBackendSettings.model_validate(_settings(cloud_sql_iam_auth=True, openfga=bad))
+
+    def test_policy_requires_complete_native_configuration_and_separate_admin_credentials(self):
+        policy = {
+            "enabled": True,
+            "store_id": "01J00000000000000000000001",
+            "model_id": "01J00000000000000000000000",
+            "runtime_secret_ref": "projects/acme-shifter/secrets/policy-runtime",
+            "admin_secret_ref": "projects/acme-shifter/secrets/policy-runtime",
+            "ca_secret_ref": "projects/acme-shifter/secrets/policy-ca",
+        }
+        with pytest.raises(ValidationError):
+            GcpBackendSettings.model_validate(_settings(cloud_sql_iam_auth=True, openfga=policy))
+        policy["admin_secret_ref"] = "projects/acme-shifter/secrets/policy-admin"
+        with pytest.raises(ValidationError):
+            GcpBackendSettings.model_validate(_settings(cloud_sql_iam_auth=False, openfga=policy))
+
+    def test_defaults_are_the_working_install_and_unworkable_values_fail_early(self):
+        """#2679: native SQL and OpenFGA are the defaults; a setting that cannot run fails before any change."""
+        settings = GcpBackendSettings.model_validate(_settings())
+        assert settings.cloud_sql_iam_auth is True
+        assert settings.openfga.enabled is True and settings.openfga.pinned_binding is None
+        with pytest.raises(ValidationError, match="cloud_sql_iam_auth: true"):
+            GcpBackendSettings.model_validate(_settings(cloud_sql_iam_auth=False))
+        with pytest.raises(ValidationError, match="requires OpenFGA"):
+            GcpBackendSettings.model_validate(_settings(openfga={"enabled": False}))
+        with pytest.raises(ValidationError, match="all three OpenFGA secret references"):
+            GcpBackendSettings.model_validate(
+                _settings(openfga={"runtime_secret_ref": "projects/acme-shifter/secrets/policy-runtime"})
+            )
+        pinned = GcpBackendSettings.model_validate(
+            _settings(openfga={"store_id": "01J00000000000000000000001", "model_id": "01J00000000000000000000000"})
+        )
+        assert pinned.openfga.pinned_binding == ("01J00000000000000000000001", "01J00000000000000000000000")
+
+    def test_absent_references_resolve_to_the_generated_secret_names(self):
+        policy = GcpBackendSettings.model_validate(_settings()).openfga
+        resolved = resolve_openfga_settings(policy, project_id="acme-shifter", deployment="acme")
+        assert resolved.runtime_secret_ref == "projects/acme-shifter/secrets/shifter-acme-openfga-runtime"
+        assert resolved.admin_secret_ref == "projects/acme-shifter/secrets/shifter-acme-openfga-admin"
+        assert resolved.ca_secret_ref == "projects/acme-shifter/secrets/shifter-acme-openfga-ca"
+        explicit = resolved.model_copy(update={"runtime_secret_ref": "projects/acme-shifter/secrets/own-runtime"})
+        assert resolve_openfga_settings(explicit, project_id="acme-shifter", deployment="acme") is explicit
+
     def test_minimal_valid_settings(self):
         settings = GcpBackendSettings.model_validate(_settings())
         assert settings.project_id == "acme-shifter"
@@ -45,13 +110,13 @@ class TestGcpBackendSettings:
             _settings(
                 provisioner_static_secret_refs={
                     "GDC_ACCESS_SECRET_ID": "projects/acme-shifter/secrets/shifter-prod-gdc-access",
-                    "GCP_RANGE_VERTEX_SHARED_KEY_SECRET_ID": "projects/vertex-project/secrets/shared-key",
+                    "GDC_VM_IMAGE_GCS_SECRET_ID": "projects/image-project/secrets/image-key",
                 }
             )
         )
         assert set(settings.provisioner_static_resource_refs) == {
             "GDC_ACCESS_SECRET_ID",
-            "GCP_RANGE_VERTEX_SHARED_KEY_SECRET_ID",
+            "GDC_VM_IMAGE_GCS_SECRET_ID",
         }
 
         unknown_secret = _settings(
@@ -161,7 +226,50 @@ class TestGcpBundleIntegration:
         config_path = write_config(self._gcp_config(_settings(bogus="x")))
         with pytest.raises(InstallationConfigError) as excinfo:
             load_root_config(config_path)
-        assert any(issue.path == "settings.bogus" for issue in excinfo.value.issues)
+        assert any(issue.path == "settings.<unknown>" for issue in excinfo.value.issues)
+
+    def test_loader_accepts_range_telemetry_overrides(self, write_config):
+        from installation.loader import load_root_config
+
+        telemetry = {
+            "vpc_flow_logs": {"flow_sampling": 0.25, "aggregation_interval": "INTERVAL_1_MIN"},
+            "nat_logs": {"filter": "ERRORS_ONLY"},
+            "vertex_data_access_logs": {"enabled": False},
+        }
+        cfg = load_root_config(write_config(self._gcp_config(_settings(range_telemetry=telemetry))))
+
+        settings = GcpBackendSettings.from_root_settings(cfg.settings)
+        assert settings.range_telemetry.vpc_flow_logs.flow_sampling == 0.25
+        assert settings.range_telemetry.nat_logs.filter == "ERRORS_ONLY"
+        assert settings.range_telemetry.vertex_data_access_logs.enabled is False
+
+    def test_range_telemetry_defaults_on_when_block_is_absent(self, write_config):
+        from installation.loader import load_root_config
+
+        cfg = load_root_config(write_config(self._gcp_config(_settings())))
+
+        telemetry = GcpBackendSettings.from_root_settings(cfg.settings).range_telemetry
+        assert telemetry.vpc_flow_logs.enabled is True
+        assert telemetry.nat_logs.enabled is True
+        assert telemetry.vertex_data_access_logs.enabled is True
+
+    @pytest.mark.parametrize(
+        ("telemetry", "path"),
+        [
+            ({"vpc_flow_logs": {"enabled": "no"}}, "settings.range_telemetry.vpc_flow_logs.enabled"),
+            ({"vpc_flow_logs": {"flow_sampling": 0}}, "settings.range_telemetry.vpc_flow_logs.flow_sampling"),
+            ({"nat_logs": {"filter": "SOME"}}, "settings.range_telemetry.nat_logs.filter"),
+            ({"audit": {}}, "settings.range_telemetry.<unknown>"),
+        ],
+    )
+    def test_loader_rejects_invalid_range_telemetry(self, write_config, telemetry, path):
+        from installation.errors import InstallationConfigError
+        from installation.loader import load_root_config
+
+        config_path = write_config(self._gcp_config(_settings(range_telemetry=telemetry)))
+        with pytest.raises(InstallationConfigError) as excinfo:
+            load_root_config(config_path)
+        assert any(issue.path == path for issue in excinfo.value.issues)
 
     def test_loader_rejects_gcp_settings_missing_project_id(self, write_config):
         from installation.loader import validate_root_config_file

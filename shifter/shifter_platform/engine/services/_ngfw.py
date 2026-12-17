@@ -6,67 +6,50 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.db.models import Prefetch
+
+from engine.interpreter import interpret
+from engine.models import App, Instance, Range, Request
+from engine.services._common import EngineError
+from engine.services._launch.dispatch_failure import clear_provisioner_operation_after_failure
+from engine.services._launch.starts import start_ngfw_operation, start_ngfw_provisioning, start_ngfw_teardown
+from engine.services._principal_lifecycle.ngfw import (
+    commit_ngfw_lifecycle,
+    create_principal_ngfw,
+    prepare_ngfw_lifecycle,
+)
 from shared.enums import ResourceStatus
 from shared.schemas import InstanceSpec, RequestSpec
 
-from ._common import EngineError
-
 if TYPE_CHECKING:
-    from engine.models import Instance, Request
+    from uuid import UUID
+
+    from engine.services._device_authority import PreparedDeviceCreation
+    from shared.credentials import CredentialContext
+    from shared.identity_scope import ResourceScope
+
 
 logger = logging.getLogger(__name__)
 
 
-def create_ngfw(request_spec: RequestSpec) -> UUID:
+def create_ngfw(
+    request_spec: RequestSpec,
+    *,
+    credential: CredentialContext | None = None,
+    resource_scope: ResourceScope | None = None,
+    prepared_creation: PreparedDeviceCreation | None = None,
+) -> UUID:
     """Provision NGFW infrastructure."""
-    from engine.ecs import start_ngfw_provisioning
-    from engine.interpreter import interpret
-    from engine.models import Request
 
-    ngfw_spec: InstanceSpec | None = None
-    for item in request_spec.items:
-        if isinstance(item, InstanceSpec) and item.role == "ngfw":
-            ngfw_spec = item
-            break
-
-    if ngfw_spec is None:
-        raise ValueError("RequestSpec must contain an NGFW InstanceSpec")
-    if ngfw_spec.ngfw_app is None:
-        raise ValueError("ngfw_app is required for NGFW provisioning")
-    if not ngfw_spec.ngfw_app.is_hydrated:
-        raise ValueError("ngfw_app must be hydrated with credential values")
-
-    existing_request = Request.objects.filter(request_id=request_spec.request_id).first()
-    if existing_request is not None:
-        logger.info("create_ngfw: reusing existing request_id=%s", request_spec.request_id)
-        return existing_request.request_id
-
-    request = interpret(request_spec)
-    logger.info("create_ngfw: interpreted request_id=%s", request_spec.request_id)
-
-    ngfw_instance = request.instance_instantiations.filter(role="ngfw").first()
-    if ngfw_instance:
-        _set_ngfw_materialization_status(request, ResourceStatus.PROVISIONING.value)
-        try:
-            task_arn = start_ngfw_provisioning(request.request_id)
-        except Exception:
-            _set_ngfw_materialization_status(request, ResourceStatus.FAILED.value)
-            raise
-        if task_arn:
-            logger.info(
-                "create_ngfw: started ECS task=%s for request=%s",
-                task_arn,
-                request.request_id,
-            )
-
-    return request.request_id
+    if credential is not None:
+        if resource_scope is None:
+            raise ValueError("Device scope unavailable")
+        return create_principal_ngfw(request_spec, credential, resource_scope, prepared_creation)
+    return _create_legacy_ngfw(request_spec)
 
 
 def _set_ngfw_materialization_status(request: Request, status: str) -> None:
     """Persist engine NGFW Instance/App status for a request."""
-    from django.db.models import Prefetch
-
-    from engine.models import App, Instance
 
     ngfw_apps = App.objects.filter(app_type=App.AppType.NGFW)
     ngfw_instances = Instance.objects.filter(
@@ -77,8 +60,6 @@ def _set_ngfw_materialization_status(request: Request, status: str) -> None:
         ngfw_instance.status = status
         update_fields = ["status", "updated_at"]
         if status == ResourceStatus.FAILED.value:
-            from engine.launch_intents import clear_provisioner_operation_after_failure
-
             update_fields.extend(clear_provisioner_operation_after_failure(ngfw_instance))
         ngfw_instance.save(update_fields=update_fields)
         for app in ngfw_instance.apps.all():
@@ -86,10 +67,92 @@ def _set_ngfw_materialization_status(request: Request, status: str) -> None:
             app.save(update_fields=["status", "updated_at"])
 
 
-def destroy_ngfw(request_id: UUID) -> bool:
+def destroy_ngfw(request_id: UUID, *, credential: CredentialContext | None = None) -> bool:
     """Tear down NGFW infrastructure."""
-    from engine.ecs import start_ngfw_teardown
-    from engine.models import Instance, Range, Request
+
+    if credential is not None:
+        return commit_ngfw_lifecycle(prepare_ngfw_lifecycle(request_id, credential, "deprovision"))
+    return _destroy_legacy_ngfw(request_id)
+
+
+def _resolve_ngfw_instance_for_lifecycle(
+    request_id: UUID, op_name: str, allowed_statuses: tuple[str, ...]
+) -> Instance | None:
+    """Return the NGFW Instance row when it exists and its status permits ``op_name``."""
+
+    try:
+        request = Request.objects.get(request_id=request_id)
+    except Request.DoesNotExist:
+        logger.warning("%s_ngfw: request not found request_id=%s", op_name, request_id)
+        return None
+
+    ngfw_instance = Instance.objects.filter(request=request, role="ngfw").first()
+    return _validate_ngfw_instance_status(ngfw_instance, op_name, request_id, allowed_statuses)
+
+
+def _validate_ngfw_instance_status(
+    ngfw_instance: Instance | None,
+    op_name: str,
+    request_id: UUID,
+    allowed_statuses: tuple[str, ...],
+) -> Instance | None:
+    """Return the row only when it exists and its status is in ``allowed_statuses``."""
+    if not ngfw_instance:
+        logger.warning("%s_ngfw: no NGFW instance found for request_id=%s", op_name, request_id)
+        return None
+    if ngfw_instance.status not in allowed_statuses:
+        logger.warning(
+            "%s_ngfw: invalid status=%s for request_id=%s (allowed=%s)",
+            op_name,
+            ngfw_instance.status,
+            request_id,
+            allowed_statuses,
+        )
+        return None
+    return ngfw_instance
+
+
+def _run_ngfw_lifecycle_op(
+    request_id: UUID, op_name: str, allowed_statuses: tuple[str, ...], credential: CredentialContext | None = None
+) -> bool:
+    """Shared start/stop NGFW transition + ECS-dispatch helper."""
+
+    if credential is not None:
+        return commit_ngfw_lifecycle(prepare_ngfw_lifecycle(request_id, credential, op_name))
+    logger.debug("%s_ngfw: request_id=%s", op_name, request_id)
+
+    ngfw_instance = _resolve_ngfw_instance_for_lifecycle(request_id, op_name, allowed_statuses)
+    if ngfw_instance is None:
+        return False
+
+    task_arn = start_ngfw_operation(request_id, op_name)
+    if task_arn:
+        logger.info("%s_ngfw: started ECS task=%s for request=%s", op_name, task_arn, request_id)
+    return task_arn is not None
+
+
+def start_ngfw(request_id: UUID, *, credential: CredentialContext | None = None) -> bool:
+    """Start a stopped NGFW instance."""
+    return _run_ngfw_lifecycle_op(
+        request_id,
+        "start",
+        (ResourceStatus.PAUSED.value, ResourceStatus.FAILED.value),
+        credential=credential,
+    )
+
+
+def stop_ngfw(request_id: UUID, *, credential: CredentialContext | None = None) -> bool:
+    """Stop a running NGFW instance."""
+    return _run_ngfw_lifecycle_op(
+        request_id,
+        "stop",
+        (ResourceStatus.READY.value,),
+        credential=credential,
+    )
+
+
+def _destroy_legacy_ngfw(request_id: UUID) -> bool:
+    """Destroy an incumbent human-owned device while principal resources retain their own admission."""
 
     logger.debug("destroy_ngfw: request_id=%s", request_id)
 
@@ -127,73 +190,50 @@ def destroy_ngfw(request_id: UUID) -> bool:
     return task_arn is not None
 
 
-def _resolve_ngfw_instance_for_lifecycle(
-    request_id: UUID, op_name: str, allowed_statuses: tuple[str, ...]
-) -> Instance | None:
-    """Return the NGFW Instance row when it exists and its status permits ``op_name``."""
-    from engine.models import Instance, Request
+def _create_legacy_ngfw(request_spec: RequestSpec) -> UUID:
+    """Create an incumbent human-owned device through native interpretation and launch dispatch."""
 
-    try:
-        request = Request.objects.get(request_id=request_id)
-    except Request.DoesNotExist:
-        logger.warning("%s_ngfw: request not found request_id=%s", op_name, request_id)
-        return None
+    if request_spec.owner_principal_uuid is not None:
+        raise PermissionError("Device authority unavailable")
+    _require_hydrated_device_spec(request_spec)
 
-    ngfw_instance = Instance.objects.filter(request=request, role="ngfw").first()
-    return _validate_ngfw_instance_status(ngfw_instance, op_name, request_id, allowed_statuses)
+    existing_request = Request.objects.filter(request_id=request_spec.request_id).first()
+    if existing_request is not None:
+        logger.info("create_ngfw: reusing existing request_id=%s", request_spec.request_id)
+        return existing_request.request_id
 
+    request = interpret(request_spec)
+    logger.info("create_ngfw: interpreted request_id=%s", request_spec.request_id)
 
-def _validate_ngfw_instance_status(
-    ngfw_instance: Instance | None,
-    op_name: str,
-    request_id: UUID,
-    allowed_statuses: tuple[str, ...],
-) -> Instance | None:
-    """Return the row only when it exists and its status is in ``allowed_statuses``."""
-    if not ngfw_instance:
-        logger.warning("%s_ngfw: no NGFW instance found for request_id=%s", op_name, request_id)
-        return None
-    if ngfw_instance.status not in allowed_statuses:
-        logger.warning(
-            "%s_ngfw: invalid status=%s for request_id=%s (allowed=%s)",
-            op_name,
-            ngfw_instance.status,
-            request_id,
-            allowed_statuses,
-        )
-        return None
-    return ngfw_instance
+    ngfw_instance = request.instance_instantiations.filter(role="ngfw").first()
+    if ngfw_instance:
+        _set_ngfw_materialization_status(request, ResourceStatus.PROVISIONING.value)
+        try:
+            task_arn = start_ngfw_provisioning(request.request_id)
+        except Exception:
+            _set_ngfw_materialization_status(request, ResourceStatus.FAILED.value)
+            raise
+        if task_arn:
+            logger.info(
+                "create_ngfw: started ECS task=%s for request=%s",
+                task_arn,
+                request.request_id,
+            )
+
+    return request.request_id
 
 
-def _run_ngfw_lifecycle_op(request_id: UUID, op_name: str, allowed_statuses: tuple[str, ...]) -> bool:
-    """Shared start/stop NGFW transition + ECS-dispatch helper."""
-    from engine.ecs import start_ngfw_operation
+def _require_hydrated_device_spec(request_spec: RequestSpec) -> None:
+    """Require a native device item with resolved credential material before creating records."""
+    ngfw_spec: InstanceSpec | None = None
+    for item in request_spec.items:
+        if isinstance(item, InstanceSpec) and item.role == "ngfw":
+            ngfw_spec = item
+            break
 
-    logger.debug("%s_ngfw: request_id=%s", op_name, request_id)
-
-    ngfw_instance = _resolve_ngfw_instance_for_lifecycle(request_id, op_name, allowed_statuses)
-    if ngfw_instance is None:
-        return False
-
-    task_arn = start_ngfw_operation(request_id, op_name)
-    if task_arn:
-        logger.info("%s_ngfw: started ECS task=%s for request=%s", op_name, task_arn, request_id)
-    return task_arn is not None
-
-
-def start_ngfw(request_id: UUID) -> bool:
-    """Start a stopped NGFW instance."""
-    return _run_ngfw_lifecycle_op(
-        request_id,
-        "start",
-        (ResourceStatus.PAUSED.value, ResourceStatus.FAILED.value),
-    )
-
-
-def stop_ngfw(request_id: UUID) -> bool:
-    """Stop a running NGFW instance."""
-    return _run_ngfw_lifecycle_op(
-        request_id,
-        "stop",
-        (ResourceStatus.READY.value,),
-    )
+    if ngfw_spec is None:
+        raise ValueError("RequestSpec must contain an NGFW InstanceSpec")
+    if ngfw_spec.ngfw_app is None:
+        raise ValueError("ngfw_app is required for NGFW provisioning")
+    if not ngfw_spec.ngfw_app.is_hydrated:
+        raise ValueError("ngfw_app must be hydrated with credential values")

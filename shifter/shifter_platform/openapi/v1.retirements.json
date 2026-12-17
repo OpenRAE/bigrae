@@ -135,6 +135,214 @@
           "property": "invited_at"
         }
       ]
+    },
+    {
+      "adr": "ADR-065",
+      "issue": 2100,
+      "paths": [
+        "/api/v1/ctf/notifications/{notification_id}/send/",
+        "/api/v1/ctf/notifications/{notification_id}/cancel-schedule/",
+        "/api/v1/ctf/events/{event_id}/invitations/send/",
+        "/api/v1/ctf/participants/{participant_id}/resend-invite/"
+      ],
+      "operations": [
+        {
+          "path": "/api/v1/ctf/events/{event_id}/notifications/",
+          "method": "post"
+        }
+      ]
+    },
+    {
+      "adr": "ADR-065",
+      "issue": 3059,
+      "paths": [
+        "/api/v1/ctf/events/{event_id}/notifications/",
+        "/api/v1/ctf/me/announcements/"
+      ]
+    },
+    {
+      "adr": "ADR-051",
+      "issue": 580,
+      "paths": [
+        "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
+      ]
+    },
+    {
+      "adr": "ADR-066",
+      "issue": 2321,
+      "parameters": [
+        {
+          "path": "/api/v1/ctf/communications/",
+          "method": "get",
+          "name": "workspace_id",
+          "in": "query"
+        }
+      ],
+      "paths": [
+        "/api/v1/administer/users/{id}/grant-organizer/",
+        "/api/v1/cms/organizations/{organization_uuid}/model-source-users/",
+        "/api/v1/cms/ranges/{request_id}/model-sources/",
+        "/api/v1/cms/ranges/{request_id}/model-sources/revoke/",
+        "/api/v1/cms/ranges/{request_id}/workspace/",
+        "/api/v1/ctf/events/{event_id}/staff/",
+        "/api/v1/ctf/events/{event_id}/staff/{user_id}/",
+        "/api/v1/ctf/events/{event_id}/transfer-ownership/",
+        "/api/v1/ctf/scenarios/",
+        "/api/v1/workspaces/",
+        "/api/v1/workspaces/context/",
+        "/api/v1/workspaces/organizations/",
+        "/api/v1/workspaces/organizations/{organization_uuid}/",
+        "/api/v1/workspaces/{workspace_uuid}/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/direct-assignments/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/groups/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/groups/{group_uuid}/memberships/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/operations/{operation_uuid}/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/policies/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/policies/{policy_uuid}/actions/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/policies/{policy_uuid}/assignments/",
+        "/api/v1/workspaces/{workspace_uuid}/authorization/predefined-assignments/",
+        "/api/v1/workspaces/{workspace_uuid}/invitations/",
+        "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/resend/",
+        "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/revoke/",
+        "/api/v1/workspaces/{workspace_uuid}/membership/",
+        "/api/v1/workspaces/{workspace_uuid}/memberships/",
+        "/api/v1/workspaces/{workspace_uuid}/memberships/leave/",
+        "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/remove/",
+        "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/role/",
+        "/api/v1/workspaces/{workspace_uuid}/transfer/"
+      ],
+      "response_schema_properties": [
+        {
+          "schema": "CommunicationCreate",
+          "property": "workspace_id"
+        },
+        {
+          "schema": "EventOwnershipTransferRequest",
+          "property": "user_id"
+        },
+        {
+          "schema": "EventStaffAssignRequest",
+          "property": "email"
+        },
+        {
+          "schema": "EventStaffMember",
+          "property": "email"
+        },
+        {
+          "schema": "EventStaffMember",
+          "property": "user_id"
+        },
+        {
+          "schema": "ModelSourceConfiguration",
+          "property": "allow_organization_members"
+        },
+        {
+          "schema": "ModelSourceConfiguration",
+          "property": "allowed_user_ids"
+        }
+      ]
+    },
+    {
+      "adr": "ADR-068",
+      "issue": 2909,
+      "paths": [
+        "/api/v1/cms/model-source-options/",
+        "/api/v1/cms/organizations/{organization_uuid}/model-ranges/",
+        "/api/v1/cms/organizations/{organization_uuid}/model-sources/",
+        "/api/v1/cms/organizations/{organization_uuid}/model-sources/available/",
+        "/api/v1/cms/organizations/{organization_uuid}/model-sources/{source_id}/",
+        "/api/v1/cms/organizations/{organization_uuid}/model-sources/{source_id}/retire-credentials/",
+        "/api/v1/cms/ranges/{request_id}/model-access/",
+        "/api/v1/cms/ranges/{request_id}/model-access/revoke/",
+        "/api/v1/ctf/events/{event_id}/model-access/assessment/",
+        "/api/v1/ctf/me/model-access/",
+        "/api/v1/model-access/bindings/drain/",
+        "/api/v1/model-access/bindings/policy-preview/",
+        "/api/v1/model-access/bindings/publish/",
+        "/api/v1/model-access/bindings/selector-preview/",
+        "/api/v1/model-access/bindings/validate/"
+      ],
+      "response_schema_properties": [
+        {
+          "schema": "BootstrapPermissions",
+          "property": "can_manage_model_sources"
+        },
+        {
+          "schema": "EventDetail",
+          "property": "model_demand"
+        },
+        {
+          "schema": "EventDetail",
+          "property": "model_source_revision"
+        },
+        {
+          "schema": "EventDetail",
+          "property": "model_sources"
+        }
+      ],
+      "schema_enum_values": [
+        {
+          "schema": "CreateServiceCredentialScopesEnum",
+          "values": [
+            "authorization:account.manage_model_sources",
+            "authorization:installation.manage_model_sources",
+            "authorization:organization.manage_model_sources",
+            "authorization:workspace.manage_model_sources",
+            "authorization:workspace.publish_model_access",
+            "model-access:event:read",
+            "model-access:event:write",
+            "model-access:operator:read",
+            "model-access:operator:write",
+            "model-access:participant:read",
+            "model-access:range:read",
+            "model-access:range:write",
+            "model-access:sharing:read",
+            "model-access:sharing:write"
+          ]
+        },
+        {
+          "schema": "IssuePersonalCredentialScopesEnum",
+          "values": [
+            "authorization:account.manage_model_sources",
+            "authorization:installation.manage_model_sources",
+            "authorization:organization.manage_model_sources",
+            "authorization:workspace.manage_model_sources",
+            "authorization:workspace.publish_model_access"
+          ]
+        }
+      ],
+      "parameter_enum_values": [
+        {
+          "path": "/api/v1/administer/organizations/",
+          "method": "get",
+          "name": "integration",
+          "in": "query",
+          "values": [
+            "model_sources"
+          ]
+        }
+      ]
+    },
+    {
+      "adr": "ADR-074",
+      "issue": 3044,
+      "paths": [
+        "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/",
+        "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/"
+      ],
+      "response_schema_properties": [
+        {
+          "schema": "CurrentRangeResponse",
+          "property": "raes_participant_runtime"
+        }
+      ]
+    },
+    {
+      "adr": "ADR-076",
+      "issue": 3057,
+      "paths": [
+        "/api/v1/ctf/range/access/"
+      ]
     }
   ]
 }

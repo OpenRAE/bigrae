@@ -1,5 +1,5 @@
 output "workload_identity_provider" {
-  description = "GitHub OIDC provider resource name; set as the GCP_WORKLOAD_IDENTITY_PROVIDER GitHub secret."
+  description = "GitHub OIDC provider resource name; set as the GCP_WORKLOAD_IDENTITY_PROVIDER GitHub secret. Null without GitHub federation."
   value       = module.cicd_oidc_identity.workload_identity_provider
 }
 
@@ -8,14 +8,14 @@ output "packer_build_service_account_email" {
   value       = module.cicd_oidc_identity.packer_build_service_account_email
 }
 
+output "packer_builder_vm_service_account_email" {
+  description = "Role-less identity of the builder VMs (GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT)."
+  value       = module.cicd_oidc_identity.packer_builder_vm_service_account_email
+}
+
 output "packer_validate_service_account_email" {
   description = "Packer validate service account email; set as GCP_PACKER_VALIDATE_SERVICE_ACCOUNT."
   value       = module.cicd_oidc_identity.packer_validate_service_account_email
-}
-
-output "packer_promote_service_account_email" {
-  description = "Packer promote service account email; set as GCP_PACKER_PROMOTE_SERVICE_ACCOUNT."
-  value       = module.cicd_oidc_identity.packer_promote_service_account_email
 }
 
 output "deploy_service_account_email" {
@@ -36,4 +36,18 @@ output "release_evidence_bucket_name" {
 output "destroy_service_account_email" {
   description = "Platform destroy service account email; set as GCP_DESTROY_SERVICE_ACCOUNT."
   value       = module.cicd_oidc_identity.destroy_service_account_email
+}
+
+
+output "deployment_config_bucket_name" {
+  description = "Deployment config bucket for the GitHub-less input bundle (gcp-deploy --store gs://<name>)."
+  value       = module.cicd_oidc_identity.deployment_config_bucket_name
+}
+
+output "storage_cmek_buckets" {
+  description = "Customer-managed key of each foundation bucket; gcp-foundation rewrites the live objects that do not use it (#2564)."
+  value = merge(
+    module.cicd_oidc_identity.storage_cmek_buckets,
+    var.enable_image_export_storage ? module.image_export_storage[0].storage_cmek_buckets : {},
+  )
 }

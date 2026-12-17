@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -82,7 +81,7 @@ class TestBuildGuestExecutionContext:
         return secret_reader, kube_builder
 
     def test_gcp_uses_in_range_pod_transport(self, mocker, monkeypatch):
-        from executors.range_pod_ssh_executor import RangePodSSHExecutor
+        from executors.guest_ssh.range_pod import RangePodSSHExecutor
 
         secret_reader, kube_builder = self._patch_gcp_deps(mocker, monkeypatch)
 
@@ -112,7 +111,7 @@ class TestBuildGuestExecutionContext:
         assert executor._known_hosts_path is None
 
     def test_gcp_gce_output_uses_direct_ssh_transport(self, mocker, monkeypatch):
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secret_reader = mocker.Mock(return_value="PRIVATE KEY")
@@ -141,7 +140,7 @@ class TestBuildGuestExecutionContext:
 
     def test_gce_output_threads_host_mgmt_ssh_port(self, mocker, monkeypatch):
         """A Docker-host guest drives its host sshd on the management port."""
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secret_reader = mocker.Mock(return_value="PRIVATE KEY")
@@ -150,8 +149,8 @@ class TestBuildGuestExecutionContext:
             {
                 "asset_type": "gce_vm",
                 "private_ip": "10.50.2.3",
-                "ssh_key_secret_arn": "projects/test/secrets/polaris-participant-key",
-                "gcp_host_ssh_key_secret_ref": "projects/test/secrets/polaris-host-key",
+                "ssh_key_secret_arn": "projects/test/secrets/example-participant-key",
+                "gcp_host_ssh_key_secret_ref": "projects/test/secrets/example-host-key",
                 # Participant user is "kali" (container); the provisioner drives
                 # the host sshd as "ubuntu" on the management port.
                 "ssh_username": "kali",
@@ -166,12 +165,12 @@ class TestBuildGuestExecutionContext:
         assert isinstance(context.executor, GuestSSHExecutor)
         assert context.executor._username == "ubuntu"
         assert context.executor._port == 2222
-        secret_reader.assert_called_once_with("projects/test/secrets/polaris-host-key")
+        secret_reader.assert_called_once_with("projects/test/secrets/example-host-key")
         context.close()
 
     @pytest.mark.parametrize("metadata", [{"gcp_instance_name": "range-vm-1"}, {"gcp_zone": "us-central1-b"}])
     def test_gcp_gce_output_detects_compute_metadata_without_asset_type(self, metadata, mocker, monkeypatch):
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secret_reader = mocker.Mock(return_value="PRIVATE KEY")
@@ -193,7 +192,7 @@ class TestBuildGuestExecutionContext:
         context.close()
 
     def test_gcp_gce_output_uses_default_secret_reader(self, mocker, monkeypatch):
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secrets = mocker.Mock()
@@ -216,7 +215,7 @@ class TestBuildGuestExecutionContext:
         context.close()
 
     def test_gcp_uses_default_range_kube_client_builder(self, mocker, monkeypatch):
-        from executors.range_pod_ssh_executor import RangePodSSHExecutor
+        from executors.guest_ssh.range_pod import RangePodSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         monkeypatch.setenv("GDC_ACCESS_SECRET_ID", "projects/test/secrets/gdc-access")
@@ -251,13 +250,13 @@ class TestBuildGuestExecutionContext:
         kubernetes_module = ModuleType("kubernetes")
         kubernetes_module.client = client_module
         kubernetes_module.config = config_module
-        monkeypatch.setitem(sys.modules, "kubernetes", kubernetes_module)
-        monkeypatch.setitem(sys.modules, "kubernetes.client", client_module)
-        monkeypatch.setitem(sys.modules, "kubernetes.client.exceptions", exceptions_module)
-        monkeypatch.setitem(sys.modules, "kubernetes.config", config_module)
-        monkeypatch.setitem(sys.modules, "google", ModuleType("google"))
-        monkeypatch.setitem(sys.modules, "google.cloud", ModuleType("google.cloud"))
-        monkeypatch.setitem(sys.modules, "google.cloud.secretmanager", secretmanager_module)
+        # gdc.networks binds the kubernetes SDK at import; replace it where gdc.networks looks it up.
+        monkeypatch.setattr("gdc.networks.kubernetes", kubernetes_module)
+        monkeypatch.setattr("gdc.networks.kube_client", client_module)
+        monkeypatch.setattr("gdc.networks.kube_config", config_module)
+        monkeypatch.setattr("gdc.networks.ApiException", exceptions_module.ApiException)
+        # The shared Secret Manager adapter binds the SDK at import; replace it where the adapter looks it up.
+        monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.secretmanager", secretmanager_module)
 
         context = build_guest_execution_context(self._gcp_instance(os="ubuntu"))
 

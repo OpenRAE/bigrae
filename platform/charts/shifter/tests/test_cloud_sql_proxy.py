@@ -1,0 +1,122 @@
+"""Native database configuration reaches every GCP client with its own identity."""
+
+import json
+from ipaddress import ip_address, ip_network
+import subprocess
+from pathlib import Path
+
+import yaml
+
+CHART = Path(__file__).resolve().parents[1]
+
+
+def test_native_proxy_and_database_user_reach_all_runtime_consumers(tmp_path):
+    users = {
+        role: f"synthetic-{role}@synthetic-project.iam"
+        for role in (
+            "portal",
+            "workers",
+            "ctf-scheduler",
+            "provisioner-launcher",
+            "provisioner",
+        )
+    }
+    values = {
+        "cloudSqlProxy": {
+            "enabled": True,
+            "instanceConnectionName": "synthetic-project:us-central1:platform-pg",
+            "databaseUsers": users,
+            "databaseCidrs": ["10.60.0.12/32"],
+        }
+    }
+    path = tmp_path / "native.json"
+    path.write_text(json.dumps(values))
+    result = subprocess.run(
+        [
+            "helm",
+            "template",
+            "native-test",
+            str(CHART),
+            "-f",
+            str(CHART / "values-gcp-dev.yaml"),
+            "-f",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    documents = [item for item in yaml.safe_load_all(result.stdout) if item]
+    guacamole = next(
+        item
+        for item in documents
+        if item["kind"] == "Deployment"
+        and item["metadata"]["name"] == "guacamole-client"
+    )
+    guac_pod = guacamole["spec"]["template"]["spec"]
+    assert guac_pod["serviceAccountName"] == "guacamole-client"
+    assert "--auto-iam-authn" not in guac_pod["initContainers"][0]["args"]
+    assert {"name": "POSTGRESQL_HOSTNAME", "value": "127.0.0.1"} in guac_pod[
+        "containers"
+    ][0]["env"]
+    from policy_selectors import selected
+
+    for component, expected in (
+        ("portal", True),
+        ("guacamole-client", True),
+        ("migrator", True),
+        # The scheduled prune CronJob reads the application database (ADR-072-R5).
+        ("notification-prune", True),
+        ("guacd", False),
+        ("runtime-plugin", False),
+    ):
+        policies = [
+            item["spec"]
+            for item in documents
+            if item["kind"] == "NetworkPolicy"
+            and item["metadata"]["namespace"] == "shifter-platform"
+            and selected(
+                item["spec"]["podSelector"], {"app.kubernetes.io/component": component}
+            )
+        ]
+        for destination in ("10.60.0.12", "10.60.0.13"):
+            permitted = any(
+                any(port["port"] == 3307 for port in rule.get("ports", []))
+                and any(
+                    "ipBlock" in peer
+                    and ip_address(destination) in ip_network(peer["ipBlock"]["cidr"])
+                    for peer in rule.get("to", [])
+                )
+                for policy in policies
+                for rule in policy.get("egress", [])
+            )
+            assert permitted == (expected and destination == "10.60.0.12")
+    prune = next(item for item in documents if item["kind"] == "CronJob" and item["metadata"]["name"] == "notification-prune")
+    prune_pod = prune["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert prune_pod["initContainers"][0]["restartPolicy"] == "Always"
+    assert "--address=127.0.0.1" in prune_pod["initContainers"][0]["args"]
+    for document in documents:
+        if document["kind"] != "Deployment":
+            continue
+        pod = document["spec"]["template"]["spec"]
+        if not any(
+            ref.get("configMapRef", {}).get("name") == "platform-runtime"
+            for container in pod["containers"]
+            for ref in container.get("envFrom", [])
+        ):
+            continue
+        proxy = pod["initContainers"][0]
+        assert len(pod["initContainers"]) == 1
+        assert proxy["restartPolicy"] == "Always"
+        assert "--address=127.0.0.1" in proxy["args"]
+        assert "--private-ip" in proxy["args"]
+        if document["metadata"]["name"] == "guacamole-client":
+            assert "--auto-iam-authn" not in proxy["args"]
+            continue
+        role = pod["serviceAccountName"]
+        environment = {item["name"]: item for item in pod["containers"][0]["env"]}
+        assert "--auto-iam-authn" in proxy["args"]
+        assert environment["DB_USER"]["value"] == users[role]
+        assert environment["DB_AUTH_MODE"]["value"] == "cloud-sql-proxy"
+        assert environment["DB_HOST"]["value"] == "127.0.0.1"

@@ -1,0 +1,89 @@
+name: Python package lint
+
+# Called by the per-package lint jobs in _quality.yml (#2881). The caller job
+# keeps the package's path condition and dependencies. This workflow owns the
+# shared Ruff steps. Optional inputs select the named package-specific checks.
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Package directory, relative to the repository root.
+        required: true
+        type: string
+      locked:
+        description: Fail when the uv lock is stale against pyproject.toml.
+        required: false
+        type: boolean
+        default: false
+      module-level-imports:
+        description: >-
+          Require module-level imports outside tests, including noqa lines
+          (ADR-001-R6).
+        required: false
+        type: boolean
+        default: false
+      import-contracts:
+        description: >-
+          Run the import-linter contracts in the package's .importlinter. The
+          platform contract types are on PYTHONPATH (ADR-001-R6).
+        required: false
+        type: boolean
+        default: false
+      mypy:
+        description: Run mypy with the package's configuration.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+
+      # --locked fails when uv.lock is stale against a pyproject.toml. The
+      # images install a frozen export of that lock (#3060).
+      - name: Install dependencies
+        env:
+          LOCKED: ${{ inputs.locked }}
+        run: |
+          if [ "${LOCKED}" = "true" ]; then
+            uv sync --locked --group dev
+          else
+            uv sync --group dev
+          fi
+
+      - name: Lint Python
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Check module-level imports
+        if: ${{ inputs.module-level-imports }}
+        run: uv run ruff check --isolated --select PLC0415 --ignore-noqa --exclude tests .
+
+      - name: Type-check Python
+        if: ${{ inputs.mypy }}
+        run: uv run mypy
+
+      # The contract type is the platform runtime-cycle contract.
+      - name: Check import contracts
+        if: ${{ inputs.import-contracts }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}/shifter/shifter_platform/scripts
+        run: uv run lint-imports --config .importlinter

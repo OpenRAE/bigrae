@@ -8,8 +8,8 @@ transport (log + continue), while the AWS SSM path stays strict and raises.
 
 import pytest
 
-from instance_setup import _GDC_RANGE_TRANSPORT, _install_xdr_or_raise
-from orchestrators.setup_orchestrator import SetupError
+from instances.setup import _GDC_RANGE_TRANSPORT, _install_xdr_or_raise
+from orchestrators.setup.orchestrator import SetupError
 
 
 class _FakePlan:
@@ -55,8 +55,7 @@ def _call(transport_name, *, success, error=""):
         _FakePlan,
         agent_presigned_url="https://example.invalid/agent",
         xdr_required=True,
-        failure_prefix="Linux XDR install failed",
-        success_log="Linux XDR agent installed on %s",
+        platform="Linux",
     )
 
 
@@ -67,8 +66,7 @@ def _call_raising(transport_name, error):
         _FakePlan,
         agent_presigned_url="https://example.invalid/agent",
         xdr_required=True,
-        failure_prefix="Linux XDR install failed",
-        success_log="Linux XDR agent installed on %s",
+        platform="Linux",
     )
 
 

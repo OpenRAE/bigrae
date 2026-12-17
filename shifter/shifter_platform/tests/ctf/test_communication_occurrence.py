@@ -11,24 +11,16 @@ from __future__ import annotations
 import pytest
 from django.utils import timezone
 
-import workspaces.services as workspace_services
 from ctf.enums import EventStatus, ParticipantStatus
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CommunicationIntent, CTFEvent, CTFParticipant, MessageRevision
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    create_campaign,
-    release_campaign,
-    revise_message,
-    schedule_declaration,
-)
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign, revise_message
+from ctf.services.communication.release import release_campaign
+from ctf.services.communication.scheduling import schedule_declaration
+from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = pytest.mark.django_db
-
-
-def _workspace_uuid(user):
-    return str(workspace_services.resolve_personal_workspace(user).workspace_uuid)
 
 
 def _campaign(organizer_user, ctf_event, *, trigger_spec):
@@ -41,7 +33,7 @@ def _campaign(organizer_user, ctf_event, *, trigger_spec):
     )
     return create_campaign(
         organizer_user,
-        _workspace_uuid(organizer_user),
+        individual_account_uuid(organizer_user),
         CampaignDraft(
             title="Kickoff",
             origin="organizer_staff",
@@ -52,6 +44,7 @@ def _campaign(organizer_user, ctf_event, *, trigger_spec):
             subject="Welcome",
             body="Hello",
         ),
+        parent_type="account",
     )
 
 
@@ -125,8 +118,11 @@ def test_identical_schedule_replay_collapses(organizer_user, ctf_event):
 def test_conflicting_schedule_replay_is_rejected(organizer_user, ctf_event):
     due = timezone.now() + timezone.timedelta(hours=6)
     campaign = _campaign(organizer_user, ctf_event, trigger_spec={"kind": "absolute_time", "due_at": due.isoformat()})
-    schedule_declaration(campaign, due_at=due, occurrence_key="occ", actor=AdmissionActor(user_id=organizer_user.id))
-    revised = revise_message(campaign, subject="New", body="Changed")
+    original = campaign.message_revisions.get()
+    revised = revise_message(campaign, subject="New", body="Changed", actor=AdmissionActor(user_id=organizer_user.pk))
+    schedule_declaration(
+        campaign, due_at=due, occurrence_key="occ", actor=AdmissionActor(user_id=organizer_user.id), revision=original
+    )
 
     # Same occurrence key, different explicit revision -> conflicting meaning, rejected.
     actor = AdmissionActor(user_id=organizer_user.id)

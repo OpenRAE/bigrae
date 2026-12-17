@@ -14,15 +14,10 @@ from cms import services
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
 from engine.models import Range as EngineRange
+from tests.factories import UserFactory
 from workspaces import services as workspace_services
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def user(django_user_model):
-    """Range owner for the launch paths under test."""
-    return django_user_model.objects.create_user(username="ws-owner@e.com", email="ws-owner@e.com")
 
 
 def _launch(user, make_agent, hydratable_scenario):
@@ -54,7 +49,7 @@ def test_all_three_ownership_projections_agree(user, make_agent, hydratable_scen
 
 
 def test_two_users_ranges_land_in_different_workspaces(user, django_user_model, make_agent, hydratable_scenario):
-    other = django_user_model.objects.create_user(username="ws-other@e.com", email="ws-other@e.com")
+    other = UserFactory(username="ws-other@e.com", email="ws-other@e.com")
     _, first_instance, _ = _launch(user, make_agent, hydratable_scenario)
     _, second_instance, _ = _launch(other, make_agent, hydratable_scenario)
 
@@ -75,7 +70,7 @@ def test_reassignment_to_a_user_outside_the_workspace_is_refused(
 ):
     """A range must not silently keep a scope its new owner cannot reach."""
     _, range_instance, _ = _launch(user, make_agent, hydratable_scenario)
-    outsider = django_user_model.objects.create_user(username="ws-out@e.com", email="ws-out@e.com")
+    outsider = UserFactory(username="ws-out@e.com", email="ws-out@e.com")
     workspace_services.resolve_personal_workspace(outsider)
 
     with pytest.raises(CMSError):
@@ -91,7 +86,7 @@ def test_reassignment_within_the_workspace_is_allowed(user, django_user_model, m
     from workspaces.roles import WorkspaceRole
 
     _, range_instance, engine_range = _launch(user, make_agent, hydratable_scenario)
-    teammate = django_user_model.objects.create_user(username="ws-team@e.com", email="ws-team@e.com")
+    teammate = UserFactory(username="ws-team@e.com", email="ws-team@e.com")
     workspace = Workspace.objects.get(pk=range_instance.workspace_id)
     WorkspaceMembership.objects.create(workspace=workspace, user=teammate, role=WorkspaceRole.OWNER.value)
 
@@ -114,7 +109,7 @@ def test_rehoming_moves_the_scope_to_the_new_owner_on_every_projection(
     """
     cms_request, range_instance, engine_range = _launch(user, make_agent, hydratable_scenario)
     original = range_instance.workspace_id
-    newcomer = django_user_model.objects.create_user(username="ws-new@e.com", email="ws-new@e.com")
+    newcomer = UserFactory(username="ws-new@e.com", email="ws-new@e.com")
     expected = workspace_services.resolve_personal_workspace(newcomer).workspace_id
 
     services.reassign_range_owner(range_instance.pk, newcomer, rehome=True)
@@ -133,7 +128,7 @@ def test_rehoming_is_never_implicit(user, django_user_model, make_agent, hydrata
     """The same handover without rehome=True is refused, not silently rescoped."""
     _, range_instance, _ = _launch(user, make_agent, hydratable_scenario)
     original = range_instance.workspace_id
-    newcomer = django_user_model.objects.create_user(username="ws-implicit@e.com", email="ws-implicit@e.com")
+    newcomer = UserFactory(username="ws-implicit@e.com", email="ws-implicit@e.com")
     workspace_services.resolve_personal_workspace(newcomer)
 
     with pytest.raises(CMSError):
@@ -148,9 +143,7 @@ def test_rehoming_is_never_implicit(user, django_user_model, make_agent, hydrata
 # all three scope columns non-null, so the "legacy NULL binding" case this file
 # used to cover cannot be constructed here. The service-level guard that refuses
 # a null binding is still exercised directly in
-# tests/workspaces/test_services.py::test_bound_workspace_authorization_denies_a_null_binding,
-# and the pre-migration shape is covered against the real historical schema in
-# tests/workspaces/test_backfill_migration_schema.py.
+# tests/workspaces/test_services.py::test_bound_workspace_authorization_denies_a_null_binding.
 
 
 def test_the_active_range_constraint_is_unchanged(user, make_agent, hydratable_scenario):

@@ -4,6 +4,7 @@ Split out of ``secret_hygiene.py`` to keep each module under the file-length
 limit; every public name here is re-imported by that module so the package
 surface is unchanged.
 """
+
 from __future__ import annotations
 
 import re
@@ -14,13 +15,13 @@ from .._common import (
     _repo_relative,
 )
 
-
 _TFVARS_SCOPE = (
     "platform/terraform/environments",
     "platform/terraform/global",
 )
 _SECRET_NAME_GROUP = (
-    r"((?:[A-Za-z_][A-Za-z0-9_]*"
+    # a name pattern, not a credential
+    r"((?:[A-Za-z_][A-Za-z0-9_]*"  # noqa: S105
     r"(?:_passwords?|_secrets?|_tokens?|_keys?|_credentials?|_authcodes?|_pin_values?))"
     r"|(?:authcodes?|pin_values?))"
 )
@@ -122,9 +123,7 @@ def _strip_trailing_line_comment(line: str) -> str:
         else:
             if ch == '"':
                 in_string = True
-            elif ch == "#":
-                return line[:i]
-            elif ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+            elif ch == "#" or (ch == "/" and i + 1 < len(line) and line[i + 1] == "/"):
                 return line[:i]
         i += 1
     return line
@@ -321,12 +320,20 @@ def _scan_tfvars_file(path: Path, repo_root: Path) -> list[Violation]:
     (including any ``password = "..."`` examples) cannot trigger the regex;
     line numbers are preserved.
     """
+    rel = _repo_relative(path, repo_root)
     try:
         raw_text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return []
+    except (OSError, UnicodeDecodeError) as exc:
+        # Fail closed: a file this check cannot read is a file it cannot clear.
+        return [
+            Violation(
+                "no-plaintext-secrets-in-tfvars",
+                "ADR-004-R7",
+                rel,
+                f"cannot scan the file for plaintext secrets ({type(exc).__name__}); it must be readable UTF-8",
+            )
+        ]
     lines = _strip_hcl_comments(raw_text).splitlines()
-    rel = _repo_relative(path, repo_root)
     violations: list[Violation] = []
     for idx, line in enumerate(lines):
         if _is_line_commented(line):

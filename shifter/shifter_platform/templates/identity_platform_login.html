@@ -7,7 +7,7 @@
         <meta charset="UTF-8">
         <meta name="viewport"
               content="width=device-width, initial-scale=1.0">
-        <title>{% trans "Shifter Access" %}</title>
+        <title>{% trans "BigRAE Access" %}</title>
         <link rel="icon"
               type="image/svg+xml"
               href="{% static 'images/favicon.svg' %}">
@@ -19,12 +19,12 @@
             </div>
             <section id="identity-auth-section" class="section visible">
                 <h1>
-                    {% trans "Access Shifter" %}
+                    {% trans "Access BigRAE" %}
                 </h1>
                 <h2 id="identity-auth-title" class="form-title">
                     {% trans "Sign in" %}
                 </h2>
-                <form id="identity-auth-form" novalidate>
+                <form id="identity-auth-form" method="post" novalidate>
                     <div class="field">
                         <label for="identity-email">
                             {% trans "Email" %}
@@ -46,15 +46,10 @@
                                name="password"
                                autocomplete="current-password">
                     </div>
-                    <button id="identity-auth-submit" type="submit">
+                    <button id="identity-auth-submit" type="submit" disabled>
                         {% trans "Sign in" %}
                     </button>
                 </form>
-                <button id="identity-auth-mode-toggle"
-                        class="link-button"
-                        type="button">
-                    {% trans "Need an account? Create one" %}
-                </button>
             </section>
             <section id="identity-verify-email-section" class="section">
                 <h1>

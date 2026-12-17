@@ -2,82 +2,29 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q, QuerySet
+from django.utils import timezone
 
-from ctf.enums import ParticipantStatus
-from ctf.exceptions import CTFNotFoundError
-from ctf.models import CTFEvent, CTFParticipant
+from ctf.enums import ParticipantRole, ParticipantStatus
+from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError
+from ctf.models import CTFEvent, CTFParticipant, CTFTeam
+from ctf.models.participant_eligibility import (
+    _PLAYING_PARTICIPANT_STATUSES,
+    eligible_participant_q,
+    viewing_participant_q,
+)
+from shared.auth import CTF_PARTICIPANT_GROUP
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
-# Participant statuses considered "playing" for access-control AND scoring.
-# DISQUALIFIED is intentionally excluded — a disqualified participant must
-# be invisible to scoring AND blocked from access-control surfaces. Codex
-# review #765/#768/#769 caught the predicate divergence between scoring
-# and access checks; `eligible_participant_q` below is now the single
-# source of truth and is reused by both layers.
-_PLAYING_PARTICIPANT_STATUSES: tuple[str, ...] = (
-    ParticipantStatus.ACTIVE.value,
-    ParticipantStatus.REGISTERED.value,
-    ParticipantStatus.COMPLETED.value,
-)
-
-# Statuses allowed on read-only event surfaces. CTF-609: a disqualified
-# participant keeps VIEW access (challenges, scoreboard, own profile) while
-# staying out of scoring and blocked from every mutation. BANNED (CTF-605)
-# appears in neither tuple — a banned participant has no event access at all.
-_VIEWING_PARTICIPANT_STATUSES: tuple[str, ...] = (
-    *_PLAYING_PARTICIPANT_STATUSES,
-    ParticipantStatus.DISQUALIFIED.value,
-)
-
-
-def eligible_participant_q(field_prefix: str = "") -> Q:
-    """Return a `Q` predicate matching participants eligible for scoring/access.
-
-    A participant is eligible iff they have completed registration
-    (`registered_at` is set) AND their status is one of ACTIVE / REGISTERED
-    / COMPLETED — i.e. NOT disqualified. This is the single shared
-    predicate used by `is_active_participant` (access control), by
-    `get_scoreboard` (individual rankings), and by `get_team_scoreboard`
-    (team aggregates) so the three layers cannot drift apart.
-
-    Args:
-        field_prefix: Django ORM lookup prefix to prepend, e.g. `""` when
-            filtering on `CTFParticipant` directly, or `"members__"` when
-            filtering on `CTFTeam` and reaching across the team→members
-            relation. Must end in `__` when non-empty.
-
-    Returns:
-        A `Q` object combining the registration and status checks.
-    """
-    p = field_prefix
-    return Q(**{f"{p}registered_at__isnull": False, f"{p}status__in": _PLAYING_PARTICIPANT_STATUSES})
-
-
-def viewing_participant_q(field_prefix: str = "") -> Q:
-    """Return a `Q` predicate matching participants allowed to VIEW event content.
-
-    Superset of :func:`eligible_participant_q`: identical registration check,
-    but DISQUALIFIED rows are admitted (CTF-609 keeps their read access).
-    Use this ONLY on read surfaces; every mutation and every scoring query
-    must keep resolving through the compete predicate so a disqualified or
-    banned row can never act or rank. The two predicates live side by side
-    here so they cannot drift apart (the divergence class from reviews
-    #765/#768/#769).
-
-    Args:
-        field_prefix: Same ORM prefix contract as :func:`eligible_participant_q`.
-
-    Returns:
-        A `Q` object combining the registration and view-status checks.
-    """
-    p = field_prefix
-    return Q(**{f"{p}registered_at__isnull": False, f"{p}status__in": _VIEWING_PARTICIPANT_STATUSES})
+    from django.contrib.auth.models import AnonymousUser, User
+else:
+    User = get_user_model()
 
 
 def ranked_participant_q(field_prefix: str = "") -> Q:
@@ -95,28 +42,30 @@ def ranked_participant_q(field_prefix: str = "") -> Q:
     Returns:
         A `Q` object combining eligibility with the ranked-visibility checks.
     """
-    from ctf.enums import ParticipantRole
-
     p = field_prefix
     return eligible_participant_q(field_prefix) & Q(**{f"{p}hidden": False, f"{p}role": ParticipantRole.PLAYER.value})
 
 
-def assert_participant_can_compete(participant: CTFParticipant) -> None:
+def assert_participant_can_compete(participant: CTFParticipant, *, validate_team: bool = False) -> None:
     """Raise unless `participant` may take competitive actions (submit, hints).
 
     The imperative twin of :func:`eligible_participant_q` for callers already
     holding a row, plus the CTF-604 role rule: observers watch but never act.
-    Shared by flag submission and hint purchase so a mutation path can never
-    be more permissive than the scoring predicate.
+
+    A teamless participant competes as an individual in every event mode,
+    including team mode (#3000): a team is not a prerequisite for submitting a
+    flag or scoring. When ``validate_team`` is set the caller additionally
+    rejects a participant whose ``team_id`` points to a team that is not a live
+    team of the same event. Flag submission sets it so a stale or cross-event
+    membership cannot drive team-score maintenance; a ``None`` team always
+    passes.
 
     Raises:
-        CTFStateError: If the participant is unregistered or their status is
-            outside the playing set (invited, disqualified, banned).
+        CTFStateError: If the participant is unregistered, their status is
+            outside the playing set (invited, disqualified, banned), or
+            ``validate_team`` is set and their team reference is invalid.
         CTFPermissionError: If the participant is an observer.
     """
-    from ctf.enums import ParticipantRole
-    from ctf.exceptions import CTFPermissionError, CTFStateError
-
     if participant.registered_at is None or participant.status not in _PLAYING_PARTICIPANT_STATUSES:
         raise CTFStateError(
             "Participant is not eligible",
@@ -125,6 +74,15 @@ def assert_participant_can_compete(participant: CTFParticipant) -> None:
     if participant.role == ParticipantRole.OBSERVER.value:
         raise CTFPermissionError(
             "Observers cannot submit flags or unlock hints",
+            details={"participant_id": str(participant.id)},
+        )
+    if (
+        validate_team
+        and participant.team_id is not None
+        and not CTFTeam.objects.filter(pk=participant.team_id, event_id=participant.event_id).exists()
+    ):
+        raise CTFStateError(
+            "Your team is not a valid team for this event",
             details={"participant_id": str(participant.id)},
         )
 
@@ -239,3 +197,42 @@ def get_participant(participant_id: UUID) -> CTFParticipant:
             f"Participant {participant_id} not found",
             details={"participant_id": str(participant_id)},
         ) from None
+
+
+def _eligible_ctf_user(user: User | AnonymousUser) -> User | None:
+    """Return a concrete user only when its account boundary is intact."""
+    eligible_user = None
+    profile = None
+    if isinstance(user, User) and user.is_active:
+        with suppress(AttributeError, ObjectDoesNotExist):
+            profile = user.profile
+        if profile is not None:
+            has_account_marker = profile.is_ctf_account and profile.user_type == "ctf_participant"
+            has_safe_permissions = not user.is_staff and not user.is_superuser
+            has_exact_group = set(user.groups.values_list("name", flat=True)) == {CTF_PARTICIPANT_GROUP}
+            if all((has_account_marker, has_safe_permissions, has_exact_group)):
+                eligible_user = user
+    return eligible_user
+
+
+def live_participant_for_user(user: User | AnonymousUser) -> CTFParticipant | None:
+    """Return the sole live participation admitted for a temporary account."""
+    concrete_user = _eligible_ctf_user(user)
+    if concrete_user is None:
+        return None
+
+    now = timezone.now()
+    matches = list(
+        CTFParticipant.objects.select_related("event")
+        .filter(
+            user=concrete_user,
+            deleted_at__isnull=True,
+            event__status__in=["active", "paused"],
+            event__event_start__lte=now,
+            event__event_end__gt=now,
+        )
+        # CTF-609: disqualified participants keep login (view-only access);
+        # CTF-605: banned participants lose event access entirely.
+        .exclude(status=ParticipantStatus.BANNED.value)[:2]
+    )
+    return matches[0] if len(matches) == 1 else None

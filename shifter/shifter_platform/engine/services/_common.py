@@ -14,23 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
-# Re-exported (see ``__all__``): historical import path for callers and tests
-# that reference the realized-instance projection helpers at
-# ``engine.services._common`` (#685). The implementation lives in the
-# dependency-neutral ``engine._range_state`` so the model compatibility
-# wrappers on ``engine.models.Range`` can consume the same pure functions
-# without importing a private ``engine.services`` submodule (that would make
-# the model depend upward on the service layer, which already depends on the
-# model).
-from engine._range_state import (
-    attacker_instance,
-    attacker_private_ip,
-    find_instance_by_role,
-    find_instance_by_uuid,
-    first_victim_private_ip,
-    victim_instances,
-)
-from engine.secrets import SecretsError
+from engine.secrets import SecretsError, get_rdp_password
 
 if TYPE_CHECKING:
     from engine.models import Range
@@ -40,26 +24,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "EngineError",
     "SecretsError",
-    "attacker_instance",
-    "attacker_private_ip",
-    "find_instance_by_role",
-    "find_instance_by_uuid",
-    "first_victim_private_ip",
-    "victim_instances",
 ]
-
-
-def _get_rdp_password(secret_ref: str) -> str:
-    """Late-bound call to ``engine.services.get_rdp_password``.
-
-    Tests for the RDP password path patch ``engine.services.get_rdp_password``
-    (the historical public surface from before the engine.services split),
-    so we look the name up through the ``engine.services`` package at
-    call time to honor those mocks.
-    """
-    from engine import services as _es
-
-    return _es.get_rdp_password(secret_ref)
 
 
 class EngineError(Exception):
@@ -232,7 +197,7 @@ def _resolve_dc_password(instance: dict[str, Any]) -> str | None:
 
     ``DC_DOMAIN_PASSWORD`` is the env-var contract shared with the engine
     provisioner (``shifter/engine/provisioner/main.py`` for AWS,
-    ``shifter/engine/provisioner/gdc_vmruntime_assets.py`` for GCP), so
+    ``shifter/engine/provisioner/gdc/vm_runtime/assets.py`` for GCP), so
     the portal reads the same env-var. The credential is deployment-scoped:
     the portal's own ``CLOUD_PROVIDER`` env identifies which provider's DC
     password lives in ``DC_DOMAIN_PASSWORD``. Returning that value for an
@@ -272,14 +237,15 @@ def _resolve_non_dc_rdp_password(instance: dict[str, Any]) -> str | None:
     envelope only converts ``ValueError`` into a non-sensitive 400, so
     re-raising here keeps the user-facing failure shape identical to
     "no reference recorded" instead of bubbling up as an unhandled 500.
-    The operational details (secret reference, provider error chain)
-    stay in the warning log, never in the response.
+    The warning log records the instance and the secret-store failure; the
+    secrets adapter logs the fingerprinted secret reference and keeps the
+    provider error text out of the chain. None of it reaches the response.
     """
     secret_ref = _resolve_instance_rdp_password_secret_ref(instance)
     if not secret_ref:
         return None
     try:
-        return _get_rdp_password(secret_ref)
+        return get_rdp_password(secret_ref)
     except SecretsError:
         logger.warning(
             "Failed to fetch per-instance RDP password (instance_uuid=%s); treating as credentials-unavailable",

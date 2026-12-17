@@ -7,13 +7,12 @@ import { ApiError } from "@/api/errors";
 import type { CredentialCreateResponse, SuccessResponse } from "@/api/types";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { CredentialsPage } from "./CredentialsPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 async function selectOption(user: ReturnType<typeof userEvent.setup>, triggerName: string, optionName: string) {
   await user.click(await screen.findByRole("combobox", { name: triggerName }));

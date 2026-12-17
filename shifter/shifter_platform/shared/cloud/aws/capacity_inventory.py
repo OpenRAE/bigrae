@@ -25,11 +25,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
+import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
 from django.conf import settings
+from django.utils import timezone
+from pydantic import Field, TypeAdapter, ValidationError
 
 from shared.capacity import (
     CapacityReasonCode,
@@ -37,6 +40,7 @@ from shared.capacity import (
     MetricObservation,
     ObservationResult,
 )
+from shared.contracts.model_validation import STRICT
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -72,8 +76,6 @@ def _client_config() -> Config:
 
 def _default_client_factory(service: str, *, region: str, credentials: dict[str, str] | None = None) -> BaseClient:
     """Build a boto3 client, optionally from assumed-role credentials."""
-    import boto3
-
     kwargs: dict[str, object] = {"region_name": region, "config": _client_config()}
     if credentials is not None:
         kwargs["aws_access_key_id"] = credentials["AccessKeyId"]
@@ -104,18 +106,18 @@ def _first_series(response: object) -> dict[str, object] | None:
     return results[0]
 
 
-def _coerce_positive_float(value: object) -> float | None:
-    """Return ``value`` as a non-negative float, or ``None`` when it is not one.
+#: A provider-reported quantity. Strict mode rejects booleans (which are ``int``
+#: in Python) and the bound rejects negatives, so a malformed payload cannot
+#: become a usable limit.
+_QUANTITY: TypeAdapter[float] = TypeAdapter(Annotated[float, Field(ge=0)], config=STRICT)
 
-    Rejects booleans (which are ``int`` in Python) and negatives so a malformed
-    payload cannot become a usable limit.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+
+def _provider_quantity(value: object) -> float | None:
+    """Return ``value`` as a non-negative float, or ``None`` when it is not one."""
+    try:
+        return _QUANTITY.validate_python(value)
+    except ValidationError:
         return None
-    numeric = float(value)
-    if numeric < 0:
-        return None
-    return numeric
 
 
 class AWSCapacityInventory:
@@ -140,12 +142,13 @@ class AWSCapacityInventory:
 
         try:
             credentials = self._credentials_for(partition)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001  # assume-role errors can carry the role ARN; log the class only
             # Bounded: the role ARN and provider error are deliberately omitted.
             logger.warning(
-                "capacity: could not assume read role for partition %s metric %s",
+                "capacity: could not assume read role for partition %s metric %s exc_type=%s",
                 safe_log_value(partition.name),
                 safe_log_value(spec.name),
+                type(exc).__name__,
             )
             return ObservationResult(reason_code=CapacityReasonCode.MEASUREMENT_UNAVAILABLE)
 
@@ -203,15 +206,17 @@ class AWSCapacityInventory:
         try:
             client = self._client_factory("service-quotas", region=partition.region, credentials=credentials)
             response = client.get_service_quota(ServiceCode=service_code, QuotaCode=quota_code)
-        except Exception:
+        # fail soft; provider text can carry account detail, log the class only
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "capacity: quota read failed for metric %s in %s",
+                "capacity: quota read failed for metric %s in %s exc_type=%s",
                 safe_log_value(spec.name),
                 safe_log_value(partition.name),
+                type(exc).__name__,
             )
             return None
         quota = response.get("Quota") if isinstance(response, dict) else None
-        return _coerce_positive_float(quota.get("Value")) if isinstance(quota, dict) else None
+        return _provider_quantity(quota.get("Value")) if isinstance(quota, dict) else None
 
     def _read_usage(
         self,
@@ -230,11 +235,13 @@ class AWSCapacityInventory:
         try:
             client = self._client_factory("cloudwatch", region=partition.region, credentials=credentials)
             response = client.get_metric_data(**self._usage_query(namespace, metric_name))
-        except Exception:
+        # fail soft; provider text can carry account detail, log the class only
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "capacity: usage read failed for metric %s in %s",
+                "capacity: usage read failed for metric %s in %s exc_type=%s",
                 safe_log_value(spec.name),
                 safe_log_value(partition.name),
+                type(exc).__name__,
             )
             return None
         return self._first_datapoint(response)
@@ -242,8 +249,6 @@ class AWSCapacityInventory:
     @staticmethod
     def _usage_query(namespace: str, metric_name: str) -> dict[str, object]:
         """Build the CloudWatch GetMetricData request for one usage metric."""
-        from django.utils import timezone
-
         end = timezone.now()
         return {
             "MetricDataQueries": [
@@ -277,7 +282,7 @@ class AWSCapacityInventory:
         timestamps = series.get("Timestamps")
         datapoint = None
         if isinstance(values, list) and isinstance(timestamps, list) and values and timestamps:
-            value = _coerce_positive_float(values[0])
+            value = _provider_quantity(values[0])
             stamp = timestamps[0]
             if value is not None and isinstance(stamp, datetime):
                 datapoint = (value, stamp)

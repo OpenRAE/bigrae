@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed for [#681](https://github.com/Brad-Edwards/shifter/issues/681),
+**Superseded by [ADR-068](068-model-access-broker-parked.md) (2026-10-05):** the broker is parked and not supported for use; keyless-direct (ADR-064) is the only live model path. This record is kept as history of the parked implementation.
+
+Proposed for [#681](https://github.com/Brad-Edwards/bigrae/issues/681),
 PLAT-202, 2026-09-06. Depends on ADR-059; runtime implementation is pending.
 
 ## Context
@@ -40,7 +42,7 @@ settles the set of applicable account IDs once. Shared-only budgets need no
 equal per-range partition; optional individual caps tighten the common pool.
 Membership changes cannot reset spend, transfer unresolved liability, bypass
 authorization or leave old grants usable while reassessment runs. The
-[sharing contract](https://github.com/Brad-Edwards/shifter/blob/dev/docs/architecture/model-access/sharing.md)
+sharing contract
 defines selectors, bounded resolution, precedence and management behavior.
 
 Model-required launches need successful enforcing model admission even when
@@ -71,7 +73,7 @@ Provider capacity remains external and non-atomic. Application budgets bound
 approved requests at validated price bounds; they do not promise an exact
 cloud invoice cap. Unknown billable features and models without a defensible
 upper bound are disabled. The
-[accounting contract](https://github.com/Brad-Edwards/shifter/blob/dev/docs/architecture/model-access/architecture.md#request-admission-and-accounting)
+accounting contract
 defines race, retry, stream, and reconciliation behavior.
 
 ## Alternatives and consequences
@@ -89,3 +91,102 @@ equivalent enforcement, not an unreviewed fail-open cache.
 Tests must exercise real PostgreSQL contention, duplicate and stale requests,
 crash recovery, budget reductions, and disconnects against controllable
 provider boundaries. Existing ADR checks alone do not establish these claims.
+
+M02 (#2119) implements the launch-time admission decision this ADR requires:
+required model access is enforced fail-closed at the CTF→CMS→Engine launch seam,
+independent of the best-effort PLAT-201 capacity path, while the broker,
+allocation persistence, request accounting, and live provider admission remain
+later milestones. One decision refines this ADR's "extend the declaration/catalog
+seams with typed model demand": the per-pack scenario need is authored in a
+Shifter-owned, digest-bound `ScenarioModelNeeds` overlay that rides the runtime
+pack lifecycle, not in the deploy-time mounted catalog, so a newly registered
+model-requiring pack is admissible without an operator catalog redeploy; the
+catalog keeps owning the deployment policy (profiles/shards/sharing) the need
+references. The M02 admit/deny verdict is a deterministic recompute (no persisted
+decision yet); the zero-egress admitted-broker exception and the
+demand-strategy/allocation threading are revisited when the broker capability
+lands.
+
+The [M03 allocation preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/allocation-preflight-2120.md)
+records the current repository gaps and applies this decision to atomic
+launch-intent persistence, real-quota serialization, authoritative sharing
+resolution, generation-scoped release and configuration/error boundaries.
+Existing compute-capacity helpers and sharing previews do not by themselves
+establish those enforcing guarantees. This guidance does not change the ADR's
+proposed status or claim runtime enforcement.
+
+M03 (#2120) adds the durable allocation boundary.
+The explicit provider-pool-to-shard inventory uses `model-access-policy/v2`;
+v1 catalogs retain their original digests. Provider pools restrict eligibility
+without creating quota. Engine joins exact reservations, immutable snapshots and
+non-usable pending grants to the existing launch transaction. CTF-owned spare
+preparation uses explicit event/spare authority for inactive system accounts;
+it neither activates those accounts nor authorizes participant use. Warm-pool
+preparation uses a distinct authority bound to its existing generation ledger.
+Claim revokes preparation grants atomically before fresh claimant admission;
+it does not transfer system authority or enable the managed account. Broker
+request accounting and live qualification are not established by these changes.
+The durable preparation identity binds the captured package needs and catalog
+digest for lifecycle refresh. Native range pause/resume remains the executor;
+local development dispatch drains the same outbox only after transaction commit.
+Range selector freshness is distinct from generation-stable launch authority:
+routine status transitions do not revoke their own or sibling model grants,
+while ownership, destruction and owner-service mutations remain revoking fences.
+
+## Summary
+
+Model-required admission extends ADR-047's Engine-owned catalog and capacity
+seams while enforcing mandatory request, spend, token, rate and concurrency
+budgets. Engine persists stable generation-bound allocations and atomic
+integer-unit reservations before provider dispatch. Unknown outcomes retain
+maximum charges and cannot trigger blind retries. Proposed policy is not
+evidence that these runtime controls exist.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-060-R1
+
+Shard eligibility includes approved provider/model/protocol, region/data policy,
+identity, freshness and real shared quota pools. Versioned deterministic
+strategies persist assignments and do not multiply quota through aliases or
+keys. Missing required model admission fails closed independently of general
+compute advisory policy.
+
+### ADR-060-R2
+
+Reserve the set of all applicable
+deployment/event/user/group/collection/configured-range/grant/quota accounts
+atomically before dispatch using integer money and bounded billable-feature
+costs. Deduplicate shared account IDs without weakening distinct caps. Price
+validity, rate windows, ordered locking and database constraints are explicit.
+Unknown usage, timeout, disconnect and worker loss never create automatic
+refunds or replay; settle once and retain reconciliation obligations. Real
+PostgreSQL and provider-boundary tests must prove the runtime behavior.
+
+### ADR-060-R3
+
+Operators may independently share profiles, provider identity, per-alias
+assignments, capacity and spend/rate/concurrency across selected ranges, CTF
+cohorts/events, users, typed groups, named collections or all deployment ranges.
+Snapshot/dynamic membership, authorized publication and overlap precedence are
+explicit. Shared assignments and capacity are committed once; shared-only or
+pooled-plus-individual budgets preserve finite deployment/request bounds.
+Membership revisions fence stale grants; pool changes preserve spend and
+unresolved liability. Each range remains independently revocable.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/681`
+- `docs/adr/060-model-access-allocation-accounting.md`
+- [Quota allocation and pending grant preflight—#2120 / M03](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/allocation-preflight-2120.md)
+- [Request accounting and dispatch lease preflight: #2121 / M04](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md)
+- [Sharing membership and authority preflight—#2140 / M20](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/sharing-authority-preflight-2140.md)

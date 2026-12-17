@@ -6,8 +6,8 @@ import base64
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
-import gcp_guest_secrets
-from plans.raes_active_directory import (
+from gcp import guest_secrets
+from plans.raes.active_directory import (
     RaesDomainAccountPlan,
     RaesDomainControllerPlan,
     RaesDomainControllerVerificationPlan,
@@ -15,8 +15,9 @@ from plans.raes_active_directory import (
     RaesDomainMemberStatePlan,
     RaesDomainOfflineJoinProvisionPlan,
 )
-from raes_active_directory import RaesDirectorySecretOps, default_directory_secret_ops, realize_raes_active_directory
-from raes_plan import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
+from realization.gcp.secret_ops import default_directory_secret_ops
+from realization.guest.active_directory import RaesDirectorySecretOps, realize_raes_active_directory
+from realization.plan.reader import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
 
 
 def _domain_plan() -> RaesPlan:
@@ -68,7 +69,7 @@ def _domain_plan() -> RaesPlan:
         member_addresses=(member.address,),
     )
     return RaesPlan(
-        raes_version="3.5.0",
+        raes_version="10.6.0",
         nodes=(controller, member),
         networks=(RaesPlanNetwork(address="provision.network.lan", name="lan", cidr="10.70.0.0/24"),),
         accounts=(authority, service),
@@ -89,12 +90,12 @@ def _execution() -> SimpleNamespace:
 def test_default_directory_secret_ops_binds_each_secret_purpose() -> None:
     ops = default_directory_secret_ops()
 
-    assert ops.ensure_dsrm is gcp_guest_secrets.ensure_raes_domain_dsrm_secret
-    assert ops.ensure_authority is gcp_guest_secrets.ensure_raes_domain_authority_secret
-    assert ops.ensure_account is gcp_guest_secrets.ensure_raes_domain_account_password_secret
-    assert ops.delete_dsrm is gcp_guest_secrets.delete_raes_domain_dsrm_secret
-    assert ops.delete_authority is gcp_guest_secrets.delete_raes_domain_authority_secret
-    assert ops.delete_account is gcp_guest_secrets.delete_raes_domain_account_secret
+    assert ops.ensure_dsrm is guest_secrets.ensure_raes_domain_dsrm_secret
+    assert ops.ensure_authority is guest_secrets.ensure_raes_domain_authority_secret
+    assert ops.ensure_account is guest_secrets.ensure_raes_domain_account_password_secret
+    assert ops.delete_dsrm is guest_secrets.delete_raes_domain_dsrm_secret
+    assert ops.delete_authority is guest_secrets.delete_raes_domain_authority_secret
+    assert ops.delete_account is guest_secrets.delete_raes_domain_account_secret
 
 
 def test_directory_realization_orders_controller_member_account_and_closes_channels() -> None:
@@ -320,3 +321,80 @@ def test_reconcile_falls_back_to_domain_authority_without_rebooting_again() -> N
             call(timeout_seconds=600),
         ]
     )
+
+
+def test_prepromoted_native_ec2_controller_must_already_carry_its_domain() -> None:
+    """#2528: a prepromoted image is verified, never promoted, and EC2 authority login is honoured."""
+    bootstrap = _execution()
+    bootstrap.wait_for_ready.side_effect = TimeoutError
+    authority = _execution()
+    member = _execution()
+    orchestrator = MagicMock()
+    contexts: list[dict[str, str]] = []
+    built: list[dict[str, object]] = []
+
+    def _orchestrate(_target, plan, context, _document):
+        if isinstance(plan, RaesDomainControllerPlan):
+            contexts.append(context)
+            stdout = "RAES_AD_PROMOTION_VERIFIED"
+        elif isinstance(plan, RaesDomainMemberStatePlan):
+            stdout = "RAES_AD_MEMBER_ALREADY_JOINED:" + base64.b64encode(b"MEMBER01").decode("ascii")
+        else:
+            stdout = ""
+        return SimpleNamespace(success=True, step_results=[SimpleNamespace(stdout=stdout)])
+
+    orchestrator.orchestrate.side_effect = _orchestrate
+
+    def _execution_builder(output, **_kwargs):
+        built.append(output)
+        if output["uuid"] == "provision.node.member#0":
+            return member
+        return authority if output.get("host_ssh_username") == "Administrator" else bootstrap
+
+    secret_ops = RaesDirectorySecretOps(
+        ensure_dsrm=MagicMock(return_value=("secret/dsrm", "DSRM-PASSWORD")),
+        ensure_authority=MagicMock(return_value=("secret/authority", "AUTHORITY-PASSWORD")),
+        ensure_account=MagicMock(return_value=("secret/account", "ACCOUNT-PASSWORD")),
+        delete_dsrm=MagicMock(),
+        delete_authority=MagicMock(),
+        delete_account=MagicMock(),
+        execution_builder=_execution_builder,
+        orchestrator_factory=lambda _executor: orchestrator,
+    )
+    outputs = [
+        {
+            "uuid": "provision.node.dc#0",
+            "asset_type": "ec2_vm",
+            "private_ip": "10.70.0.10",
+            "host_ssh_username": "bootstrap-admin",
+            "bootstrap_capability": "prepromoted-domain-controller",
+        },
+        {"uuid": "provision.node.member#0", "asset_type": "ec2_vm", "private_ip": "10.70.0.11"},
+    ]
+
+    realize_raes_active_directory(range_id=7, raes_plan=_domain_plan(), instance_outputs=outputs, secret_ops=secret_ops)
+
+    assert [context["require_existing_domain_b64"] for context in contexts] == [base64.b64encode(b"1").decode()]
+    assert any(output.get("host_ssh_username") == "Administrator" for output in built)
+    authority.executor.reboot_and_wait.assert_not_called()
+
+
+def test_promotion_plan_only_requires_an_existing_domain_when_asked() -> None:
+    def plan(**extra):
+        return RaesDomainControllerPlan(
+            dns_name="corp.example",
+            netbios_name="CORP",
+            authority_username="Administrator",
+            dsrm_password="DSRM-PASSWORD",
+            authority_password="AUTHORITY-PASSWORD",
+            **extra,
+        )
+
+    assert plan().get_context(None)["require_existing_domain_b64"] == base64.b64encode(b"0").decode()
+    assert (
+        plan(require_existing_domain=True).get_context(None)["require_existing_domain_b64"]
+        == base64.b64encode(b"1").decode()
+    )
+    step = plan().steps[0]
+    assert step.stdin_input.endswith("{{ require_existing_domain_b64 }}\n")
+    assert '$RequireExistingDomain -ceq "1"' in step.script

@@ -13,13 +13,12 @@ vi.mock("react-router", async (importOriginal) => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { RangeLaunchPage } from "./RangeLaunchPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const SCENARIOS: ScenarioListResponse = {
   scenarios: [
@@ -52,8 +51,22 @@ const AGENTS: AgentListResponse = {
   max_file_size_bytes: 2048 * 1024 * 1024,
 };
 
+const LAUNCH_WORKSPACES = {
+  count: 1,
+  personal_available: true,
+  workspaces: [
+    {
+      uuid: "11111111-1111-4111-8111-111111111111",
+      name: "Range lab",
+      organization_uuid: "22222222-2222-4222-8222-222222222222",
+      organization_name: "Example organization",
+    },
+  ],
+};
+
 function mockOptions() {
   mockApi.mockImplementation((path: string) => {
+    if (path === "/mission-control/launch-workspaces/") return Promise.resolve(LAUNCH_WORKSPACES);
     if (path === "/mission-control/scenarios/") return Promise.resolve(SCENARIOS);
     if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
     return Promise.reject(new Error(`unexpected path ${path}`));
@@ -78,6 +91,33 @@ beforeEach(() => {
 });
 
 describe("RangeLaunchPage", () => {
+  it("discovers launch workspaces before any scenario is selected", async () => {
+    mockOptions();
+    renderRoute(<RangeLaunchPage />);
+
+    expect(await screen.findByRole("option", { name: "Example organization / Range lab" })).toBeInTheDocument();
+    expect(mockApi).toHaveBeenCalledWith("/mission-control/launch-workspaces/", expect.objectContaining({ method: "GET" }));
+  });
+
+  it("reloads catalog options for the selected workspace", async () => {
+    mockOptions();
+    const user = userEvent.setup();
+    renderRoute(<RangeLaunchPage />);
+
+    await user.selectOptions(await screen.findByLabelText("Workspace"), LAUNCH_WORKSPACES.workspaces[0].uuid);
+
+    await waitFor(() =>
+      expect(mockApi).toHaveBeenCalledWith(
+        "/mission-control/scenarios/",
+        expect.objectContaining({ query: { workspace_uuid: LAUNCH_WORKSPACES.workspaces[0].uuid } }),
+      ),
+    );
+    expect(mockApi).toHaveBeenCalledWith(
+      "/mission-control/agents/",
+      expect.objectContaining({ query: { workspace_uuid: LAUNCH_WORKSPACES.workspaces[0].uuid } }),
+    );
+  });
+
   it("shows a loading skeleton while launch options load", () => {
     mockApi.mockReturnValue(new Promise(() => {}));
     const { container } = renderRoute(<RangeLaunchPage />);
@@ -113,6 +153,7 @@ describe("RangeLaunchPage", () => {
 
     mockApi.mockImplementation((path: string) => {
       if (path === "/mission-control/range/launch/") return Promise.resolve({ success: true, range: {} });
+      if (path === "/mission-control/launch-workspaces/") return Promise.resolve(LAUNCH_WORKSPACES);
       if (path === "/mission-control/scenarios/") return Promise.resolve(SCENARIOS);
       if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
       return Promise.reject(new Error("unexpected"));
@@ -129,6 +170,48 @@ describe("RangeLaunchPage", () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/mission-control/"));
   });
 
+  it.each(["requires_windows", "requires_linux", "has_from_agent"])("keeps the agent requirement when %s is true", async (flag) => {
+    const scenarios = { scenarios: [{ ...SCENARIOS.scenarios[0], agent_requirements: {
+      requires_windows: false, requires_linux: false, has_from_agent: false, [flag]: true,
+    } }] };
+    mockApi.mockImplementation((path: string) => {
+      if (path === "/mission-control/launch-workspaces/") return Promise.resolve(LAUNCH_WORKSPACES);
+      if (path === "/mission-control/scenarios/") return Promise.resolve(scenarios);
+      if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+    const user = userEvent.setup();
+    renderRoute(<RangeLaunchPage />);
+    await selectOption(user, "Scenario", "Basic Range");
+    expect(screen.getByRole("combobox", { name: "Agent" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Launch range" }));
+    expect(await screen.findByText("Select an agent to launch.")).toBeInTheDocument();
+    expect(mockApi).not.toHaveBeenCalledWith("/mission-control/range/launch/", expect.anything());
+  });
+
+  it("launches an installed pack without an agent upload when its contract needs none", async () => {
+    const noAgentScenarios = { scenarios: [{ ...SCENARIOS.scenarios[0], agent_requirements: {
+      requires_windows: false, requires_linux: false, has_from_agent: false,
+    } }] };
+    mockApi.mockImplementation((path: string) => {
+      if (path === "/mission-control/launch-workspaces/") return Promise.resolve(LAUNCH_WORKSPACES);
+      if (path === "/mission-control/scenarios/") return Promise.resolve(noAgentScenarios);
+      if (path === "/mission-control/agents/") return Promise.resolve({ ...AGENTS, agents: [] });
+      if (path === "/mission-control/range/launch/") return Promise.resolve({ success: true, range: {} });
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+    const user = userEvent.setup();
+    renderRoute(<RangeLaunchPage />);
+    await user.selectOptions(await screen.findByLabelText("Workspace"), LAUNCH_WORKSPACES.workspaces[0].uuid);
+    await selectOption(user, "Scenario", "Basic Range");
+    expect(screen.queryByRole("combobox", { name: "Agent" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Launch range" }));
+    await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/mission-control/range/launch/", {
+      method: "POST", body: { scenario: "basic", agents: {}, workspace_uuid: LAUNCH_WORKSPACES.workspaces[0].uuid },
+    }));
+    expect(navigateMock).toHaveBeenCalledWith("/mission-control/");
+  });
+
   it("shows a server error without retrying automatically", async () => {
     mockOptions();
     const user = userEvent.setup();
@@ -141,6 +224,7 @@ describe("RangeLaunchPage", () => {
       if (path === "/mission-control/range/launch/") {
         return Promise.reject(new ApiError(409, { code: "conflict", message: "You already have an active range." }));
       }
+      if (path === "/mission-control/launch-workspaces/") return Promise.resolve(LAUNCH_WORKSPACES);
       if (path === "/mission-control/scenarios/") return Promise.resolve(SCENARIOS);
       if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
       return Promise.reject(new Error("unexpected"));
@@ -169,6 +253,7 @@ describe("RangeLaunchPage", () => {
           resolveLaunch = resolve;
         });
       }
+      if (path === "/mission-control/launch-workspaces/") return Promise.resolve(LAUNCH_WORKSPACES);
       if (path === "/mission-control/scenarios/") return Promise.resolve(SCENARIOS);
       if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
       return Promise.reject(new Error("unexpected"));
@@ -188,4 +273,20 @@ describe("RangeLaunchPage", () => {
     const results = await axe(container);
     expect(results.violations).toEqual([]);
   });
+});
+
+it("loads and selects a launch workspace beyond the first hundred", async () => {
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({ ...LAUNCH_WORKSPACES.workspaces[0], uuid: `workspace-${index}`, name: `Lab ${index}` }));
+  const last = { ...LAUNCH_WORKSPACES.workspaces[0], uuid: "workspace-101", name: "Lab 101" };
+  mockApi.mockImplementation((path, options) => {
+    if (path === "/mission-control/launch-workspaces/") return Promise.resolve({ count: 101, personal_available: true, workspaces: Number(options?.query?.offset) ? [last] : firstPage });
+    if (path === "/mission-control/scenarios/") return Promise.resolve(SCENARIOS);
+    if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
+    return Promise.reject(new Error(`Unexpected endpoint: ${path}`));
+  });
+  const user = userEvent.setup(); renderRoute(<RangeLaunchPage />);
+  await user.click(await screen.findByRole("button", { name: "Load more workspaces" }));
+  await user.selectOptions(await screen.findByLabelText("Workspace"), last.uuid);
+  await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/mission-control/scenarios/", expect.objectContaining({ query: { workspace_uuid: last.uuid } })));
+  expect(mockApi).toHaveBeenCalledWith("/mission-control/launch-workspaces/", expect.objectContaining({ query: { offset: "100", limit: "100" } }));
 });

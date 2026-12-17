@@ -8,14 +8,12 @@ import type { CurrentRangeResponse, RangePresentation } from "@/api/types";
 import { FakeWebSocket, installFakeWebSocket, latestSocket } from "@/test/fake-websocket";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiDownload: vi.fn(), apiFetch: vi.fn() }));
 
-import { apiDownload, apiFetch } from "@/api/client";
 
 import { RangeDashboardPage } from "./RangeDashboardPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
-const mockDownload = vi.mocked(apiDownload);
+const mockApi = mockApiServer();
 
 let restoreWebSocket: () => void;
 
@@ -51,7 +49,6 @@ function currentRange(overrides: Partial<RangePresentation> = {}): CurrentRangeR
     range,
     connection_urls: [],
     raes_projection: null,
-    raes_participant_runtime: null,
     lifecycle: {
       expires_at: "2026-08-18T12:00:00Z",
       maximum_expires_at: "2027-07-19T12:00:00Z",
@@ -59,6 +56,7 @@ function currentRange(overrides: Partial<RangePresentation> = {}): CurrentRangeR
       can_extend: true,
     },
     vpn_profile_available: true,
+    scenario_name: "basic-pack",
   };
 }
 
@@ -67,14 +65,13 @@ const EMPTY_RANGE: CurrentRangeResponse = {
   range: null,
   connection_urls: [],
   raes_projection: null,
-  raes_participant_runtime: null,
   lifecycle: null,
   vpn_profile_available: false,
+  scenario_name: null,
 };
 
 beforeEach(() => {
   mockApi.mockReset();
-  mockDownload.mockReset();
   restoreWebSocket = installFakeWebSocket();
 });
 
@@ -175,26 +172,52 @@ describe("RangeDashboardPage", () => {
   });
 
   it("downloads the VPN profile through bounded binary delivery and revokes the object URL", async () => {
-    mockApi.mockResolvedValue(currentRange());
-    mockDownload.mockResolvedValue(new Blob(["client\n"], { type: "application/x-openvpn-profile" }));
+    mockApi.mockImplementation(async (path) =>
+      path === "/mission-control/range/vpn-profile/"
+        ? new Response("client\n", { headers: { "Content-Type": "application/x-openvpn-profile" } })
+        : currentRange(),
+    );
     const createObjectURL = vi.fn().mockReturnValue("blob:mission-control-profile");
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    const original = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
 
-    renderRoute(<RangeDashboardPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Download VPN profile" }));
+    try {
+      renderRoute(<RangeDashboardPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Download VPN profile" }));
 
-    await waitFor(() => expect(mockDownload).toHaveBeenCalledTimes(1));
-    expect(mockDownload).toHaveBeenCalledWith("/mission-control/range/vpn-profile/", {
-      method: "POST",
-      expectedMediaType: "application/x-openvpn-profile",
-      maxBytes: 64 * 1024,
-    });
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(click).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mission-control-profile");
-    click.mockRestore();
+      await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+      expect(mockApi).toHaveBeenCalledWith("/mission-control/range/vpn-profile/", { method: "POST" });
+      const profile = createObjectURL.mock.calls[0][0] as Blob;
+      expect(profile.type).toBe("application/x-openvpn-profile");
+      expect(profile.size).toBe("client\n".length);
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:mission-control-profile");
+    } finally {
+      click.mockRestore();
+      Object.assign(URL, original);
+    }
+  });
+
+  it("shows the scenario name while the range provisions", async () => {
+    mockApi.mockResolvedValue(currentRange({ status: "provisioning", is_ready: false }));
+
+    renderRoute(<RangeDashboardPage />);
+
+    await screen.findByText("Provisioning");
+    expect(screen.getByText("Scenario").nextElementSibling).toHaveTextContent("basic-pack");
+  });
+
+  it("falls back to the scenario id when the server has no scenario name", async () => {
+    const response = currentRange({ status: "provisioning", is_ready: false });
+    response.scenario_name = null;
+    mockApi.mockResolvedValue(response);
+
+    renderRoute(<RangeDashboardPage />);
+
+    await screen.findByText("Provisioning");
+    expect(screen.getByText("Scenario").nextElementSibling).toHaveTextContent("basic");
   });
 
   it("hides extension and VPN actions when the server says they are unavailable", async () => {

@@ -1,8 +1,71 @@
 [
   {
+    "rule_id": "ADR-001-R5",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to engine/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). EngineConfig.ready() binds the authorization range inventory, whose module imports engine models, so that one import must stay inside ready(). The isolated CI check exempts this file. The CI check covers every other engine module, including migrations. Decision: issue #2865.",
+    "expires_on": "2027-11-24",
+    "paths": [
+      "shifter/shifter_platform/engine/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to config/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). PortalConfig.ready() imports cms.services, ctf.services.startup, shared.audit_adapter, and the config credential reference, credential scope, organizer authority, service identity, and session credential adapters. Each of these imports a models module, so these imports stay inside ready(). Every other import in the file is at module level. The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/config/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to management/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). ManagementConfig.ready() imports management.services, which imports management.models, so that one import stays inside ready(). Every other import in the file is at module level. The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/management/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to shared/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). SharedConfig.ready() imports shared.api.schema to register its drf-spectacular extensions. That import loads the DRF default authentication classes, and shared.api_tokens.authentication imports the knox token model, so the import stays inside ready(). The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/shared/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to workspaces/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). WorkspacesConfig.ready() imports workspaces.invitation_adapter, which imports workspaces.services and workspaces.models, so that one import stays inside ready(). The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/workspaces/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R5",
+    "owner": "@Brad-Edwards",
+    "reason": "kube-linter env-var-secret: verified false positive for the guacamole-client Deployment. The check matches every environment variable whose name contains \"secret\" and has a literal value. JSON_SECRET_KEY_FILE holds only the path /run/secrets/guacamole-runtime/json-secret-key. The JSON auth key is in the read-only guacamole-runtime Secret file at that path, and Guacamole reads the property from the named file (enable-file-environment-properties). Guacamole fixes the variable name from the json-secret-key property, so the name cannot change. The `ignore-check.kube-linter.io/env-var-secret` annotation on the chart's guacamole-client Deployment points back to this entry.",
+    "expires_on": "2027-11-24",
+    "paths": [
+      "platform/charts/shifter/templates/guacamole-client-deployment.yaml"
+    ]
+  },
+  {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_GCP_38 (boot disk CSEK): the GCP-native dev-tenant runner (#1546) boot disk relies on Google-managed at-rest encryption (AES-256) rather than a customer-supplied/managed key. CSEK/CMEK would require provisioning and managing a KMS key + IAM in the dedicated runner root for marginal defense-in-depth over Google's default encryption, on a private, re-creatable dev-tenant runner. Inline `# checkov:skip=CKV_GCP_38` on google_compute_instance.runner points back to this entry; a CMEK upgrade is tracked with the runner hardening follow-up (#1613 area).",
+    "reason": "CKV_K8S_38 (service account token only mounted where necessary): verified false positive for the worker-provisioner-launcher Deployment. This dedicated launcher requires Kubernetes API access to create and manage provisioner Jobs under ADR-006-R4, so automountServiceAccountToken is necessary for this controller. Ordinary workers and provisioner execution Jobs keep automount disabled. The `checkov.io/skip1: CKV_K8S_38` annotation on the chart's worker-provisioner-launcher Deployment points back to this entry.",
+    "expires_on": "2027-10-28",
+    "paths": [
+      "platform/charts/shifter/templates/worker-provisioner-launcher-deployment.yaml"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "CKV_GCP_38 / GCP-0033 (boot disk CSEK / CMEK): the GCP-native dev-tenant runner (#1546) boot disk relies on Google-managed at-rest encryption (AES-256) rather than a customer-supplied/managed key. CSEK/CMEK would require provisioning and managing a KMS key + IAM in the dedicated runner root for marginal defense-in-depth over Google's default encryption, on a private, re-creatable dev-tenant runner. The inline `# checkov:skip=CKV_GCP_38` and `#trivy:ignore:GCP-0033` comments on google_compute_instance.runner point back to this entry; a CMEK upgrade is tracked with the runner hardening follow-up (#1613 area).",
     "expires_on": "2027-07-13",
     "paths": [
       "platform/terraform/gcp/global/github-runner/"
@@ -23,23 +86,7 @@
     "reason": "CKV_AWS_46 (hard-coded EC2 user_data secret): false positive on Terraform templatefile interpolation. The relevant lines read SECRET_KEY=$${secret_key} where secret_key is generated at instance boot via openssl rand -hex 32. No hardcoded secret exists at the source level.",
     "expires_on": "2027-05-26",
     "paths": [
-      "platform/terraform/global/ctfd-workshop/",
       "platform/terraform/modules/portal/ctfd/"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV2_AWS_57 (Secrets Manager rotation): rotation requires a custom Lambda that knows how to update the consumer-side credential (AD Administrator password, NGFW SSH key baked into Panorama config, Cognito client secret bound to the IdP). Building one rotation Lambda per remaining consumer is out of scope for #757; manual rotation procedures are documented in each module that owns the secret. Each affected secret carries an inline `# checkov:skip=CKV2_AWS_57` pointer back to this entry. The portal Redis AUTH token is excluded: it now has an automatic rotation Lambda (portal/redis/rotation.tf, #159).",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/engine-provisioner/",
-      "platform/terraform/modules/guacamole/",
-      "platform/terraform/modules/portal/cognito/",
-      "platform/terraform/modules/portal/rds/",
-      "platform/terraform/environments/dev/portal/",
-      "platform/terraform/environments/prod/portal/",
-      "platform/terraform/global/dev-box/"
     ]
   },
   {
@@ -49,59 +96,6 @@
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/engine-provisioner/iam.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_88 / CKV_AWS_130 (EC2 / subnet public IP) and CKV_AWS_25 / CKV_AWS_260 / CKV_AWS_24 (open RDP/HTTP/SSH ingress): these fire on workshop demo ranges (ctfd-workshop, dev-box) and on the CTFd-platform module that backs customer CTF events. Demo participants need direct console access to those instances (public IP + RDP/SSH/HTTP from controlled CIDRs) or the workshop scenario does not run. The ingress rules are scoped to specific source CIDRs where possible; '0.0.0.0/0' appears only on the public CTFd web port where the platform is by design publicly reachable.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/global/ctfd-workshop/",
-      "platform/terraform/global/dev-box/",
-      "platform/terraform/modules/portal/ctfd/"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_382 (egress 0.0.0.0/0 all-ports): default outbound egress is required for package updates, SSM agent traffic, AWS API calls, container image pulls, and demo internet access. Narrowing to a proxy/NAT path is a future refactor (#860); meanwhile each rule is documented with a description and confined to a single SG.",
-    "expires_on": "2027-05-26"
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_273 / CKV_AWS_274 / CKV_AWS_40 / CKV2_AWS_22 (IAM users without SSO / with AdministratorAccess / direct policy attachment / console access): apply to the se-admins IAM users, PANW SEs who need admin access to the dev AWS account where AWS SSO is not configured. Console access with a first-login password reset is required; AdministratorAccess is attached by design.",
-    "expires_on": "2027-05-26",
-    "paths": [
-      "platform/terraform/global/se-admins/"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "aws-dev-bootstrap-inline-admin: CKV_AWS_274 / CKV_AWS_288 / CKV_AWS_286 / CKV_AWS_62 / CKV_AWS_63 / CKV_AWS_287 / CKV2_AWS_40 on the dev GitHub OIDC deploy role. The fresh aws-dev account is subject to an Organizations SCP that denies iam:AttachRolePolicy, so the role cannot use the managed AdministratorAccess policy attachment the module previously declared. During dev account bootstrap this role remains AdministratorAccess-equivalent by design; the SCP-compatible inline policy preserves the existing privilege model without broadening the trust policy.",
-    "expires_on": "2026-12-07",
-    "paths": [
-      "platform/terraform/global/iam/github-oidc.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "image-pipeline-packer-ec2: CKV_AWS_287 / CKV_AWS_355 / CKV_AWS_290 on aws_iam_role_policy.image_pipeline, the dedicated least-privilege base-image build role (#1656). ec2:GetPasswordData (CKV_AWS_287 credential exposure) is required for Packer Windows base builds (WinRM admin password), and the amazon-ebs builder + fresh-boot verifier + always() cleanup EC2 actions are not ARN-scopable, so the EC2 statement keeps Resource='*' (CKV_AWS_355 / CKV_AWS_290). The role is otherwise least-privilege: OIDC trust pinned to the dev/main protected-branch subjects, iam:PassRole scoped to the exact shifter-<env>-range-range-instance role passed to ec2.amazonaws.com, SSM limited to the verifier calls plus /shifter/ami/* PutParameter, and no other credential-exposure grant. The exact-subject and exact-range-role invariants are pinned by check_tf_iam_role_naming (ADR-004-R22).",
-    "expires_on": "2027-07-15",
-    "paths": [
-      "platform/terraform/global/iam/github-oidc.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "aws-dev-runner-inline-ssm: CKV_AWS_288 on the GitHub runner SSM agent policy. The same Organizations SCP denies iam:AttachRolePolicy, so the runner role cannot attach AmazonSSMManagedInstanceCore. The inline policy mirrors the AWS-managed SSM agent permissions; wildcard resources are required by the SSM, ssmmessages, and ec2messages agent APIs.",
-    "expires_on": "2026-12-07",
-    "paths": [
-      "platform/terraform/global/github-runner/main.tf"
     ]
   },
   {
@@ -126,17 +120,8 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV2_AWS_19 (EIP unattached): the dedicated runner-network NAT gateway EIP is attached to the aws_nat_gateway via allocation_id, not to an EC2 instance, so Checkov reports it as 'unattached'. Same NAT-EIP pattern as the range VPC (issue #1433 / #222).",
-    "expires_on": "2027-05-26",
-    "paths": [
-      "platform/terraform/modules/github-runner-network/"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_18 / CKV_AWS_21 / CKV_AWS_144 / CKV2_AWS_62 / CKV_AWS_145 (S3 access logging / versioning / cross-region replication / event notifications / SSE-KMS): the log-aggregation S3 bucket is the access log sink — logging access of the log bucket back to itself is a recursion, and versioning would double storage on append-only log data. Cross-region replication is not in scope for ephemeral log archive. Event notifications are only added when a consumer actually exists. The dedicated ALB access-log bucket must use SSE-S3 because Elastic Load Balancing access-log delivery does not support SSE-KMS; central Firehose log archives remain protected by the log-aggregation CMK.",
-    "expires_on": "2027-05-26",
+    "reason": "CKV_AWS_144 / CKV2_AWS_62 / CKV_AWS_145 / AWS-0132 (cross-region replication / event notifications / SSE-KMS): the log-aggregation and engine-state buckets have versioning and S3 server access logging since #2566. Cross-region replication is not in scope for the log archive. Event notifications are added only when a consumer exists. The ALB access-log bucket uses SSE-S3 because Elastic Load Balancing access-log delivery supports only SSE-S3 (https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html); this is a service constraint, not a configuration choice. The `#trivy:ignore:AWS-0132` comment and the `# checkov:skip=CKV_AWS_145` comment on that bucket point to this entry. Central Firehose archives keep the log-aggregation CMK.",
+    "expires_on": "2027-11-25",
     "paths": [
       "platform/terraform/modules/log-aggregation/s3.tf",
       "platform/terraform/modules/engine-state/"
@@ -145,7 +130,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_18 / CKV_AWS_21 / CKV_AWS_144 / CKV2_AWS_62 (S3 access logging / versioning / cross-region replication / event notifications): portal user-uploads bucket stores ephemeral presigned-PUT data only; authoritative state is in RDS. Versioning is disabled to avoid retaining deleted uploads (#109). Access logging awaits the unified logging strategy (#310). Cross-region replication evaluated and rejected — CRR requires versioning, adds destination-bucket/KMS/replication-role cost, and the upload data is re-creatable; see docs/architecture/s3-bucket-hardening-preflight.md § Cross-Region Replication Evaluation (#143). Event notifications are omitted until a real consumer exists.",
+    "reason": "CKV_AWS_144 / CKV2_AWS_62 (cross-region replication / event notifications): the portal user-uploads bucket stores ephemeral presigned-PUT data only; authoritative state is in RDS. Versioning and S3 server access logging are on since #2566, and noncurrent versions expire after one day to keep uploads ephemeral (#109). Cross-region replication was evaluated and rejected: it adds destination-bucket, KMS, and replication-role cost, and the upload data is re-creatable; see the #218 architecture preflight and #143. Event notifications are omitted until a real consumer exists.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/portal/s3/"
@@ -158,15 +143,6 @@
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/guacamole/alb.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_341 (Launch Template metadata response hop limit > 1): portal ASG containers run with Docker bridge networking, which routes IMDS calls through one extra hop. hop_limit = 2 is required for AWS SDK credential fetch inside containers. Pinning hop_limit = 1 would force a container networking redesign that is out of scope for #757.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/portal/ec2/main.tf"
     ]
   },
   {
@@ -186,6 +162,16 @@
     "expires_on": "2027-03-11",
     "paths": [
       "platform/terraform/gcp/modules/portal/cloud-sql/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "CKV2_AWS_30 is a confidentiality exception on the AWS portal RDS parameter group, matching the GCP Cloud SQL decision (#2084). All-statement and error-statement logging write SQL text, which can hold submitted flags, organizer search terms, and credentials, to CloudWatch for readers without CTF authority. Connection, disconnection, duration, and lock-wait logging remain enabled. Enforced by blocking Checkov; revisit the statement-logging posture with the GCP exception before expiry (#537).",
+    "expires_on": "2027-03-11",
+    "paths": [
+      "platform/terraform/modules/portal/rds/main.tf",
+      "platform/terraform/modules/portal/rds/rds_kms.tf"
     ]
   },
   {
@@ -227,34 +213,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_GCP_83 is a release exception for the platform-events and dead-letter Pub/Sub topics, which use Google-managed AES-256 encryption. A customer-managed messaging key adds key lifecycle and service-agent IAM that must be deployed and exercised before enforcement. Enforced by blocking Checkov and TestGcpReleaseSecurityClosure; adopt a dedicated rotating CMEK or renew explicitly before expiry (#2084).",
-    "expires_on": "2026-12-11",
-    "paths": [
-      "platform/terraform/gcp/modules/portal/messaging/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_GCP_46 / CKV_GCP_49 on google_project_iam_member.default_compute_cloud_build in gcp/modules/platform-core/main.tf: the gen1 Identity Platform beforeCreate blocking function is built by Cloud Build, which runs as the GCP project default compute service account. New projects no longer auto-grant Editor to default SAs, so the build fails reading its gcf-sources bucket unless granted roles/cloudbuild.builds.builder explicitly. CKV_GCP_46 (default SA at project level) and CKV_GCP_49 (a role with actAs) are both intrinsic to giving Cloud Build the minimal build-worker role; the binding is gated on enable_identity_blocking_function (off where org policy forbids the allUsers invoker the function needs) and confers no SA management beyond the Cloud Build agent. Inline checkov:skip comments on the resource point back to this entry (#615).",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/gcp/modules/platform-core/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "ElastiCache encryption deferral on portal Redis — single-node path only. The replication group (prod / active channel-layer path) is fully encrypted: #938 enabled in-transit encryption (CKV_AWS_30) and AUTH (CKV_AWS_31), and #1059 enabled at-rest encryption (CKV_AWS_29) under a dedicated customer-managed KMS CMK (CKV_AWS_191), so those replication-group skips are removed. Single-node path (dev-only / private-subnet, unused — dev sets enable_redis=false): retains plaintext, so CKV_AWS_30 (in transit) and CKV_AWS_31 (at rest) stay skipped with a documented threat-model acceptance block on the resource (#938). Carry the inline skips on the single-node resource itself.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/portal/redis/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "Cognito pre-signup Lambda (main.tf) and the operator-triggered client-secret rotation Lambda (rotation.tf, #159) (CKV_AWS_50 / CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_117 / CKV_AWS_173 / CKV_AWS_272): pre-signup is invoked synchronously by Cognito from AWS-owned infrastructure; the rotation Lambda is invoked on demand by an operator and calls only public AWS APIs (Cognito, Secrets Manager, Auto Scaling). DLQ does not apply to these invocations; reserved concurrency is unnecessary; a VPC config buys no security for AWS-API-only calls; env vars are non-sensitive (allowlists / a secret ARN reference); code signing needs CodeArtifact + Signer. CKV_AWS_297 (rotation.tf): the EventBridge Scheduler reminder's input is a non-sensitive reminder message (no secret data), and the portal Secrets CMK is kms:ViaService-scoped to Secrets Manager so the scheduler cannot use it; a CMK adds no protection. Inline skips carry the per-rule justification.",
+    "reason": "Cognito pre-signup Lambda (main.tf) and the operator-triggered client-secret rotation Lambda (rotation.tf, #159) (CKV_AWS_50 / CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_117 / CKV_AWS_173): pre-signup is invoked synchronously by Cognito from AWS-owned infrastructure; the rotation Lambda is invoked on demand by an operator and calls only public AWS APIs (Cognito, Secrets Manager, Auto Scaling). DLQ does not apply to these invocations; reserved concurrency is unnecessary; a VPC config buys no security for AWS-API-only calls; env vars are non-sensitive (allowlists / a secret ARN reference). Both functions deploy only Signer-signed code (#2313). CKV_AWS_297 (rotation.tf): the EventBridge Scheduler reminder's input is a non-sensitive reminder message (no secret data), and the portal Secrets CMK is kms:ViaService-scoped to Secrets Manager so the scheduler cannot use it; a CMK adds no protection. Inline skips carry the per-rule justification.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/portal/cognito/main.tf",
@@ -264,7 +223,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "Redis AUTH rotation Lambda + rotation resource (CKV_AWS_50 / CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_173 / CKV_AWS_272 / CKV_AWS_304, #159): a scheduled Secrets Manager rotation function. DLQ and reserved concurrency do not apply (Secrets Manager invokes it serially and owns the retry/alarm lifecycle); env vars are non-sensitive (replication-group id, Redis host/port, ASG name) and the AUTH token is read from Secrets Manager, never an env var; X-Ray adds no observability over CloudWatch logs; code signing needs CodeArtifact + Signer. CKV_AWS_304: rotation IS configured and redis_auth_rotation_days is bounded to <=90 by variable validation, so the cadence is always within the 90-day window; Checkov cannot resolve the variable default. Inline skips carry the per-rule justification.",
+    "reason": "Redis AUTH rotation Lambda + rotation resource (CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_173 / CKV_AWS_304, #159, #3034): a scheduled Secrets Manager rotation function. DLQ and reserved concurrency do not apply (Secrets Manager invokes it serially and owns the retry/alarm lifecycle); env vars are non-sensitive (replication-group id, Redis host/port) and the AUTH token is read from Secrets Manager, never an env var. The function deploys only Signer-signed code (#2313) and has active X-Ray tracing. CKV_AWS_304: rotation IS configured and redis_auth_rotation_days is bounded to <=90 by variable validation, so the cadence is always within the 90-day window; Checkov cannot resolve the variable default. Inline skips carry the per-rule justification.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/portal/redis/rotation.tf"
@@ -293,29 +252,11 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_344 (Network Firewall delete protection): delete protection is variableized as a Terraform lifecycle toggle (var.network_firewall_delete_protection on the range egress firewall, var.portal_inspection_delete_protection on the portal inspection firewall) so disposable dev environments can complete `terraform destroy`/rebuild (#934). The secure default is `true`; production keeps it `true` and only dev sets it `false`. Same dev-false / prod-true convention as the RDS CKV_AWS_293 and ALB deletion-protection toggles. Each firewall resource carries an inline `# checkov:skip=CKV_AWS_344` pointer back to this entry.",
+    "reason": "CKV_AWS_344 (Network Firewall delete protection): delete protection is variableized as a Terraform lifecycle toggle (var.network_firewall_delete_protection on the range egress firewall, var.portal_inspection_delete_protection on the portal inspection firewall) so disposable dev environments can complete `terraform destroy`/rebuild (#934). The secure default is `true`; production keeps it `true` and only dev sets it `false`. Same dev-false / prod-true convention as the ALB deletion-protection toggle. Each firewall resource carries an inline `# checkov:skip=CKV_AWS_344` pointer back to this entry.",
     "expires_on": "2027-06-14",
     "paths": [
       "platform/terraform/modules/portal/vpc/inspection.tf",
       "platform/terraform/modules/range/vpc/firewall.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_336 (ECS container read-only root filesystem) on the guacd task: guacd writes its UNIX listener socket to /var/run/ and uses /tmp/ at runtime. Making the root FS read-only requires explicit tmpfs volume mounts for both paths, which is a follow-up hardening pass.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/guacamole/ecs.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R14",
-    "owner": "@Brad-Edwards",
-    "reason": "Vendor (Prisma Cloud) AWS connector CloudFormation templates. The 12-digit account IDs in these downloaded templates are Palo Alto Networks' own published service account IDs (gcp_saas_role, dspm_scanner, etc.) and MUST stay exact for the cross-account connector roles to function. They are not Shifter infrastructure and carry no reconnaissance value about this deployment.",
-    "expires_on": "2027-06-20",
-    "paths": [
-      "platform/cloudformation/*"
     ]
   },
   {
@@ -357,8 +298,17 @@
   {
     "rule_id": "ADR-019-R1",
     "owner": "@Brad-Edwards",
-    "reason": "Temporary baseline convergence for bootstrap tests already merged to dev by #1713, #1716, #1718, #1738, #1742, and #1745. Their independently reviewed branches introduced aggregate CLI/GDC orchestration patch counts that were not reflected in the shared ratchet after merge, making the CI-only full-repository guard fail for every subsequent PR that touches a guardrail path (surfaced again while merging dev into #994). This exception records the exact current counts without exempting any future growth; the bootstrap tests must be converted to process/cloud-boundary or observable-behavior tests before expiry.",
-    "expires_on": "2026-10-18",
+    "reason": "Provisioner responsibility packages (#2864): 165 prefixed provisioner modules moved into packages without body changes. 59 baseline entries changed only their patch-target module path, for example ngfw_terraform to ngfw.provisioning. Each test file keeps the same count for each seam, the aggregate allowance stays 407, and no new internal patch target was introduced.",
+    "expires_on": "2027-06-30",
+    "paths": [
+      "scripts/adr_guard/boundary_mock_baseline.json"
+    ]
+  },
+  {
+    "rule_id": "ADR-019-R1",
+    "owner": "@Brad-Edwards",
+    "reason": "Module-level imports in the provisioner (#2868): tests now patch each seam in the module that looks the name up. 29 baseline entries changed only their patch-target module path, for example terraform_base.run_terraform to terraform_base._run.run_terraform. One seam split across two consumer modules. Each test file keeps the same total count, the aggregate allowance stays 279, and no new internal patch target was introduced.",
+    "expires_on": "2027-06-30",
     "paths": [
       "scripts/adr_guard/boundary_mock_baseline.json"
     ]
@@ -376,83 +326,122 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "The GCE OpenVPN gateway uses one deterministic sh-vpn-* service account per range generation, and Compute requires iam.serviceAccounts.actAs before attaching that identity. IAM service-account resources do not provide resource.name for an inherited project-level conditional serviceAccountUser grant, so the provisioner holds a custom role with service-account create/delete/getIamPolicy/setIamPolicy and the provisioner code writes serviceAccountUser only onto the generated sh-vpn-* account it owns for the current generation. The gateway account still receives no project roles, no keys, and only secretAccessor on its own server secret. Regression tests pin the generated identity, per-account actAs binding, and absence of a project-scoped serviceAccountUser literal (#1695).",
-    "expires_on": "2027-07-17",
+    "reason": "CKV2_AWS_44 false positive on the private route table containing distinct NAT and peering routes: 0.0.0.0/0 targets the NAT gateway only; the sole peering route targets the bounded range VPC CIDR. Terraform security contract tests retain this distinction.",
+    "expires_on": "2027-03-17",
     "paths": [
-      "platform/terraform/gcp/modules/portal/iam/main.tf"
+      "platform/terraform/modules/portal/eks/network.tf"
     ]
   },
   {
-    "rule_id": "ADR-004-R24",
+    "rule_id": "ADR-040-R2",
     "owner": "@Brad-Edwards",
-    "reason": "Production-path quality-ownership SECURITY gaps (#1530). These quality units have lint and/or test coverage but no category-specific BLOCKING security (SAST) job: the script categories (assert_portal_inspection, check_rds_pending_modifications, handle_sd_replacement, cyberscript, ctfd_workshop, polaris_tests, stack_smoke) and the adr_guard/quality_ownership guard tooling have no dedicated blocking SAST lane; the MCP packages (mcp_ngfw, mcp_ops, mcp_planner, mcp_shared) have no JavaScript SAST lane; k8s security is provided only by the advisory continue-on-error Checkov job. Recorded as visible, dated gaps rather than mislabelling an advisory/absent job as a blocking owner (the #1530 preflight forbids not_applicable/advisory dispositions). Gap-closure tracked by #1698.",
-    "expires_on": "2026-10-17",
+    "reason": "Maintainer-approved correction for #3038. GET /api/v1/cms/workspaces/{workspace_uuid}/range-scoping/ already returns null for results/items/owner_id when a principal has no Django user ID. The comparator accepts only this field becoming nullable in the 200 response. Regenerated client types accept integer or null and the administration panel labels principal owners. Remove the comparison exception after the corrected schema is present on the integration branch.",
+    "expires_on": "2027-01-31",
     "paths": [
-      ".github/quality-path-filters.yaml#assert_portal_inspection:security",
-      ".github/quality-path-filters.yaml#check_rds_pending_modifications:security",
-      ".github/quality-path-filters.yaml#handle_sd_replacement:security",
-      ".github/quality-path-filters.yaml#cyberscript:security",
-      ".github/quality-path-filters.yaml#ctfd_workshop:security",
-      ".github/quality-path-filters.yaml#k8s:security",
-      ".github/quality-path-filters.yaml#mcp_ngfw:security",
-      ".github/quality-path-filters.yaml#mcp_ops:security",
-      ".github/quality-path-filters.yaml#mcp_planner:security",
-      ".github/quality-path-filters.yaml#mcp_shared:security",
-      ".github/quality-path-filters.yaml#polaris_tests:security",
-      ".github/quality-path-filters.yaml#stack_smoke:security",
-      ".github/quality-path-filters.yaml#adr_guard:security"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R24",
-    "owner": "@Brad-Edwards",
-    "reason": "Production-path quality-ownership LINT gaps (#1530). These quality units have test coverage but no category-specific BLOCKING lint job: cyberscript and ctfd_workshop have no dedicated linter; polaris_tests and stack_smoke are shell/smoke script categories with no lint lane; the adr_guard/quality_ownership guard tooling is ruff-linted only via pre-commit, with no blocking CI lint job. Recorded as visible, dated gaps per the #1530 preflight (no not_applicable disposition). Gap-closure tracked by #1698.",
-    "expires_on": "2026-10-17",
-    "paths": [
-      ".github/quality-path-filters.yaml#cyberscript:lint",
-      ".github/quality-path-filters.yaml#ctfd_workshop:lint",
-      ".github/quality-path-filters.yaml#polaris_tests:lint",
-      ".github/quality-path-filters.yaml#stack_smoke:lint",
-      ".github/quality-path-filters.yaml#adr_guard:lint"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R24",
-    "owner": "@Brad-Edwards",
-    "reason": "Production-path quality-ownership TEST gap (#1530). mcp_shared is intentionally absent from the MCP test matrix: a change to mcp/shared/** fans lint out to every MCP package (fanout_all_on_change) but shared itself has no own test job. Recorded as a visible, dated gap; whether shared gains its own tests or stays deliberately exercised via the dependent packages is decided in #1698.",
-    "expires_on": "2026-10-17",
-    "paths": [
-      ".github/quality-path-filters.yaml#mcp_shared:test"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R24",
-    "owner": "@Brad-Edwards",
-    "reason": "Production build / deployment / runtime image owners with no dedicated blocking quality job yet (#1530). These are tracked build/runtime inputs, so ADR-004-R24 requires them to be quality units (not exclusions): container_images (GDC VM images, Guacamole/guacd runtime image inputs, Docker build config), charts (Helm charts), cloudformation (CloudFormation templates), and branding_assets (deploy-consumed logos/wordmarks/login stylesheet). charts now has a blocking TEST lane (chart-tests: the Helm chart contract suite, #1823) so charts:test is no longer a gap; its lint/security lanes and the other units' lanes remain gaps. Recorded as visible, dated gaps rather than hidden config exclusions. Gap-closure (helm lint, cfn-lint, image build/scan, asset checks) tracked by #1698.",
-    "expires_on": "2026-10-17",
-    "paths": [
-      ".github/quality-path-filters.yaml#container_images:lint",
-      ".github/quality-path-filters.yaml#container_images:security",
-      ".github/quality-path-filters.yaml#container_images:test",
-      ".github/quality-path-filters.yaml#charts:lint",
-      ".github/quality-path-filters.yaml#charts:security",
-      ".github/quality-path-filters.yaml#cloudformation:lint",
-      ".github/quality-path-filters.yaml#cloudformation:security",
-      ".github/quality-path-filters.yaml#cloudformation:test",
-      ".github/quality-path-filters.yaml#branding_assets:lint",
-      ".github/quality-path-filters.yaml#branding_assets:security",
-      ".github/quality-path-filters.yaml#branding_assets:test"
+      "shifter/shifter_platform/shared/api/contract.py",
+      "shifter/shifter_platform/openapi/v1.json"
     ]
   },
   {
     "rule_id": "ADR-040-R3",
     "owner": "@Brad-Edwards",
-    "reason": "Issue #1924 deliberately narrows POST /api/v1/ctf/participants/{participant_id}/resend-invite/ from reset-and-email credentials to resend non-secret login information while preserving its operation, status, and response shape. The semantic break ends existing-password disclosure and reset-by-email behavior. The additive POST /api/v1/ctf/participants/{participant_id}/password/ operation is the replacement for explicit generated or organizer-set resets, and the organizer SPA list/detail flows migrate to it. Remove this exception after external consumers have migrated and the deprecated resend operation can be versioned or removed.",
-    "expires_on": "2026-10-29",
+    "reason": "Maintainer-approved whole-capability retirement of legacy CTF notification writes (#2100, ADR-065) and remaining legacy reads, model, and cutover tooling (#3059, ADR-065-R7). Retired paths are recorded in openapi/v1.retirements.json.",
+    "expires_on": "2027-03-19",
     "paths": [
-      "shifter/shifter_platform/ctf/api/organizer/participants.py",
-      "shifter/shifter_platform/ctf/services/participant/accounts.py",
-      "shifter/shifter_platform/frontend/src/features/ctf/admin/ParticipantPasswordDialog.tsx"
+      "shifter/shifter_platform/openapi/v1.retirements.json",
+      "shifter/shifter_platform/shared/api/contract.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "gcp-platform-https-egress: GCP-0035 on google_compute_firewall.platform_egress_https. The platform VPC denies egress by default (#2563). This rule allows public TCP 443 only. GKE nodes pull container images, and the CTF content-egress proxy reaches organizer-chosen HTTPS hosts (ADR-006-R3), whose addresses are not a fixed set. The platform NetworkPolicies limit public pod egress to the Google API addresses and the designated egress proxies. The `#trivy:ignore:GCP-0035` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
+    "paths": [
+      "platform/terraform/gcp/modules/portal/vpc/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "gcp-platform-internal-egress: GCP-0072 on google_compute_firewall.platform_egress_internal. The rule allows all ports, but only to the deployment's own GKE node, pod, and service CIDRs and the peered range VPC (#2563). GKE requires all protocols and ports among cluster nodes and pods (https://docs.cloud.google.com/kubernetes-engine/docs/concepts/firewall-rules). Range management ports change per range, and the range VPC ingress rules enforce them (ADR-008-R4). Cloud SQL and Memorystore have a separate rule with their service ports only. The `#trivy:ignore:GCP-0072` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
+    "paths": [
+      "platform/terraform/gcp/modules/portal/vpc/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "gcp-runner-internet-egress: GCP-0035 on google_compute_firewall.runner_egress_web. The runner VPC denies egress by default (#2563). This rule allows public TCP 80 and 443 only. The GCP self-hosted runner must reach GitHub, HTTPS registries, and the Ubuntu package mirrors, whose addresses are not a fixed set (https://docs.github.com/en/actions/reference/runners/self-hosted-runners). Apt verifies the package signatures. The `#trivy:ignore:GCP-0035` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
+    "paths": [
+      "platform/terraform/gcp/modules/github-runner-network/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "gcp-image-build-internet-egress: GCP-0035 on google_compute_firewall.image_build_egress_web. The image-build VPC denies egress by default (#2563). This rule allows public TCP 80 and 443 only, and only to VMs that run as the Packer build identity. Image builders install OS packages from distribution mirrors whose addresses are not a fixed set. Validation and SBOM scanner VMs have no service account and get no egress allow. The `#trivy:ignore:GCP-0035` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
+    "paths": [
+      "platform/terraform/gcp/modules/image-build-network/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "ngfw-dataplane-egress: verified false positive for AWS-0104 / CKV_AWS_382 on aws_security_group_rule.ngfw_data_egress_all. The NGFW dataplane forwards range traffic that the NGFW security policy inspects and filters (ADR-017, ADR-020), so the security group rule does not make egress unrestricted. The `#trivy:ignore:AWS-0104` and `# checkov:skip=CKV_AWS_382` comments on the rule point to this entry.",
+    "expires_on": "2027-11-25",
+    "paths": [
+      "platform/terraform/modules/range/vpc/ngfw.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "passrole-scoped-grants: verified false positive for AWS-0342 on aws_iam_policy.security and aws_iam_policy.eks (global/iam) and aws_iam_policy.ec2_provisioning (provisioner-iam). The rule reports every policy that allows iam:PassRole without a Deny. Each grant names a role namespace and a target service: shifter-* and <env>-* roles to named services, shifter-<env>-eks-* roles to EKS, and the range and NGFW instance roles to EC2. The RDS monitoring grant has no service condition because RDS does not set iam:PassedToService; it names only *-rds-enhanced-monitoring roles, whose trust admits only monitoring.rds.amazonaws.com. check_tf_iam_role_naming rejects any iam:PassRole allow without these scopes. The `#trivy:ignore:AWS-0342` comments on the policies point to this entry.",
+    "expires_on": "2027-11-25",
+    "paths": [
+      "platform/terraform/global/iam/deploy-role.tf",
+      "platform/terraform/modules/provisioner-iam/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "range-deny-ingress-port-range: verified false positive for GCP-0074 on google_compute_firewall.range_deny_ingress_all. The rule reports a large port range, but this firewall rule denies all ingress (ADR-008-R4). Narrowing it would weaken range containment. The `#trivy:ignore:GCP-0074` comment on the rule points to this entry.",
+    "expires_on": "2027-11-25",
+    "paths": [
+      "platform/terraform/gcp/modules/range/vpc/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "s3-access-log-destination: AWS-0089 / CKV_AWS_18 and AWS-0132 / CKV_AWS_145 on the modules/s3-access-logs bucket. AWS documents that a server access log destination must not have server access logging and must use SSE-S3 default encryption, because log delivery cannot use SSE-KMS (https://docs.aws.amazon.com/AmazonS3/latest/userguide/enable-server-access-logging.html). The bucket is the terminal sink for each root. The `#trivy:ignore` and `# checkov:skip` comments on the bucket and its encryption configuration point to this entry.",
+    "expires_on": "2027-11-25",
+    "paths": [
+      "platform/terraform/modules/s3-access-logs/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "rds-deletion-protection-input: CKV_AWS_293 on aws_db_instance.this in modules/portal/rds. Deletion protection is the required var.deletion_protection input, so Checkov cannot see its value. Dev and prod set db_deletion_protection = true (#2566); scripts/bootstrap/aws_env_destroy.py lifts it for an intended teardown. The `# checkov:skip=CKV_AWS_293` comment on the instance points to this entry.",
+    "expires_on": "2027-11-25",
+    "paths": [
+      "platform/terraform/modules/portal/rds/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "guacamole-rdp-test-root: DS-0002 on the test-only RDP fixture image. xrdp-sesman must run as root to authenticate the synthetic user through PAM and start the session as that user. The image is built and run only by the CI Guacamole integration test and is never published. Trivy cannot ignore an absence check inline, so the DS-0002 entry in .trivyignore-config.yaml, with the same expiry, points to this entry.",
+    "expires_on": "2027-05-25",
+    "paths": [
+      ".trivyignore-config.yaml",
+      "shifter/shifter_platform/tests/integration/guacamole-rdp/Dockerfile"
     ]
   }
 ]

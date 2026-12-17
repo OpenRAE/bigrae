@@ -1,16 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ChallengeFormPage } from "./ChallengeFormPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const CHALLENGE = {
   id: "c1",
@@ -33,7 +32,9 @@ function routeApi(handlers: (path: string) => unknown) {
   mockApi.mockImplementation((path: string) => Promise.resolve(handlers(path)));
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("ChallengeFormPage (create)", () => {
   it("renders the flag field and defers flag/hint/file management until saved", async () => {
@@ -99,5 +100,30 @@ describe("ChallengeFormPage (edit)", () => {
     expect(body.visibility).toBe("hidden");
     expect(body.target_instance_name).toBe("web-target");
     expect(body.target_port).toBe(8080);
+  });
+
+  it("shows authored copy when the save fails without an API error", async () => {
+    mockApi.mockImplementation((path: string, options?: { method?: string }) => {
+      if (path === "/ctf/challenges/c1/" && options?.method === "PUT") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (path === "/ctf/challenges/c1/") return Promise.resolve(CHALLENGE);
+      if (path === "/ctf/challenges/c1/hints/") return Promise.resolve({ hints: [] });
+      if (path === "/ctf/challenges/c1/files/") return Promise.resolve({ files: [] });
+      if (path === "/ctf/challenges/c1/prerequisites/") return Promise.resolve({ prerequisites: [] });
+      return Promise.resolve({});
+    });
+    const user = userEvent.setup();
+    renderRoute(<ChallengeFormPage mode="edit" />, {
+      path: "/ctf/admin/challenges/:challengeId/edit",
+      initialEntries: ["/ctf/admin/challenges/c1/edit"],
+    });
+
+    await screen.findByDisplayValue("SQL Injection");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Could not save")).toBeInTheDocument();
+    expect(screen.getByText("The challenge could not be saved.")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument();
   });
 });

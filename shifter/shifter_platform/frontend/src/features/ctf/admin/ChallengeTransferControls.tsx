@@ -31,12 +31,18 @@ export function ChallengeTransferControls({ eventId }: Readonly<{ eventId: strin
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<unknown>(null);
   const result = importPack.data;
   const errorMessage = describeMutationError(importPack.error, "Import failed.");
 
-  async function exportPack(fmt: "shifter" | "ctfd") {
-    const data = await exportCtfChallenges(eventId, fmt);
-    downloadJson(fmt === "ctfd" ? "challenges-ctfd.json" : "challenges-shifter.json", data);
+  async function exportPack(fmt: "bigrae" | "ctfd") {
+    setExportError(null);
+    try {
+      const data = await exportCtfChallenges(eventId, fmt);
+      downloadJson(fmt === "ctfd" ? "challenges-ctfd.json" : "challenges-bigrae.json", data);
+    } catch (error_) {
+      setExportError(error_);
+    }
   }
 
   function runImport() {
@@ -53,12 +59,17 @@ export function ChallengeTransferControls({ eventId }: Readonly<{ eventId: strin
 
   return (
     <div className="flex items-center gap-2">
-      <Button type="button" variant="outline" size="sm" onClick={() => void exportPack("shifter")}>
+      <Button type="button" variant="outline" size="sm" onClick={() => void exportPack("bigrae")}>
         Export
       </Button>
       <Button type="button" variant="outline" size="sm" onClick={() => void exportPack("ctfd")}>
         Export (CTFd)
       </Button>
+      {exportError ? (
+        <p className="text-xs text-destructive">
+          {describeMutationError(exportError, "Could not export the challenges.")}
+        </p>
+      ) : null}
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -79,7 +90,7 @@ export function ChallengeTransferControls({ eventId }: Readonly<{ eventId: strin
           <DialogHeader>
             <DialogTitle>Import challenge pack</DialogTitle>
             <DialogDescription>
-              Paste a Shifter or CTFd challenge export. Bad or duplicate entries are skipped and reported; the
+              Paste a BigRAE or CTFd challenge export. Bad or duplicate entries are skipped and reported; the
               rest import.
             </DialogDescription>
           </DialogHeader>

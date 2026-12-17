@@ -113,67 +113,28 @@ def test_redis_auth_check_accepts_ok():
         redis_rotation._redis_auth_check("host", 6379, "tok")  # must not raise
 
 
-def test_finish_secret_promotes_and_refreshes_asg():
+def test_finish_secret_promotes_the_pending_token():
     sm = MagicMock()
-    # describe_secret: first call (guard) v1 is AWSPENDING; second (finish) shows current=v0.
     sm.describe_secret.side_effect = [
         _metadata("v1", "AWSPENDING"),
         {"VersionIdsToStages": {"v0": ["AWSCURRENT"], "v1": ["AWSPENDING"]}},
     ]
-    autoscaling = MagicMock()
-
-    def fake_client(service, **kwargs):
-        return {"secretsmanager": sm, "autoscaling": autoscaling}[service]
-
-    with patch("boto3.client", side_effect=fake_client), patch.dict(os.environ, {"ASG_NAME": "portal-asg"}):
+    with patch("boto3.client", return_value=sm):
         handler({"SecretId": "arn", "ClientRequestToken": "v1", "Step": "finishSecret"}, None)
     stage = sm.update_secret_version_stage.call_args.kwargs
     assert stage["MoveToVersionId"] == "v1"
     assert stage["RemoveFromVersionId"] == "v0"
-    autoscaling.start_instance_refresh.assert_called_once()
 
 
-def test_finish_secret_skips_refresh_without_asg_name():
-    sm = MagicMock()
-    sm.describe_secret.side_effect = [
-        _metadata("v1", "AWSPENDING"),
-        {"VersionIdsToStages": {"v0": ["AWSCURRENT"], "v1": ["AWSPENDING"]}},
-    ]
-    autoscaling = MagicMock()
-
-    def fake_client(service, **kwargs):
-        return {"secretsmanager": sm, "autoscaling": autoscaling}[service]
-
-    with patch("boto3.client", side_effect=fake_client):
-        handler({"SecretId": "arn", "ClientRequestToken": "v1", "Step": "finishSecret"}, None)
-    autoscaling.start_instance_refresh.assert_not_called()
-
-
-def test_finish_secret_refreshes_even_when_already_current():
-    # A retry after a failed refresh: promotion already happened, but the refresh
-    # must still run so consumers rehydrate before the next ROTATE drops the old token.
+def test_finish_secret_is_idempotent_when_already_current():
     sm = MagicMock()
     sm.describe_secret.side_effect = [
         _metadata("v1", "AWSPENDING"),
         {"VersionIdsToStages": {"v1": ["AWSCURRENT"]}},
     ]
-    autoscaling = MagicMock()
-
-    def fake_client(service, **kwargs):
-        return {"secretsmanager": sm, "autoscaling": autoscaling}[service]
-
-    with patch("boto3.client", side_effect=fake_client), patch.dict(os.environ, {"ASG_NAME": "portal-asg"}):
+    with patch("boto3.client", return_value=sm):
         handler({"SecretId": "arn", "ClientRequestToken": "v1", "Step": "finishSecret"}, None)
     sm.update_secret_version_stage.assert_not_called()
-    autoscaling.start_instance_refresh.assert_called_once()
-
-
-def test_trigger_refresh_tolerates_in_progress():
-    autoscaling = MagicMock()
-    autoscaling.exceptions.InstanceRefreshInProgressException = type("IRP", (Exception,), {})
-    autoscaling.start_instance_refresh.side_effect = autoscaling.exceptions.InstanceRefreshInProgressException()
-    with patch("boto3.client", return_value=autoscaling), patch.dict(os.environ, {"ASG_NAME": "portal-asg"}):
-        redis_rotation._trigger_instance_refresh()  # must not raise
 
 
 def test_redis_auth_check_rejects_non_ok():

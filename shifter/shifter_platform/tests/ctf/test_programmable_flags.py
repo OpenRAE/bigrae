@@ -6,6 +6,7 @@ HTTP flag verification, and mixed flag type scenarios.
 
 from __future__ import annotations
 
+import http.client
 import socket
 from unittest.mock import MagicMock, patch
 
@@ -14,7 +15,8 @@ import pytest
 from ctf.enums import ChallengeCategory, ChallengeDifficulty
 from ctf.exceptions import CTFValidationError
 from ctf.models import CTFChallenge, CTFFlag
-from ctf.services.challenge import add_flag, verify_flag, verify_single_flag
+from ctf.services.challenge._flag_crud import add_flag
+from ctf.services.challenge._flag_verify import verify_flag, verify_single_flag
 from ctf.validators import (
     _VALIDATORS,
     get_validator,
@@ -29,10 +31,7 @@ def _fake_addrinfo(*ips: str):
     """Build a getaddrinfo-shaped response from a list of IP strings."""
     out = []
     for ip in ips:
-        try:
-            family = socket.AF_INET6 if ":" in ip else socket.AF_INET
-        except Exception:
-            family = socket.AF_INET
+        family = socket.AF_INET6 if ":" in ip else socket.AF_INET
         sockaddr = (ip, 443, 0, 0) if family == socket.AF_INET6 else (ip, 443)
         out.append((family, socket.SOCK_STREAM, 0, "", sockaddr))
     return out
@@ -44,7 +43,7 @@ def _patch_dns(*ips: str):
 
 
 def _patch_http_response(*, status: int = 200, body: bytes = b'{"valid": true}'):
-    """Patch the pinned-connection factory to return a deterministic response.
+    """Patch the stdlib HTTPS transport to return a deterministic response.
 
     Returns the patcher; entering its context yields a MagicMock for the
     connection object so individual tests can inspect call_args.
@@ -54,7 +53,10 @@ def _patch_http_response(*, status: int = 200, body: bytes = b'{"valid": true}')
     mock_resp.status = status
     mock_resp.read.return_value = body
     mock_conn.getresponse.return_value = mock_resp
-    return patch("ctf.validators._build_https_connection", return_value=mock_conn), mock_conn
+    transport = patch.multiple(
+        http.client.HTTPSConnection, request=mock_conn.request, getresponse=mock_conn.getresponse
+    )
+    return transport, mock_conn
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +161,7 @@ class TestProgrammableFlagVerification:
         """Programmable flag returns True when validator passes."""
         flag_obj = CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=0,
@@ -174,7 +176,7 @@ class TestProgrammableFlagVerification:
         """Programmable flag returns False when validator rejects."""
         flag_obj = CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=0,
@@ -189,7 +191,7 @@ class TestProgrammableFlagVerification:
         """Programmable flag returns False for unknown validator name."""
         flag_obj = CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=0,
@@ -201,7 +203,7 @@ class TestProgrammableFlagVerification:
         """Programmable flag returns False when validator raises."""
         flag_obj = CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=0,
@@ -213,7 +215,7 @@ class TestProgrammableFlagVerification:
         """Programmable flag returns False when config is None."""
         flag_obj = CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=0,
@@ -225,7 +227,7 @@ class TestProgrammableFlagVerification:
         """verify_flag works with programmable flags on a challenge."""
         CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=0,
@@ -247,7 +249,7 @@ class TestProgrammableFlagVerification:
             actor_id=draft_challenge.event.created_by_id,
         )
         assert flag_obj.flag_type == "programmable"
-        assert flag_obj.flag_hash == "programmable"
+        assert flag_obj.value == "programmable"
         assert flag_obj.validator_config["validator_name"] == "test_checker"
 
     def test_add_flag_programmable_missing_config(self, draft_challenge):
@@ -329,10 +331,7 @@ class TestHTTPFlagVerification:
         """HTTP validator returns False on timeout."""
         with (
             _patch_dns("8.8.8.8"),
-            patch(
-                "ctf.validators._build_https_connection",
-                side_effect=TimeoutError("timed out"),
-            ),
+            patch.object(http.client.HTTPSConnection, "request", side_effect=TimeoutError("timed out")),
         ):
             result = validate_http("my_flag", {"url": "https://example.com/check"}, "challenge-1")
 
@@ -342,10 +341,7 @@ class TestHTTPFlagVerification:
         """HTTP validator returns False on connection error."""
         with (
             _patch_dns("8.8.8.8"),
-            patch(
-                "ctf.validators._build_https_connection",
-                side_effect=OSError("connection refused"),
-            ),
+            patch.object(http.client.HTTPSConnection, "request", side_effect=OSError("connection refused")),
         ):
             result = validate_http("my_flag", {"url": "https://example.com/check"}, "challenge-1")
 
@@ -386,8 +382,8 @@ class TestHTTPFlagVerification:
 
     def test_validate_http_rejects_damaged_timeout_without_network_io(self):
         """Persisted invalid config fails closed instead of changing meaning."""
-        patcher, _ = _patch_http_response(status=200, body=b'{"valid": true}')
-        with _patch_dns("8.8.8.8"), patcher as mock_factory:
+        patcher, mock_conn = _patch_http_response(status=200, body=b'{"valid": true}')
+        with _patch_dns("8.8.8.8"), patcher:
             result = validate_http(
                 "flag",
                 {"url": "https://example.com/check", "timeout": 999},
@@ -395,13 +391,13 @@ class TestHTTPFlagVerification:
             )
 
         assert result is False
-        mock_factory.assert_not_called()
+        mock_conn.request.assert_not_called()
 
     def test_verify_single_flag_http(self, draft_challenge):
         """verify_single_flag dispatches to HTTP validator."""
         flag_obj = CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="http",
+            value="http",
             flag_type="http",
             case_sensitive=True,
             order=0,
@@ -416,7 +412,7 @@ class TestHTTPFlagVerification:
         """verify_flag works with HTTP flags on a challenge."""
         CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="http",
+            value="http",
             flag_type="http",
             case_sensitive=True,
             order=0,
@@ -438,7 +434,7 @@ class TestHTTPFlagVerification:
             actor_id=draft_challenge.event.created_by_id,
         )
         assert flag_obj.flag_type == "http"
-        assert flag_obj.flag_hash == "http"
+        assert flag_obj.value == "http"
         assert flag_obj.validator_config == {
             "url": "https://example.com/validate",
             "method": "POST",

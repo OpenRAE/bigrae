@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { Flag, Radar, Users } from "lucide-react";
+import { Flag, ListChecks, Radar, Users } from "lucide-react";
 
 import { useCtfEvent, useDeleteCtfEvent, useForceDeleteCtfEvent } from "@/api/ctfAdmin";
 import { describeMutationError } from "@/api/errors";
@@ -38,6 +38,7 @@ import {
   ctfAdminEventMonitoringPath,
   ctfAdminEventParticipantsPath,
   ctfAdminEventsPath,
+  ctfAdminEventSubmissionsPath,
 } from "../routes";
 
 function Detail({ label, value }: Readonly<{ label: string; value: React.ReactNode }>) {
@@ -54,9 +55,10 @@ function EventLinks({ eventId }: Readonly<{ eventId: string }>) {
     { to: ctfAdminEventChallengesPath(eventId), label: "Challenges", Icon: Flag },
     { to: ctfAdminEventParticipantsPath(eventId), label: "Participants", Icon: Users },
     { to: ctfAdminEventMonitoringPath(eventId), label: "Monitoring", Icon: Radar },
+    { to: ctfAdminEventSubmissionsPath(eventId), label: "Submissions", Icon: ListChecks },
   ];
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {links.map(({ to, label, Icon }) => (
         <Link
           key={to}
@@ -150,7 +152,23 @@ function EventOverview({ event }: Readonly<{ event: CtfEventDetail }>) {
           <Detail label="Max participants" value={event.max_participants ?? "Unlimited"} />
           <Detail label="Range spin-up" value={`${event.range_spinup_minutes} min`} />
           <Detail label="Scoreboard" value={event.scoreboard_visible ? "Visible" : "Hidden"} />
+          <Detail label="Public registration" value={event.public_registration_enabled ? "Published" : "Off"} />
         </dl>
+        {event.public_registration_enabled && event.public_registration_url ? (
+          <div className="mt-5 border-t border-border/60 pt-4">
+            <a
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+              href={event.public_registration_url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open public registration page
+            </a>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Anyone with this link can see the allowlisted event details and submit a request for organizer review.
+            </p>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

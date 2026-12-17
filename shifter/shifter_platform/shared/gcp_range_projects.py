@@ -1,0 +1,43 @@
+"""Compatibility re-export shim for :mod:`shared.contracts.gcp_range_projects`."""
+
+from shared.contracts.gcp_range_projects import (
+    MAX_BASELINE_BYTES,
+    MAX_BASELINE_CIPHERTEXT_BYTES,
+    MAX_PROJECT_SECRETS,
+    MAX_PROJECT_SERVICE_ACCOUNTS,
+    MAX_PROJECTS_PER_RANGE,
+    GcpBaselineRef,
+    GcpProjectBaseline,
+    GcpProjectLease,
+    GcpProjectRestorationProof,
+    GcpProjectState,
+    GcpSecretState,
+    GcpServiceAccountState,
+    JsonObject,
+    ProjectID,
+    ProjectNumber,
+    baseline_key,
+    decode_project_baseline,
+    require_project_parity,
+)
+
+__all__ = [
+    "MAX_BASELINE_BYTES",
+    "MAX_BASELINE_CIPHERTEXT_BYTES",
+    "MAX_PROJECTS_PER_RANGE",
+    "MAX_PROJECT_SECRETS",
+    "MAX_PROJECT_SERVICE_ACCOUNTS",
+    "GcpBaselineRef",
+    "GcpProjectBaseline",
+    "GcpProjectLease",
+    "GcpProjectRestorationProof",
+    "GcpProjectState",
+    "GcpSecretState",
+    "GcpServiceAccountState",
+    "JsonObject",
+    "ProjectID",
+    "ProjectNumber",
+    "baseline_key",
+    "decode_project_baseline",
+    "require_project_parity",
+]

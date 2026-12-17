@@ -19,9 +19,9 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.utils import timezone
 
-import workspaces.services as workspace_services
 from ctf.enums import ParticipantStatus, ScheduledTaskStatus, ScheduledTaskType
 from ctf.enums_communication import DeliveryStatus, IntentStatus
+from ctf.exceptions import CTFCommunicationError
 from ctf.models import (
     CommunicationIntent,
     CTFParticipant,
@@ -29,22 +29,15 @@ from ctf.models import (
     DeliveryAttempt,
     RecipientSnapshot,
 )
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    cancel_campaign,
-    create_campaign,
-    release_campaign,
-    release_due_declaration,
-    schedule_declaration,
-)
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.lifecycle import cancel_campaign
+from ctf.services.communication.release import release_campaign, release_due_declaration
+from ctf.services.communication.scheduling import schedule_declaration
+from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]
 User = get_user_model()
-
-
-def _workspace_uuid(user):
-    return str(workspace_services.resolve_personal_workspace(user).workspace_uuid)
 
 
 def _participants(event, count):
@@ -69,7 +62,7 @@ def _campaign(owner, event, *, trigger_spec, channels=("in_app",)):
         subject="Welcome",
         body="Hello",
     )
-    return create_campaign(owner, _workspace_uuid(owner), draft)
+    return create_campaign(owner, individual_account_uuid(owner), draft, parent_type="account")
 
 
 def test_concurrent_due_release_materializes_exactly_once(organizer_user, ctf_event):
@@ -109,7 +102,7 @@ def test_release_and_cancel_never_leave_deliverable_work(organizer_user, ctf_eve
         barrier.wait(timeout=10)
         try:
             release_campaign(campaign, occurrence_key="occ", actor_user_id=organizer_user.id)
-        except Exception as exc:  # a cancelled-first race legitimately refuses release
+        except CTFCommunicationError as exc:  # a cancelled-first race legitimately refuses release
             errors["release"] = exc
         finally:
             connection.close()
@@ -117,7 +110,7 @@ def test_release_and_cancel_never_leave_deliverable_work(organizer_user, ctf_eve
     def canceller() -> None:
         barrier.wait(timeout=10)
         try:
-            cancel_campaign(campaign)
+            cancel_campaign(campaign, actor=AdmissionActor(user_id=organizer_user.pk))
         finally:
             connection.close()
 
@@ -132,7 +125,7 @@ def test_release_and_cancel_never_leave_deliverable_work(organizer_user, ctf_eve
 
 
 def test_release_and_participant_removal_leave_no_unfenced_delivery(organizer_user, ctf_event):
-    from ctf.services.participant import delete_participant
+    from ctf.services.participant.lifecycle import delete_participant
 
     participant = CTFParticipant.objects.create(
         event=ctf_event,
@@ -154,7 +147,7 @@ def test_release_and_participant_removal_leave_no_unfenced_delivery(organizer_us
     def remover() -> None:
         barrier.wait(timeout=10)
         try:
-            delete_participant(participant.pk)
+            delete_participant(participant.pk, actor=organizer_user.pk)
         finally:
             connection.close()
 
@@ -267,3 +260,88 @@ def test_reclaimed_task_fences_the_stale_worker_completion(organizer_user, ctf_e
     assert task.complete_if_claimed(token_b) is True
     task.refresh_from_db()
     assert task.status == ScheduledTaskStatus.COMPLETED.value
+
+
+def test_concurrent_revisions_are_numbered_under_live_authority(organizer_user, ctf_event):
+    from ctf.services.communication.campaigns import revise_message
+
+    campaign = _campaign(organizer_user, ctf_event, trigger_spec={"kind": "manual"})
+    barrier = threading.Barrier(2)
+
+    def revise(number):
+        try:
+            barrier.wait(timeout=10)
+            return revise_message(
+                campaign, subject=f"Revision {number}", body="Updated", actor=AdmissionActor(user_id=organizer_user.pk)
+            ).revision_number
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        numbers = list(pool.map(revise, [1, 2]))
+    assert sorted(numbers) == [2, 3]
+    assert campaign.message_revisions.count() == 3
+
+
+def test_token_revocation_serializes_with_admission_and_denies_replay(organizer_user, ctf_event):
+    from ctf.exceptions import CTFCommunicationError
+    from shared.api_tokens.models import ApiToken
+
+    _participants(ctf_event, 1)
+    campaign = _campaign(organizer_user, ctf_event, trigger_spec={"kind": "manual"})
+    token, _ = ApiToken.create_token(name="race", created_by=organizer_user, scopes=["ctf:communication:write"])
+    actor = AdmissionActor(user_id=organizer_user.pk, token_id=token.pk)
+    barrier = threading.Barrier(2)
+
+    def release():
+        try:
+            barrier.wait(timeout=10)
+            try:
+                release_campaign(campaign, occurrence_key="race", admission=actor)
+                return "released"
+            except CTFCommunicationError:
+                return "denied"
+        finally:
+            connection.close()
+
+    def revoke():
+        try:
+            barrier.wait(timeout=10)
+            ApiToken.objects.get(pk=token.pk).revoke()
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        releasing = pool.submit(release)
+        revoking = pool.submit(revoke)
+        outcome = releasing.result(timeout=20)
+        revoking.result(timeout=20)
+    assert CommunicationIntent.objects.filter(campaign=campaign).count() == (1 if outcome == "released" else 0)
+    with pytest.raises(CTFCommunicationError):
+        release_campaign(campaign, occurrence_key="race", admission=actor)
+
+
+def test_authority_audit_storage_failure_rolls_back_revision(organizer_user, ctf_event):
+    from django.db import IntegrityError, transaction
+
+    from ctf.services.communication.campaigns import revise_message
+    from shared.models import AuditLog
+
+    campaign = _campaign(organizer_user, ctf_event, trigger_spec={"kind": "manual"})
+    table = connection.ops.quote_name(AuditLog._meta.db_table)
+    # A database constraint injects a real persistence failure. Existing evidence
+    # remains intact; NOT VALID applies the constraint only to subsequent writes.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"ALTER TABLE {table} ADD CONSTRAINT test_communication_audit_failure "
+            "CHECK (context <> 'ctf_communication_authority') NOT VALID"
+        )
+    try:
+        with pytest.raises(IntegrityError), transaction.atomic():
+            revise_message(
+                campaign, subject="No commit", body="No commit", actor=AdmissionActor(user_id=organizer_user.pk)
+            )
+        assert campaign.message_revisions.count() == 1
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT test_communication_audit_failure")

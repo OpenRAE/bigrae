@@ -11,19 +11,16 @@ from types import SimpleNamespace
 import pytest
 from rest_framework.test import APIClient
 
+from tests.factories import UserFactory
+
 pytestmark = pytest.mark.django_db
 
 SUMMARY_URL = "/api/v1/dashboard/summary/"
 
 
 @pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(
-        username="op",
-        email="op@example.com",
-        password="pw",
-        is_staff=True,
-    )
+def staff_user(db):
+    return UserFactory(is_staff=True)
 
 
 def _seed_range(user, *, status="ready"):
@@ -64,18 +61,18 @@ def test_anonymous_is_401():
     assert APIClient().get(SUMMARY_URL).status_code == 401
 
 
-def test_returns_bounded_summary_shape(user):
+def test_returns_bounded_summary_shape(staff_user):
     client = APIClient()
-    client.force_authenticate(user=user)
+    client.force_authenticate(user=staff_user)
     body = client.get(SUMMARY_URL).json()
     assert set(body) == {"active_range", "active_event"}
     assert set(body["active_range"]) == {"present", "status"}
     assert set(body["active_event"]) == {"present", "name"}
 
 
-def test_no_active_range_or_event_by_default(user):
+def test_no_active_range_or_event_by_default(staff_user):
     client = APIClient()
-    client.force_authenticate(user=user)
+    client.force_authenticate(user=staff_user)
     body = client.get(SUMMARY_URL).json()
     assert body["active_range"]["present"] is False
     assert body["active_event"]["present"] is False
@@ -84,23 +81,23 @@ def test_no_active_range_or_event_by_default(user):
 # --- Positive ("present"/true) branches ---------------------------------------
 
 
-def test_active_range_reported_when_present(user):
+def test_active_range_reported_when_present(staff_user):
     """A real ready range projects the bounded present/status summary, driven
     through the real ``cms.services.get_active_range`` facade (#995)."""
-    _seed_range(user, status="ready")
+    _seed_range(staff_user, status="ready")
     client = APIClient()
-    client.force_authenticate(user=user)
+    client.force_authenticate(user=staff_user)
     body = client.get(SUMMARY_URL).json()
     assert body["active_range"] == {"present": True, "status": "ready"}
 
 
-def test_active_event_reported_when_present(user, monkeypatch):
+def test_active_event_reported_when_present(staff_user, monkeypatch):
     monkeypatch.setattr(
         "ctf.bridges.get_user_role",
         lambda _u: SimpleNamespace(active_ctf_event=SimpleNamespace(name="DEF CON")),
     )
     client = APIClient()
-    client.force_authenticate(user=user)
+    client.force_authenticate(user=staff_user)
     body = client.get(SUMMARY_URL).json()
     assert body["active_event"] == {"present": True, "name": "DEF CON"}
 
@@ -108,28 +105,28 @@ def test_active_event_reported_when_present(user, monkeypatch):
 # --- Fail-closed (except) branches --------------------------------------------
 
 
-def test_active_range_fails_closed_on_error(user):
+def test_active_range_fails_closed_on_error(staff_user):
     """A malformed persisted status makes real ``RangeContext`` construction
     raise; the dashboard summary fails closed to the bounded empty shape.
 
     Driven at the real persistence boundary rather than by patching the
     first-party ``get_active_range`` service (#995).
     """
-    _seed_range(user, status="not-a-status")
+    _seed_range(staff_user, status="not-a-status")
     client = APIClient()
-    client.force_authenticate(user=user)
+    client.force_authenticate(user=staff_user)
     resp = client.get(SUMMARY_URL)
     assert resp.status_code == 200
     assert resp.json()["active_range"] == {"present": False, "status": None}
 
 
-def test_active_event_fails_closed_on_error(user, monkeypatch):
+def test_active_event_fails_closed_on_error(staff_user, monkeypatch):
     def _boom(_u):
         raise RuntimeError("ctf backend down")
 
     monkeypatch.setattr("ctf.bridges.get_user_role", _boom)
     client = APIClient()
-    client.force_authenticate(user=user)
+    client.force_authenticate(user=staff_user)
     resp = client.get(SUMMARY_URL)
     assert resp.status_code == 200
     assert resp.json()["active_event"] == {"present": False, "name": None}

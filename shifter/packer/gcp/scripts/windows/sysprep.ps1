@@ -1,7 +1,7 @@
 # Sysprep preparation for Windows GCE images.
 #
 # Mirrors the cleanup / service-hardening of the AWS sysprep
-# (../../scripts/windows/sysprep.ps1) but finishes with GCESysprep — GCE images
+# (../../scripts/windows/sysprep.ps1) but finishes with GCESysprep - GCE images
 # are generalized by the Google Compute Engine sysprep tool, not the AWS launch
 # agent used on the AWS path.
 $ErrorActionPreference = "Stop"

@@ -10,6 +10,7 @@ from rest_framework import serializers
 
 from ctf.api.serializers._common import _NamedRefSerializer
 from ctf.api.serializers.organizer_challenges import AwardSerializer
+from ctf.enums import ScoreboardKind
 
 _SET_MODE_REQUIRED = "This field is required for set mode."
 _GENERATED_MODE_REJECTS_VALUE = "Do not supply a password for generated mode."
@@ -25,6 +26,7 @@ class ParticipantSummarySerializer(serializers.Serializer):
     id = serializers.CharField(read_only=True)
     name = serializers.CharField(read_only=True)
     email = serializers.CharField(read_only=True)
+    username = serializers.CharField(read_only=True, allow_null=True)
     status = serializers.CharField(read_only=True)
     role = serializers.CharField(read_only=True)
     hidden = serializers.BooleanField(read_only=True)
@@ -46,10 +48,15 @@ class ParticipantAddSerializer(serializers.Serializer):
     ``name`` and ``email`` are both required and non-blank (mirroring the legacy
     truthiness check). ``email`` is a plain ``CharField`` rather than an
     ``EmailField`` because the service layer owns email validation.
+
+    ``username`` is optional: when supplied it is the participant's single
+    user-chosen handle (login + scoreboard display, #2455); when omitted the
+    account gets a generated handle (anonymous mode) and ``name`` is the display.
     """
 
     name = serializers.CharField()
     email = serializers.CharField()
+    username = serializers.CharField(required=False, allow_blank=True)
 
 
 class ParticipantAddResultSerializer(serializers.Serializer):
@@ -110,6 +117,8 @@ class ParticipantDetailSerializer(serializers.Serializer):
     hidden = serializers.BooleanField(read_only=True)
     affiliation = serializers.CharField(read_only=True, allow_blank=True)
     username = serializers.CharField(read_only=True, allow_null=True)
+    team_id = serializers.UUIDField(read_only=True, allow_null=True)
+    team_captain_id = serializers.UUIDField(read_only=True, allow_null=True)
     team_name = serializers.CharField(read_only=True, allow_null=True)
     registered_at = serializers.DateTimeField(read_only=True, allow_null=True)
     login_info_sent_at = serializers.DateTimeField(read_only=True, allow_null=True)
@@ -216,13 +225,8 @@ class RangeStatusResponseSerializer(serializers.Serializer):
     range_instance_id = serializers.IntegerField(read_only=True, allow_null=True)
     vpn_profile_available = serializers.BooleanField(read_only=True, default=False)
     target_instances = RangeTargetInstanceSerializer(many=True, read_only=True, required=False)
-
-
-class RangeAccessResponseSerializer(serializers.Serializer):
-    """Redirect pointer to the mission_control Guacamole RDP endpoint."""
-
-    redirect = serializers.CharField(read_only=True)
-    message = serializers.CharField(read_only=True)
+    # Catalog name of the participant range's scenario; null when no range is assigned.
+    scenario_name = serializers.CharField(read_only=True, allow_null=True)
 
 
 class RangeListItemSerializer(serializers.Serializer):
@@ -313,90 +317,6 @@ class SendLoginInfoResultSerializer(serializers.Serializer):
 
 
 # ---------------------------------------------------------------------------
-# Notification serializers (organizer announcements + email-template overrides)
-# ---------------------------------------------------------------------------
-
-
-class NotificationListItemSerializer(serializers.Serializer):
-    """List projection of one notification for an event."""
-
-    id = serializers.CharField(read_only=True)
-    notification_type = serializers.CharField(read_only=True)
-    subject = serializers.CharField(read_only=True, allow_blank=True)
-    status = serializers.CharField(read_only=True)
-    sent_count = serializers.IntegerField(read_only=True)
-    created_at = serializers.DateTimeField(read_only=True)
-    sent_at = serializers.DateTimeField(read_only=True, allow_null=True)
-    scheduled_at = serializers.DateTimeField(read_only=True, allow_null=True)
-
-
-class NotificationListResponseSerializer(serializers.Serializer):
-    """Envelope returned by the event notification list."""
-
-    notifications = NotificationListItemSerializer(many=True, read_only=True)
-
-
-class NotificationAnnounceRequestSerializer(serializers.Serializer):
-    """Request body for sending an announcement notification.
-
-    ``subject`` and ``body`` are blank-tolerant at this layer so the view can
-    apply the legacy strip-then-reject rule and return the exact ``Invalid
-    notification request.`` 400 envelope for an empty or whitespace-only value.
-    """
-
-    subject = serializers.CharField(required=False, allow_blank=True, default="")
-    body = serializers.CharField(required=False, allow_blank=True, default="")
-    scheduled_at = serializers.DateTimeField(required=False, allow_null=True)
-
-
-class NotificationAnnounceResultSerializer(serializers.Serializer):
-    """Result returned after creating and sending an announcement (201)."""
-
-    id = serializers.CharField(read_only=True)
-    subject = serializers.CharField(read_only=True, allow_blank=True)
-    status = serializers.CharField(read_only=True)
-    sent_count = serializers.IntegerField(read_only=True)
-
-
-class NotificationSendResultSerializer(serializers.Serializer):
-    """Result returned after dispatching a notification to its recipients."""
-
-    notification_id = serializers.CharField(read_only=True)
-    status = serializers.CharField(read_only=True)
-
-
-class EmailTemplateWriteSerializer(serializers.Serializer):
-    """Request body for creating/updating a per-event email-template override.
-
-    Fields are blank-tolerant so the view keeps the legacy validation: a missing
-    or empty ``html_body`` / ``text_body`` and any disallowed template syntax
-    both surface as a controlled 400. Organizer templates are restricted to the
-    flat ``{{ name }}`` placeholder grammar over the per-notification-type
-    allowlist enforced by ``ctf.services.email_template`` (CWE-1336, issue #1095).
-    """
-
-    subject = serializers.CharField(required=False, allow_blank=True, default="")
-    html_body = serializers.CharField(required=False, allow_blank=True, default="")
-    text_body = serializers.CharField(required=False, allow_blank=True, default="")
-
-
-class EmailTemplateResponseSerializer(serializers.Serializer):
-    """Per-event email-template override projection."""
-
-    id = serializers.CharField(read_only=True)
-    notification_type = serializers.CharField(read_only=True)
-    subject = serializers.CharField(read_only=True, allow_blank=True)
-    html_body = serializers.CharField(read_only=True, allow_blank=True)
-    text_body = serializers.CharField(read_only=True, allow_blank=True)
-
-
-class EmailTemplateRevertResultSerializer(serializers.Serializer):
-    """Confirmation returned after reverting a template to the platform default."""
-
-    status = serializers.CharField(read_only=True)
-
-
-# ---------------------------------------------------------------------------
 # Scoreboard serializers (per-participant timeline + public scoreboard)
 # ---------------------------------------------------------------------------
 
@@ -409,32 +329,65 @@ class ScoreTimelineResponseSerializer(serializers.Serializer):
     timeline = serializers.ListField(child=serializers.DictField(), read_only=True)
 
 
-class PublicScoreboardResponseSerializer(serializers.Serializer):
-    """Public scoreboard read surface.
+class _ScorePointSerializer(serializers.Serializer):
+    """One step of a score progression: a time and the cumulative score."""
 
-    The runtime returns one of two shapes: the ``{"scoreboard_hidden": true}``
-    sentinel when the event hides its scoreboard, or the full ranking payload
-    (``event_id``, ``team_mode``, ``frozen``, ``rankings``, ``bracket_rankings``,
-    ``brackets``). Every field is optional so this one serializer documents the
-    union without changing the view's runtime ``JsonResponse``.
+    at = serializers.DateTimeField(read_only=True)
+    score = serializers.IntegerField(read_only=True)
+
+
+class _ScoreSeriesSerializer(serializers.Serializer):
+    """One leading competitor's score progression (#3004)."""
+
+    id = serializers.CharField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    rank = serializers.IntegerField(read_only=True)
+    points = _ScorePointSerializer(many=True, read_only=True)
+
+
+class ScoreProgressionSerializer(serializers.Serializer):
+    """Score-over-time series for the leading rows of the selected board (ADR-028-R3)."""
+
+    starts_at = serializers.DateTimeField(read_only=True)
+    ends_at = serializers.DateTimeField(read_only=True)
+    series = _ScoreSeriesSerializer(many=True, read_only=True)
+
+
+class PublicScoreboardQuerySerializer(serializers.Serializer):
+    """Optional board selector for the public scoreboard read (#2968).
+
+    Absent ``kind`` keeps the event default: team rows for a team event and
+    individual rows for a solo event.
     """
 
-    scoreboard_hidden = serializers.BooleanField(read_only=True, required=False)
-    event_id = serializers.CharField(read_only=True, required=False)
-    team_mode = serializers.BooleanField(read_only=True, required=False)
-    frozen = serializers.BooleanField(read_only=True, required=False)
-    rankings = serializers.ListField(child=serializers.DictField(), read_only=True, required=False)
-    bracket_rankings = serializers.ListField(
-        child=serializers.DictField(), read_only=True, required=False, allow_null=True
-    )
-    brackets = _NamedRefSerializer(many=True, read_only=True, required=False)
+    kind = serializers.ChoiceField(choices=[kind.value for kind in ScoreboardKind], required=False)
+    bracket = serializers.CharField(required=False, help_text="Bracket UUID. An unknown value selects no bracket.")
+
+
+class OrganizerScoreboardQuerySerializer(serializers.Serializer):
+    """Optional bracket selector for the organizer scoreboard read."""
+
+    bracket = serializers.CharField(required=False, help_text="Bracket UUID. An unknown value selects no bracket.")
+
+
+class PublicScoreboardResponseSerializer(serializers.Serializer):
+    """Stable public scoreboard response for both visible and hidden boards."""
+
+    scoreboard_hidden = serializers.BooleanField(read_only=True)
+    event_id = serializers.CharField(read_only=True)
+    team_mode = serializers.BooleanField(read_only=True)
+    frozen = serializers.BooleanField(read_only=True)
+    rankings = serializers.ListField(child=serializers.DictField(), read_only=True)
+    bracket_rankings = serializers.ListField(child=serializers.DictField(), read_only=True, allow_null=True)
+    brackets = _NamedRefSerializer(many=True, read_only=True)
+    progression = ScoreProgressionSerializer(read_only=True, allow_null=True)
 
 
 class OrganizerScoreboardResponseSerializer(serializers.Serializer):
     """Organizer monitoring scoreboard — always the full ranking payload.
 
     Unlike :class:`PublicScoreboardResponseSerializer`, this projection never
-    carries the ``scoreboard_hidden`` sentinel and never withholds rows: an
+    carries the ``scoreboard_hidden`` state and never withholds rows: an
     organizer sees every ranking regardless of the event's ``scoreboard_visible``
     flag or freeze window. ``frozen`` is reported for display only; the rankings
     are computed as of now (``freeze_at=None``).
@@ -446,3 +399,4 @@ class OrganizerScoreboardResponseSerializer(serializers.Serializer):
     rankings = serializers.ListField(child=serializers.DictField(), read_only=True)
     bracket_rankings = serializers.ListField(child=serializers.DictField(), read_only=True, allow_null=True)
     brackets = _NamedRefSerializer(many=True, read_only=True)
+    progression = ScoreProgressionSerializer(read_only=True)

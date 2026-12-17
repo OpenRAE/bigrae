@@ -29,7 +29,7 @@ from installation.registry import get_backend_bundle
 # The complete RUNTIME_ENV projection the renderer emits into the ConfigMap: required,
 # renderer-owned, and the range/portal topology the Terraform provisioner_env re-supplies,
 # minus hydrated-secret keys. This is the drift-proof mirror the bundle is built from; the
-# oracle test in scripts/bootstrap/tests/test_aws_eks.py confirms a representative render
+# oracle test in scripts/bootstrap/tests/test_aws_rollout.py confirms a representative render
 # emits exactly this set.
 _EXPECTED_RUNTIME_ENV_KEYS = set(runtime_inventory_aws.AWS_GENERATED_RUNTIME_ENV_KEYS)
 
@@ -131,10 +131,15 @@ class TestAwsGeneratedOutputs:
         assert ProcessRole.PROVISIONER in outputs["ENVIRONMENT"].process_roles
         assert ProcessRole.PROVISIONER in outputs["DB_HOST"].process_roles
         assert ProcessRole.PROVISIONER in outputs["KALI_AMI_ID"].process_roles
-        # A projection key not in the forwarding set is portal/worker only — it is not
-        # published to the provisioner (the Job sources its bucket keys from the forwarded
-        # AGENT_S3_BUCKET / STATE_BUCKET_URL, not STORAGE_BUCKET_NAME).
-        assert set(outputs["STORAGE_BUCKET_NAME"].process_roles) == {ProcessRole.PORTAL, ProcessRole.WORKER}
+        # STORAGE_BUCKET_NAME is forwarded too: source-backed RAES content delivery
+        # downloads payloads from the platform storage bucket.
+        assert set(outputs["STORAGE_BUCKET_NAME"].process_roles) == {
+            ProcessRole.PORTAL,
+            ProcessRole.WORKER,
+            ProcessRole.PROVISIONER,
+        }
+        # A projection key not in the forwarding set is portal/worker only; it is not
+        # published to the provisioner.
         assert set(outputs["SITE_URL"].process_roles) == {ProcessRole.PORTAL, ProcessRole.WORKER}
         assert set(outputs["OIDC_ISSUER_URL"].process_roles) == {ProcessRole.PORTAL, ProcessRole.WORKER}
 
@@ -218,7 +223,7 @@ class TestAwsValidationChecks:
         assert "platform/charts/shifter/values-aws-dev.yaml" in checks["helm-template"]
 
     def test_does_not_declare_gcp_specific_checks(self):
-        # AWS has no platform/k8s/aws overlay; its k8s surface is the shared chart, validated
-        # by helm-template. kustomize-render / kube-linter are GCP-overlay-specific.
+        # The AWS k8s surface is the shared chart, validated by helm-template. No bundle
+        # declares the retired kustomize overlay render (#2571).
         names = self._check_names()
         assert "kustomize-render" not in names

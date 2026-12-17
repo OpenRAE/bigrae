@@ -9,13 +9,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from django.urls import reverse
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+
+from ctf.enums import EventStatus, LiveNotificationKind
 
 # Imported at runtime (not TYPE_CHECKING): drf-spectacular calls typing.get_type_hints
 # on the SerializerMethodField methods, which evaluates the ``event: CTFEvent``
 # annotations, so the name must resolve at runtime.
-from ctf.models import CTFEvent
+from ctf.models import CTFContentHydrationReceipt, CTFEvent
+from shared.api.closed_serializer import ClosedSerializer
+from shared.identity_scope import ResourceScope
+from shared.site_url import SiteUrlUnavailable, validated_site_url
+from workspaces.services import resolve_resource_scope, resource_scope_from_ids
 
 # ---------------------------------------------------------------------------
 # Organizer serializers (event management)
@@ -62,39 +69,23 @@ class _EventAccessProjectionMixin:
         # mixin's methods type-check against the serializer context.
         context: dict[str, Any]
 
+    @staticmethod
     @extend_schema_field(OwnerRefSerializer)
-    def get_owner(self, event: CTFEvent) -> dict[str, str]:
+    def get_owner(event: CTFEvent) -> dict[str, str]:
         """Return the bounded owner reference for ``event``."""
         owner = event.created_by
         display = (owner.get_full_name() or owner.get_username()) if owner is not None else ""
-        return {"id": str(event.created_by_id), "display_name": display}
+        return {"id": str(event.owner_principal_uuid), "display_name": display}
 
-    def _access_source(self, event: CTFEvent) -> str:
-        """Compute the discovery access source without a per-row query."""
-        from ctf.services.authorization import EventAuthoritySource
-
-        actor = self.context.get("actor")
-        if actor is not None and event.created_by_id == actor.pk:
-            return EventAuthoritySource.OWNER.value
-        if self.context.get("is_platform_admin"):
-            return EventAuthoritySource.PLATFORM_ADMIN.value
-        return EventAuthoritySource.EVENT_STAFF.value
-
-    def get_access_source(self, event: CTFEvent) -> str:
+    @staticmethod
+    def get_access_source(event: CTFEvent) -> str:
         """Return the closed authority source by which the actor reaches ``event``."""
-        return self._access_source(event)
+        return "policy"
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_access_capabilities(self, event: CTFEvent) -> list[str]:
         """Return the advisory capability nouns the actor holds for ``event``."""
-        from ctf.services.authorization import EventAuthoritySource
-        from ctf.services.event.staff import ALL_DELEGABLE_CAPABILITIES, capabilities_for_role
-
-        source = self._access_source(event)
-        if source in (EventAuthoritySource.OWNER.value, EventAuthoritySource.PLATFORM_ADMIN.value):
-            return list(ALL_DELEGABLE_CAPABILITIES)
-        role = (self.context.get("staff_roles") or {}).get(event.id)
-        return list(capabilities_for_role(role))
+        return list((self.context.get("access_capabilities") or {}).get(event.id, ()))
 
 
 class EventSummarySerializer(_EventAccessProjectionMixin, serializers.Serializer):
@@ -115,29 +106,34 @@ class EventListResponseSerializer(serializers.Serializer):
     """Envelope returned by the organizer event list."""
 
     events = EventSummarySerializer(many=True, read_only=True)
+    count = serializers.IntegerField(read_only=True)
+    active_count = serializers.IntegerField(read_only=True)
+    team_mode_count = serializers.IntegerField(read_only=True)
+    page = serializers.IntegerField(read_only=True)
+    page_size = serializers.IntegerField(read_only=True)
+    next_page = serializers.IntegerField(read_only=True, allow_null=True)
 
 
 class EventListQuerySerializer(serializers.Serializer):
     """Bounded, allowlisted query for the authority-aware event list (ADR-052-R3).
 
-    Search and ordering are allowlisted, status uses ``EventStatus``, owner is an
-    exact owner-id filter, and page/page-size are capped. These are data-selection
-    filters only and are never authority inputs.
+    Search and ordering are allowlisted, status uses ``EventStatus``,
+    owner_principal_uuid is an exact stable-principal filter, and page/page-size
+    are capped. These are data-selection filters only and are never authority
+    inputs.
     """
 
     _ORDERING = ("event_start", "-event_start", "name", "-name", "status", "-status")
 
     search = serializers.CharField(required=False, allow_blank=True, max_length=100)
     status = serializers.CharField(required=False, allow_blank=True, max_length=32)
-    owner = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    owner_principal_uuid = serializers.UUIDField(required=False, allow_null=True)
     ordering = serializers.ChoiceField(choices=_ORDERING, required=False, allow_blank=True)
     page = serializers.IntegerField(required=False, min_value=1)
     page_size = serializers.IntegerField(required=False, min_value=1, max_value=500)
 
     def validate_status(self, value: str) -> str:
         """Reject a status that is not a known ``EventStatus`` value."""
-        from ctf.enums import EventStatus
-
         if value and value not in {s.value for s in EventStatus}:
             raise serializers.ValidationError("Unknown event status.")
         return value
@@ -152,6 +148,8 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
     id = serializers.CharField(read_only=True)
     name = serializers.CharField(read_only=True)
     description = serializers.CharField(read_only=True, allow_blank=True)
+    public_registration_enabled = serializers.BooleanField(read_only=True)
+    public_registration_url = serializers.SerializerMethodField()
     status = serializers.CharField(read_only=True)
     event_start = serializers.DateTimeField(read_only=True)
     event_end = serializers.DateTimeField(read_only=True)
@@ -162,30 +160,77 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
     max_participants = serializers.IntegerField(read_only=True, allow_null=True)
     team_mode = serializers.BooleanField(read_only=True)
     team_size_limit = serializers.IntegerField(read_only=True, allow_null=True)
+    participant_shared_password_set = serializers.SerializerMethodField()
     range_config = serializers.DictField(read_only=True)
     range_spinup_minutes = serializers.IntegerField(read_only=True)
     submission_cooldown_seconds = serializers.IntegerField(read_only=True)
     attempt_limit_mode = serializers.CharField(read_only=True)
     attempt_limit_cooldown_seconds = serializers.IntegerField(read_only=True)
     rating_visibility = serializers.CharField(read_only=True)
+    participant_challenge_stats_visible = serializers.BooleanField(read_only=True)
+    # Optional in the published v1 response (ADR-040-R3): an addition to an existing object.
+    submission_history_visible = serializers.BooleanField(
+        required=False, help_text="Whether participants can view their own submission history (CTF-1305)"
+    )
     scoring_mode = serializers.CharField(read_only=True)
     scoreboard_visible = serializers.BooleanField(read_only=True)
     scoreboard_visibility = serializers.CharField(read_only=True)
     scoreboard_freeze_at = serializers.DateTimeField(read_only=True, allow_null=True)
     rules = serializers.CharField(read_only=True, allow_blank=True)
     reminder_hours = serializers.ListField(child=serializers.IntegerField(), read_only=True)
+    live_notifications = serializers.ListField(child=serializers.CharField(), read_only=True)
     event_timezone = serializers.CharField(read_only=True, allow_blank=True)
     capacity_hints = serializers.DictField(read_only=True)
+    account = serializers.SerializerMethodField()
+    organization = serializers.SerializerMethodField()
+    workspace = serializers.SerializerMethodField()
+
+    @staticmethod
+    def _scope(event: CTFEvent) -> ResourceScope:
+
+        return resource_scope_from_ids(
+            kind=event.scope_kind,
+            account_id=event.account_id,
+            organization_id=event.organization_id,
+            workspace_id=event.workspace_id,
+        )
+
+    def get_participant_shared_password_set(self, event: CTFEvent) -> bool:
+        """Report whether an event-shared initial password is set, never its value."""
+        return bool(event.participant_password_override)
+
+    def get_account(self, event: CTFEvent) -> str | None:
+        """Return the event's public account identity."""
+        scope = self._scope(event)
+        return str(scope.account_uuid) if scope.account_uuid else None
+
+    def get_organization(self, event: CTFEvent) -> str | None:
+        """Return the event's public organization identity when present."""
+        scope = self._scope(event)
+        return str(scope.organization_uuid) if scope.organization_uuid else None
+
+    def get_workspace(self, event: CTFEvent) -> str | None:
+        """Return the event's public workspace identity when present."""
+        scope = self._scope(event)
+        return str(scope.workspace_uuid) if scope.workspace_uuid else None
+
     logo_url = serializers.CharField(read_only=True, allow_blank=True)
     visible_os_types = serializers.ListField(child=serializers.CharField(), read_only=True)
     theme_color = serializers.CharField(read_only=True, allow_blank=True)
     managed_content = serializers.SerializerMethodField()
 
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_public_registration_url(self, event: CTFEvent) -> str | None:
+        """Build the share URL only from the validated installation origin."""
+        try:
+            origin = validated_site_url()
+        except SiteUrlUnavailable:
+            return None
+        return f"{origin}{reverse('ctf:public_event_registration', args=[event.pk])}"
+
     @extend_schema_field(ManagedContentSummarySerializer(allow_null=True))
     def get_managed_content(self, event: CTFEvent) -> dict[str, object] | None:
         """Return the event's managed-content summary, or None when unmanaged."""
-        from ctf.models import CTFContentHydrationReceipt
-
         receipt = CTFContentHydrationReceipt.objects.filter(event=event).first()
         if receipt is None:
             return None
@@ -197,7 +242,7 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
         }
 
 
-class EventWriteSerializer(serializers.Serializer):
+class EventWriteSerializer(ClosedSerializer):
     """Create/update request body: the mutable event fields only.
 
     ``status``, ``created_by``, ``id``, and timestamps are intentionally absent;
@@ -207,6 +252,7 @@ class EventWriteSerializer(serializers.Serializer):
 
     name = serializers.CharField(max_length=200)
     description = serializers.CharField(required=False, allow_blank=True)
+    public_registration_enabled = serializers.BooleanField(required=False)
     event_start = serializers.DateTimeField()
     event_end = serializers.DateTimeField()
     registration_deadline = serializers.DateTimeField(required=False, allow_null=True)
@@ -222,6 +268,8 @@ class EventWriteSerializer(serializers.Serializer):
     attempt_limit_mode = serializers.CharField(required=False)
     attempt_limit_cooldown_seconds = serializers.IntegerField(required=False)
     rating_visibility = serializers.CharField(required=False)
+    participant_challenge_stats_visible = serializers.BooleanField(required=False)
+    submission_history_visible = serializers.BooleanField(required=False)
     scoring_mode = serializers.CharField(required=False)
     scoreboard_visibility = serializers.CharField(required=False)
     scoreboard_freeze_at = serializers.DateTimeField(required=False, allow_null=True)
@@ -229,11 +277,39 @@ class EventWriteSerializer(serializers.Serializer):
     reminder_hours = serializers.ListField(
         child=serializers.IntegerField(min_value=1, max_value=720), required=False, max_length=10
     )
+    live_notifications = serializers.ListField(
+        child=serializers.ChoiceField(choices=LiveNotificationKind.choices()),
+        required=False,
+        max_length=len(LiveNotificationKind),
+    )
     event_timezone = serializers.CharField(required=False, allow_blank=True, max_length=64)
     capacity_hints = serializers.DictField(required=False)
+    account = serializers.UUIDField(required=False)
+    organization = serializers.UUIDField(required=False)
+    workspace = serializers.UUIDField(required=False)
     logo_url = serializers.URLField(required=False, allow_blank=True, max_length=500)
     visible_os_types = serializers.ListField(child=serializers.CharField(max_length=32), required=False, max_length=16)
-    theme_color = serializers.RegexField(r"^(#[0-9a-fA-F]{6})?$", required=False, allow_blank=True)
+    theme_color = serializers.RegexField(r"^#[0-9a-fA-F]{6}$", required=False, allow_blank=True)
+    participant_password_override = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        trim_whitespace=False,
+        max_length=128,
+        help_text="Event-shared initial participant password for new accounts. An empty value turns it off.",
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Accept at most one explicit event parent; omission selects a human's individual account."""
+        if sum(key in attrs for key in ("account", "organization", "workspace")) > 1:
+            raise serializers.ValidationError("Select exactly one event placement.")
+        return attrs
+
+    def validate_live_notifications(self, value: list[str]) -> list[str]:
+        """Each live notification kind appears at most once (CTF-802)."""
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("Select each live notification kind once.")
+        return value
 
 
 class EventLifecycleRequestSerializer(serializers.Serializer):
@@ -315,6 +391,27 @@ class ForceDeleteEventResultSerializer(serializers.Serializer):
     event_name = serializers.CharField(read_only=True)
     ranges_destroyed = serializers.IntegerField(read_only=True)
     ranges_failed = serializers.IntegerField(read_only=True)
+
+
+class CtfScenarioListQuerySerializer(ClosedSerializer):
+    """Select one explicit content collection without inferring placement."""
+
+    scope_kind = serializers.ChoiceField(choices=("installation", "account"))
+    account = serializers.UUIDField(required=False)
+    organization = serializers.UUIDField(required=False)
+    workspace = serializers.UUIDField(required=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Require content placement to match current owning account ancestry."""
+        try:
+            resolve_resource_scope(
+                ResourceScope(
+                    attrs["scope_kind"], attrs.get("account"), attrs.get("organization"), attrs.get("workspace")
+                )
+            )
+        except ValueError:
+            raise serializers.ValidationError("Content scope unavailable") from None
+        return attrs
 
 
 class CtfScenarioRefSerializer(serializers.Serializer):

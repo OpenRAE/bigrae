@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError, WaiterError
 
-from executors.aws_executor import AWSExecutor
+from executors.aws.api import AWSExecutor
 from executors.base import CommandResult
 
 
@@ -208,7 +208,7 @@ class TestAWSExecutorPollingLogic:
         ]
 
         executor = AWSExecutor(session=mock_session)
-        with patch("executors._aws_executor_vpc_endpoints.time.sleep"):  # Skip actual sleep
+        with patch("executors.aws._vpc_endpoints.time.sleep"):  # Skip actual sleep
             result = executor.wait_for_endpoint_available("vpce-12345", timeout=60)
 
         assert result.success is True

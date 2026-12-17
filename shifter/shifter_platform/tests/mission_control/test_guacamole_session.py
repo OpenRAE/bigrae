@@ -17,7 +17,8 @@ from uuid import uuid4
 
 import pytest
 
-from mission_control.guacamole_bootstrap import BootstrapFailure, BootstrapQueueFull, consume_ready_url
+from mission_control._guacamole_bootstrap_failure import BootstrapFailure
+from mission_control.guacamole_bootstrap import BootstrapQueueFull, consume_ready_url
 from mission_control.guacamole_session import launch_guacamole_session
 from mission_control.models import GuacamoleBootstrapRequest
 
@@ -30,10 +31,10 @@ _PROTOCOL = GuacamoleBootstrapRequest.Protocol
 
 
 @pytest.fixture
-def user(db):
-    from django.contrib.auth import get_user_model
-
-    return get_user_model().objects.create_user(username="guac-svc@example.com", email="guac-svc@example.com")
+def session_user(user, live_session_credential):
+    """The shared user with a live session credential."""
+    user.credential = live_session_credential(user)
+    return user
 
 
 @pytest.fixture(autouse=True)
@@ -50,42 +51,48 @@ def guac_configured(settings):
 
 
 def _consume(launch, user):
-    return consume_ready_url(request_id=launch.bootstrap_id, user_id=user.pk)
+    return consume_ready_url(request_id=launch.bootstrap_id, credential=user.credential)
 
 
 class TestLaunchSucceeds:
     def test_rdp_resolves_and_mints_a_session_url(
-        self, user, guac_configured, range_rdp_instance, secrets_boundary, guac_exchange
+        self, session_user, guac_configured, range_rdp_instance, secrets_boundary, guac_exchange
     ):
-        _rng, instance = range_rdp_instance(user, os_type="kali")
+        _rng, instance = range_rdp_instance(session_user, os_type="kali")
 
         with secrets_boundary(), guac_exchange():
-            launch = launch_guacamole_session(user=user, protocol=_PROTOCOL.RDP, target_id=instance["uuid"])
+            launch = launch_guacamole_session(
+                user=session_user.credential, protocol=_PROTOCOL.RDP, target_id=instance["uuid"]
+            )
 
         assert launch.status == GuacamoleBootstrapRequest.Status.SUCCEEDED
-        assert _consume(launch, user).startswith("https://guac.example.com/#/client/")
+        assert _consume(launch, session_user).startswith("https://guac.example.com/#/client/")
 
     def test_range_ssh_resolves_and_mints_a_session_url(
-        self, user, guac_configured, range_ssh_instance, secrets_boundary, guac_exchange
+        self, session_user, guac_configured, range_ssh_instance, secrets_boundary, guac_exchange
     ):
-        _rng, instance = range_ssh_instance(user)
+        _rng, instance = range_ssh_instance(session_user)
 
         with secrets_boundary(), guac_exchange():
-            launch = launch_guacamole_session(user=user, protocol=_PROTOCOL.RANGE_SSH, target_id=instance["uuid"])
+            launch = launch_guacamole_session(
+                user=session_user.credential, protocol=_PROTOCOL.RANGE_SSH, target_id=instance["uuid"]
+            )
 
         assert launch.status == GuacamoleBootstrapRequest.Status.SUCCEEDED
-        assert _consume(launch, user).startswith("https://guac.example.com/#/client/")
+        assert _consume(launch, session_user).startswith("https://guac.example.com/#/client/")
 
     def test_ngfw_ssh_resolves_and_mints_a_session_url(
-        self, user, guac_configured, make_ngfw, secrets_boundary, guac_exchange
+        self, session_user, guac_configured, make_ngfw, secrets_boundary, guac_exchange
     ):
-        ngfw = make_ngfw(user)
+        ngfw = make_ngfw(session_user)
 
         with secrets_boundary(), guac_exchange():
-            launch = launch_guacamole_session(user=user, protocol=_PROTOCOL.NGFW_SSH, target_id=str(ngfw.uuid))
+            launch = launch_guacamole_session(
+                user=session_user.credential, protocol=_PROTOCOL.NGFW_SSH, target_id=str(ngfw.test_app_uuid)
+            )
 
         assert launch.status == GuacamoleBootstrapRequest.Status.SUCCEEDED
-        assert _consume(launch, user).startswith("https://guac.example.com/#/client/")
+        assert _consume(launch, session_user).startswith("https://guac.example.com/#/client/")
 
 
 class _FakeGuacClient:
@@ -103,54 +110,56 @@ class _FakeGuacClient:
 
 
 class TestLaunchWithInjectedClient:
-    def test_injected_client_substitutes_at_the_service_edge(self, user, range_ssh_instance, secrets_boundary):
+    def test_injected_client_substitutes_at_the_service_edge(self, session_user, range_ssh_instance, secrets_boundary):
         """A fake client mints the URL; no settings binding or urllib is reached.
 
         The real Engine resolution still runs (real READY range, real SSH-key
         fetch over the boto3 boundary), so the injection does not bypass runtime
         authorization — only the Guacamole transport is faked (issue #993).
         """
-        _rng, instance = range_ssh_instance(user)
+        _rng, instance = range_ssh_instance(session_user)
         fake = _FakeGuacClient()
 
         with secrets_boundary():
             launch = launch_guacamole_session(
-                user=user,
+                user=session_user.credential,
                 protocol=_PROTOCOL.RANGE_SSH,
                 target_id=instance["uuid"],
                 guacamole_client=fake,
             )
 
         assert launch.status == GuacamoleBootstrapRequest.Status.SUCCEEDED
-        assert _consume(launch, user) == "https://fake/#/client/xyz?token=faketoken"
+        assert _consume(launch, session_user) == "https://fake/#/client/xyz?token=faketoken"
         # The DTO carries the facts the real engine resolution produced.
         req = fake.ssh_requests[0]
         assert req.hostname == "10.50.1.10"
         assert req.ssh_username == "ubuntu"
-        assert req.username == "guac-svc@example.com"
+        assert req.username == "access-" + str(launch.bootstrap_id)
 
 
 class TestLaunchSynchronousFailures:
-    def test_missing_signing_secret_fails_closed_with_503(self, user, settings):
+    def test_missing_signing_secret_fails_closed_with_503(self, session_user, settings):
         settings.GUACAMOLE_JSON_AUTH_SECRET = ""
         target_id = str(uuid4())
 
         with pytest.raises(BootstrapFailure) as exc:
-            launch_guacamole_session(user=user, protocol=_PROTOCOL.RDP, target_id=target_id)
+            launch_guacamole_session(user=session_user.credential, protocol=_PROTOCOL.RDP, target_id=target_id)
 
         assert exc.value.status_code == 503
         assert "not configured" in str(exc.value)
 
-    def test_unsupported_access_kind_is_rejected(self, user, guac_configured):
+    def test_unsupported_access_kind_is_rejected(self, session_user, guac_configured):
         # The closed dispatch never enqueues an unknown access kind.
         target_id = str(uuid4())
 
         with pytest.raises(ValueError, match="Unsupported Guacamole access kind"):
-            launch_guacamole_session(user=user, protocol="vnc", target_id=target_id)
+            launch_guacamole_session(user=session_user.credential, protocol="vnc", target_id=target_id)
 
 
 class TestLaunchSaturation:
-    def test_queue_full_emits_saturation_warning_and_propagates(self, user, guac_configured, settings, caplog):
+    def test_queue_full_emits_saturation_warning_and_propagates(
+        self, session_user, guac_configured, settings, caplog, make_ngfw
+    ):
         """A saturated bootstrap pool logs the operational signal and re-raises.
 
         The adapter maps BootstrapQueueFull to a 503; the service must still emit
@@ -160,7 +169,8 @@ class TestLaunchSaturation:
         from mission_control import guacamole_bootstrap
 
         settings.GUACAMOLE_BOOTSTRAP_WORKERS = 1
-        target_id = str(uuid4())
+        runtime = make_ngfw(session_user)
+        target_id = str(runtime.test_app_uuid)
         slots = guacamole_bootstrap._get_slots()
         acquired = slots.acquire(blocking=False)
         try:
@@ -168,7 +178,7 @@ class TestLaunchSaturation:
                 caplog.at_level(logging.WARNING, logger="mission_control.guacamole_session"),
                 pytest.raises(BootstrapQueueFull),
             ):
-                launch_guacamole_session(user=user, protocol=_PROTOCOL.RANGE_SSH, target_id=target_id)
+                launch_guacamole_session(user=session_user.credential, protocol=_PROTOCOL.NGFW_SSH, target_id=target_id)
         finally:
             if acquired:
                 slots.release()
@@ -176,13 +186,9 @@ class TestLaunchSaturation:
         assert any("worker capacity exhausted" in record.getMessage() for record in caplog.records)
 
 
-class TestLaunchPersistsWorkerFailure:
-    def test_missing_range_is_persisted_as_a_polled_400(self, user, guac_configured):
-        # No active range: the worker-side Engine resolution raises ValueError,
-        # which the bootstrap records as a FAILED row with a 400 status for the
-        # status endpoint to surface (never raised to the launch caller).
-        launch = launch_guacamole_session(user=user, protocol=_PROTOCOL.RANGE_SSH, target_id=str(uuid4()))
-
-        assert launch.status == GuacamoleBootstrapRequest.Status.FAILED
-        bootstrap = GuacamoleBootstrapRequest.objects.get(pk=launch.bootstrap_id)
-        assert bootstrap.error_status_code == 400
+class TestLaunchMissingTarget:
+    def test_missing_range_is_denied_before_queueing(self, session_user, guac_configured):
+        with pytest.raises(BootstrapFailure) as error:
+            launch_guacamole_session(user=session_user.credential, protocol=_PROTOCOL.RANGE_SSH, target_id=str(uuid4()))
+        assert error.value.status_code == 403
+        assert not GuacamoleBootstrapRequest.objects.exists()

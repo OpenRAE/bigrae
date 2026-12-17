@@ -26,8 +26,8 @@ Toleration = tuple[str, str, OptionalStr, str]
 # image-specific and cloud-neutral: the same provisioner image runs on GKE and
 # EKS, so both the GCP and AWS adapters share one hardening contract here rather
 # than each duplicating the uid/gid/mount layout.
-_PROVISIONER_RUN_AS_UID = 1000
-_PROVISIONER_RUN_AS_GID = 1000
+_PROVISIONER_RUN_AS_UID = 10001
+_PROVISIONER_RUN_AS_GID = 10001
 # Memory-backed workspace volume size cap. Terraform staging trees are tiny, but a
 # runaway plan log or provider download could otherwise consume node memory
 # unbounded; 256Mi is generous for the staged terraform/ tree plus plan output.
@@ -37,6 +37,13 @@ _PROVISIONER_WORKSPACE_SIZE_LIMIT = "256Mi"
 # volumes are the only paths the runtime user can write to. workspace is
 # memory-backed so terraform.tfvars.json (which can carry secrets) never persists
 # on disk.
+# Requests and limits of the provisioner container. Without requests the Job pod
+# is BestEffort: the scheduler does not count it when it places pods, and the
+# kubelet evicts it first under node memory pressure (#2606). One Job runs one
+# Terraform plan/apply with providers from the image mirror; the memory-backed
+# workspace (256Mi) counts against the memory limit.
+PROVISIONER_RESOURCE_REQUESTS: Mapping[str, str] = {"cpu": "250m", "memory": "512Mi", "ephemeral-storage": "1Gi"}
+PROVISIONER_RESOURCE_LIMITS: Mapping[str, str] = {"cpu": "2", "memory": "2Gi", "ephemeral-storage": "4Gi"}
 _PROVISIONER_WRITABLE_MOUNTS: tuple[WritableMount, ...] = (
     ("provisioner-workspace", "/var/run/provisioner/workspace", "Memory", _PROVISIONER_WORKSPACE_SIZE_LIMIT),
     ("tmp", "/tmp", None, None),  # noqa: S108 # nosec B108 — Kubernetes mount path, not a tempfile API call
@@ -64,6 +71,25 @@ class ProvisionerHardeningProfile:
 
 
 @dataclass(frozen=True)
+class NativeDatabaseProxyProfile:
+    """Host-selected native database proxy; no executable/mount/env overrides."""
+
+    name: str
+    image: str
+    args: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ReadOnlySecretMount:
+    """Host-selected immutable input volume with explicit projected keys."""
+
+    name: str
+    secret_name: str
+    mount_path: str
+    keys: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class KubernetesTaskProfile:
     """Provider-injected wiring for one Kubernetes task-runner instance."""
 
@@ -87,6 +113,16 @@ class KubernetesTaskProfile:
     resource_requests: Mapping[str, str] | None = None
     resource_limits: Mapping[str, str] | None = None
     active_deadline_seconds: int | None = None
+    # Selected by the host, never by a tenant manifest. Missing runtimes fail
+    # scheduling instead of falling back to the cluster's default runtime.
+    runtime_class_name: str | None = None
+    # Exact container command (overrides the image ENTRYPOINT). Empty keeps the
+    # image entrypoint and passes only args, which existing profiles rely on; a
+    # task that must not run the image's own entrypoint (the DB-less feature-artifact
+    # acquisition Job, #2463) pins its command here, where admission can match it.
+    container_command: tuple[str, ...] = field(default_factory=tuple)
+    database_proxy: NativeDatabaseProxyProfile | None = None
+    read_only_secret_mounts: tuple[ReadOnlySecretMount, ...] = field(default_factory=tuple)
 
     def hardening_for(self, container_name: str) -> ProvisionerHardeningProfile | None:
         """Return the hardening profile when it applies to ``container_name``."""

@@ -18,16 +18,19 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from shared.operation_results import ResultStep
-from shared.raes.content_delivery import DeliveryBinding
-from shared.raes.operation_input import RaesOperationInput
-from shared.raes.participant_access import ParticipantAccessBinding
+from shared.contracts.operation_results import ResultStep
+from shared.contracts.raes.content_delivery import DeliveryBinding
+from shared.contracts.raes.operation_input import RaesOperationInput
+from shared.contracts.raes.participant_access import ParticipantAccessBinding
 
-import raes_gcp_network_allocation
-import raes_range_ops
-import range_placement
 from config import GCERangeCellConfig, GCERangeImageProfile
-from raes_plan import RAES_PROVISIONING_PLAN_CONTRACT_VERSION, RaesPlan, RaesPlanImage, RaesPlanNode
+from gcp.range_cell import placement
+from realization.gcp import image as gcp_image
+from realization.gcp import network_allocation
+from realization.gcp import range_backend as gce_backend
+from realization.plan import parse_plan
+from realization.plan.reader import RAES_PROVISIONING_PLAN_CONTRACT_VERSION, RaesPlan, RaesPlanImage, RaesPlanNode
+from realization.range import ops
 
 _OPERATION_ID = "11111111-2222-3333-4444-555555555555"
 _SHA = "a" * 64
@@ -37,7 +40,7 @@ def _serialized_plan() -> dict:
     return {
         "kind": "raes_provisioning_plan",
         "contract_version": RAES_PROVISIONING_PLAN_CONTRACT_VERSION,
-        "raes_version": "3.5.0",
+        "raes_version": "12.0.0",
         "operation_id": _OPERATION_ID,
         "resources": {
             "net.lan": {
@@ -74,7 +77,7 @@ _BINDING = DeliveryBinding(
 
 
 def _run(**overrides):
-    from provisioner_db_operation_input import RaesOperationRun
+    from db.operation_input import RaesOperationRun
 
     return RaesOperationRun(operation_id=_OPERATION_ID, request_id="req-1", input=_projection(**overrides))
 
@@ -112,44 +115,31 @@ def patched(monkeypatch):
         config=MagicMock(name="gce_config"),
         load_config=MagicMock(),
         append=MagicMock(),
+        inventory=MagicMock(return_value={"outcome": "VERIFIED_ABSENT", "residual_categories": [], "scope": {}}),
         read_input=MagicMock(side_effect=lambda *a, **k: _run()),
         get_range_data=MagicMock(return_value={"subnet_index": 1, "placement_zone": ""}),
-        reserve_subnet=MagicMock(
-            return_value={
-                "subnets": [
-                    {
-                        "uuid": "backend.gce.network.default",
-                        "name": "backend-default",
-                        "cidr": "10.90.0.0/28",
-                    }
-                ]
-            }
-        ),
-        read_subnet=MagicMock(
-            return_value={
-                "subnets": [
-                    {
-                        "uuid": "backend.gce.network.default",
-                        "name": "backend-default",
-                        "cidr": "10.90.0.0/28",
-                    }
-                ]
-            }
-        ),
+        reserve_subnet=MagicMock(return_value=("10.90.0.0/28",)),
+        read_subnet=MagicMock(return_value=("10.90.0.0/28",)),
         release_subnet=MagicMock(),
     )
     calls.load_config.return_value = calls.config
-    monkeypatch.setattr(raes_range_ops, "get_raes_operation_input", calls.read_input)
-    monkeypatch.setattr(raes_range_ops, "load_gce_range_cell_config", calls.load_config)
-    # Placement is read from the range row in range_placement; stub the DB read
+    monkeypatch.setattr(ops, "get_raes_operation_input", calls.read_input)
+    monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", calls.load_config)
+    # Placement is read from the range row in gcp.range_cell.placement; stub the DB read
     # there so the RAES lifecycle never touches the real database.
-    monkeypatch.setattr(range_placement, "get_range_data_by_request_id", calls.get_range_data)
-    monkeypatch.setattr(raes_range_ops, "apply_raes_range_cell", calls.apply)
-    monkeypatch.setattr(raes_range_ops, "destroy_raes_range_cell", calls.destroy)
-    monkeypatch.setattr(raes_range_ops, "append_operation_step_result", calls.append)
-    monkeypatch.setattr(raes_gcp_network_allocation, "_reserve_range_subnet_cidrs", calls.reserve_subnet)
-    monkeypatch.setattr(raes_gcp_network_allocation, "_realized_range_spec_for_destroy", calls.read_subnet)
-    monkeypatch.setattr(raes_range_ops, "_release_subnet_allocations_best_effort", calls.release_subnet)
+    monkeypatch.setattr(placement, "get_range_data_by_request_id", calls.get_range_data)
+    monkeypatch.setattr(gce_backend, "apply_raes_range_cell", calls.apply)
+    monkeypatch.setattr(gce_backend, "destroy_raes_range_cell", calls.destroy)
+    monkeypatch.setattr(gce_backend, "inventory_raes_range_cell", calls.inventory)
+    monkeypatch.setattr(ops, "append_operation_step_result", calls.append)
+    monkeypatch.setattr(network_allocation, "reserve_range_subnets", calls.reserve_subnet)
+    monkeypatch.setattr(network_allocation, "read_range_subnets", calls.read_subnet)
+    monkeypatch.setattr(
+        network_allocation,
+        "load_range_network_config",
+        lambda: SimpleNamespace(network_id="platform-network", network_cidr="10.90.0.0/16"),
+    )
+    monkeypatch.setattr(gce_backend, "_release_subnet_allocations_best_effort", calls.release_subnet)
     return calls
 
 
@@ -168,54 +158,177 @@ class TestGenerationFence:
     def test_provision_without_a_generation_fails_before_any_cloud_work(self, patched):
         # An RAES cloud mutation with no canonical operation id has no input to
         # read and no fence to report against; it must refuse, not fall back.
-        with pytest.raises(raes_range_ops.RaesGenerationError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=None)
+        with pytest.raises(ops.RaesGenerationError):
+            ops.run_raes_range_provision("req-1", operation_id=None)
         assert not patched.apply.called
         assert not patched.read_input.called
         assert not patched.append.called
 
     def test_destroy_without_a_generation_fails_before_any_cloud_work(self, patched):
-        with pytest.raises(raes_range_ops.RaesGenerationError):
-            raes_range_ops.run_raes_range_destroy("req-1", operation_id=None)
+        with pytest.raises(ops.RaesGenerationError):
+            ops.run_raes_range_destroy("req-1", operation_id=None)
         assert not patched.destroy.called
         assert not patched.append.called
 
     def test_input_is_read_for_this_generation_and_operation(self, patched):
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         patched.read_input.assert_called_once_with(_OPERATION_ID, request_id="req-1", operation="provision")
+
+
+@pytest.mark.parametrize("operation", ["provision", "destroy"])
+@pytest.mark.parametrize("field", ["identity_authorities", "platform_applications"])
+def test_unsupported_cloud_inventory_fails_before_vm_network_or_guest_effects(patched, operation, field):
+    from realization.plan.reader import RaesPlanError
+
+    plan = _serialized_plan()
+    plan["resources"]["node.web"]["payload"]["spec"]["node"]["runtime"] = {field: [{"name": "synthetic"}]}
+    patched.read_input.side_effect = lambda *_args, **_kwargs: _run(plan=plan)
+    entry = getattr(ops, f"run_raes_range_{operation}")
+    with pytest.raises(RaesPlanError, match="native cloud runtime"):
+        entry("req-1", operation_id=_OPERATION_ID)
+    patched.load_config.assert_not_called()
+    patched.apply.assert_not_called()
+    patched.destroy.assert_not_called()
+    patched.reserve_subnet.assert_not_called()
+    assert _steps(patched)[-1] == str(ResultStep.RAES_TERMINAL_FAILED)
 
 
 class TestProvision:
     def test_reports_running_snapshot_then_ready(self, patched):
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         assert _steps(patched) == [
             ResultStep.RAES_PROVISION_RUNNING,
             ResultStep.RAES_PROVISION_SNAPSHOT,
             ResultStep.RAES_TERMINAL_READY,
         ]
 
+    def test_rejected_ready_result_still_reports_terminal_failure(self, patched):
+        # The append validates the result contract; a rejected realized result must
+        # still end the generation (otherwise the range stays PROVISIONING forever and
+        # blocks the owner's next launch). Realized resources are left for destroy.
+        def append(*_args, **kwargs):
+            if kwargs["step"] is ResultStep.RAES_TERMINAL_READY:
+                raise ValueError("result payload members[0] subnet_name must be a non-empty string")
+
+        patched.append.side_effect = append
+
+        with pytest.raises(ValueError):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        assert _steps(patched)[-1] == ResultStep.RAES_TERMINAL_FAILED
+        assert "subnet_name" not in _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["diagnostic"]
+        patched.release_subnet.assert_not_called()
+
+    @pytest.mark.parametrize("instances", [{"not": "a-list"}, ["not-a-mapping"]])
+    def test_malformed_realized_instances_fail_before_ready(self, patched, instances):
+        patched.apply.return_value = {**patched.apply.return_value, "instances": instances}
+
+        with pytest.raises(ops.RaesRealizationError, match="realized instance outputs are invalid"):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        assert ResultStep.RAES_TERMINAL_READY not in _steps(patched)
+
     def test_open_network_uses_shared_vpc_allocator_before_apply(self, patched):
         patched.config.network_mode = "shared-vpc"
         patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
 
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         patched.reserve_subnet.assert_called_once_with(
-            "req-1",
-            raes_gcp_network_allocation._OPEN_NETWORK_SPEC,
             operation_id=_OPERATION_ID,
+            request_id="req-1",
+            network_id="platform-network",
+            network_cidr="10.90.0.0/16",
+            subnets=(network_allocation.DEFAULT_NETWORK_ADDRESS,),
+            prefix_length=28,
         )
-        assert patched.apply.call_args.kwargs["options"].allocated_network_cidr == "10.90.0.0/28"
+        assert patched.apply.call_args.kwargs["options"].allocated_network_cidrs == (
+            (network_allocation.DEFAULT_NETWORK_ADDRESS, "10.90.0.0/28"),
+        )
+
+    def test_fixed_network_uses_shared_vpc_allocator_before_apply(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.reserve_subnet.return_value = ("10.90.1.0/24",)
+
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        assert patched.reserve_subnet.call_args.kwargs["subnets"] == ("net.lan",)
+        assert patched.reserve_subnet.call_args.kwargs["prefix_length"] == 24
+        assert patched.apply.call_args.kwargs["options"].allocated_network_cidrs == (("net.lan", "10.90.1.0/24"),)
 
     def test_failed_open_network_apply_retains_shared_vpc_allocation_for_cleanup(self, patched):
         patched.config.network_mode = "shared-vpc"
         patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
         patched.apply.side_effect = RuntimeError("apply failed")
+        patched.inventory.return_value = {"outcome": "INCOMPLETE", "residual_categories": [], "scope": {}}
 
         with pytest.raises(RuntimeError, match="apply failed"):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         patched.release_subnet.assert_not_called()
+
+    def test_failed_apply_releases_allocation_after_verified_cleanup(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+        patched.apply.side_effect = RuntimeError("apply failed")
+
+        with pytest.raises(RuntimeError, match="apply failed"):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        patched.inventory.assert_called_once()
+        patched.release_subnet.assert_called_once_with("req-1", operation_id=_OPERATION_ID)
+
+    def test_a_pre_mutation_release_is_not_repeated_by_compensation(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+
+        def fail_before_mutation(*_args, options, **_kwargs):
+            options.on_pre_mutation_failure()
+            raise RuntimeError("preflight failed")
+
+        patched.apply.side_effect = fail_before_mutation
+
+        with pytest.raises(RuntimeError, match="preflight failed"):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        patched.release_subnet.assert_called_once_with("req-1", operation_id=_OPERATION_ID)
+        patched.inventory.assert_not_called()
+
+    def test_registered_projects_follow_guest_preflight_and_complete_from_their_observation(self, monkeypatch, patched):
+        order = []
+        cloud = SimpleNamespace(attachments={"node.web": "web@scenario.example"})
+        monkeypatch.setattr(
+            gce_backend,
+            "prepare_cloud_plan",
+            lambda run, effective, **_kwargs: (parse_plan(effective.input.plan), cloud),
+        )
+        monkeypatch.setattr(
+            gce_backend,
+            "realize_cloud_projects",
+            lambda runtime, config: order.append("cloud") or {"scenario-project": "ready"},
+        )
+        observed = []
+        monkeypatch.setattr(
+            gce_backend,
+            "cloud_completion",
+            lambda runtime, states, config, instances: observed.append((runtime, dict(states), instances)) or [],
+        )
+        result = patched.apply.return_value
+
+        def apply(*_args, options, **_kwargs):
+            assert options.cloud_service_accounts == cloud.attachments
+            order.append("preflight")
+            options.before_provider_mutation()
+            order.append("guests")
+            return result
+
+        patched.apply.side_effect = apply
+
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        assert order == ["preflight", "cloud", "guests"]
+        assert observed == [(cloud, {"scenario-project": "ready"}, result["instances"])]
+        assert _steps(patched)[-1] == ResultStep.RAES_TERMINAL_READY
 
     def test_the_terminal_result_carries_the_realized_access_projection(self, patched):
         """One generation, one atomic apply: READY carries its own realized state."""
@@ -240,7 +353,7 @@ class TestProvision:
                 }
             ],
         }
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         members = _payload_for(patched, ResultStep.RAES_TERMINAL_READY)["members"]
         assert members == [
             {
@@ -280,7 +393,7 @@ class TestProvision:
                 }
             ],
         }
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         members = _payload_for(patched, ResultStep.RAES_TERMINAL_READY)["members"]
         assert members[0]["sftp_root_directory"] == "/home/kali"
 
@@ -306,7 +419,7 @@ class TestProvision:
                 }
             ],
         }
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         members = _payload_for(patched, ResultStep.RAES_TERMINAL_READY)["members"]
         assert "sftp_root_directory" not in members[0]
 
@@ -332,12 +445,12 @@ class TestProvision:
                 }
             ],
         }
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         members = _payload_for(patched, ResultStep.RAES_TERMINAL_READY)["members"]
         assert "projects/p/secrets/management" not in str(members)
 
     def test_forwards_the_parsed_plan_from_the_projection(self, patched):
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         request_id, range_id, raes_plan = patched.apply.call_args.args[:3]
         # The legacy integer range id is the cloud/secret naming key only; it
         # comes from the projection, never from a domain-table read.
@@ -353,13 +466,13 @@ class TestProvision:
         # The pinned egress posture rides the operation input and must reach the
         # realizer; dropping it would silently give the range the default posture.
         patched.read_input.side_effect = lambda *a, **k: _run(egress_mode="none")
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         assert patched.apply.call_args.kwargs["options"].egress_mode == "none"
 
     def test_forwards_content_delivery_bindings_from_the_projection(self, patched):
         # #1564: the bindings gate + realize source-backed content delivery. They
         # now ride the immutable input rather than a live binding-table read.
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         assert patched.apply.call_args.kwargs["delivery_bindings"] == [_BINDING.to_transport()]
 
     def test_forwards_participant_access_bindings_from_the_projection(self, patched):
@@ -371,16 +484,16 @@ class TestProvision:
             account_address="acct.analyst",
         )
         patched.read_input.side_effect = lambda *a, **k: _run(access_bindings=(binding,))
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         assert patched.apply.call_args.kwargs["access_bindings"] == [binding.to_transport()]
 
     def test_snapshot_carries_the_bounded_plan_resources(self, patched):
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         resources = _payload_for(patched, ResultStep.RAES_PROVISION_SNAPSHOT)["resources"]
         assert {r["resource_type"] for r in resources} == {"network", "node"}
 
     def test_results_are_appended_under_the_raes_resource(self, patched):
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         for call in patched.append.call_args_list:
             assert call.kwargs["resource"] == "raes-range"
             assert call.kwargs["operation"] == "provision"
@@ -391,7 +504,7 @@ class TestProvisionFailure:
     def test_failure_reports_a_closed_reason_code_and_reraises(self, patched):
         patched.apply.side_effect = RuntimeError("gce insert 409 for projects/secret/instances/x")
         with pytest.raises(RuntimeError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         payload = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)
         assert payload["reason_code"] == "cloud_operation_failed"
@@ -401,7 +514,7 @@ class TestProvisionFailure:
     def test_failure_diagnostic_is_bounded(self, patched):
         patched.apply.side_effect = RuntimeError("x" * 5000)
         with pytest.raises(RuntimeError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         assert len(_payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["diagnostic"]) <= 512
 
     def test_provider_message_never_reaches_the_durable_diagnostic(self, patched):
@@ -413,18 +526,74 @@ class TestProvisionFailure:
         secret = "https://storage.example/bucket/obj?X-Goog-Signature=deadbeef"
         patched.apply.side_effect = RuntimeError(f"insert failed for projects/acme-prod/instances/db1: {secret}")
         with pytest.raises(RuntimeError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         diagnostic = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["diagnostic"]
         for leaked in ("X-Goog-Signature", "deadbeef", "acme-prod", "storage.example", "db1"):
             assert leaked not in diagnostic
+
+    def test_content_delivery_failures_name_the_authored_step(self, patched):
+        # Content delivery raises only authored constant messages, so the step
+        # that failed may cross; the reason code stays closed.
+        from realization.guest.content_payload import RaesContentDeliveryError
+
+        patched.apply.side_effect = RaesContentDeliveryError("RAES content delivery setup plan failed")
+        with pytest.raises(RaesContentDeliveryError):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        payload = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)
+        assert payload["reason_code"] == "cloud_operation_failed"
+        assert payload["diagnostic"] == "raes range provision failed: RAES content delivery setup plan failed"
+
+    def test_guest_readiness_timeouts_name_the_probe_category(self, patched):
+        from executors.base import GuestReadinessTimeoutError
+
+        patched.apply.side_effect = GuestReadinessTimeoutError(
+            "guest SSH did not become ready within 600s: host key not verifiable"
+        )
+        with pytest.raises(GuestReadinessTimeoutError):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        payload = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)
+        assert payload["reason_code"] == "cloud_timeout"
+        assert payload["diagnostic"] == (
+            "raes range provision timed out: guest SSH did not become ready within 600s: host key not verifiable"
+        )
+
+    def test_content_delivery_errors_carry_only_authored_text(self):
+        """Every RaesContentDeliveryError(...) passes a literal or a module constant,
+        never runtime data, which is what lets its message cross the result boundary."""
+        import ast
+        from pathlib import Path
+
+        root = Path(ops.__file__).resolve().parents[2]
+
+        def authored(call: ast.Call) -> bool:
+            if len(call.args) != 1 or call.keywords:
+                return False
+            arg = call.args[0]
+            literal = isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+            constant = isinstance(arg, ast.Name) and arg.id.lstrip("_").isupper()
+            return literal or constant
+
+        checked, offenders = 0, []
+        for path in root.rglob("*.py"):
+            if "tests" in path.parts or ".venv" in path.parts:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "RaesContentDeliveryError":
+                    checked += 1
+                    if not authored(node):
+                        offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+        assert checked > 20  # the scan really sees the delivery raises
+        assert offenders == []
 
     def test_destroy_diagnostic_is_authored_too(self, patched):
         # Same category, other entry point: a fix applied only to provision
         # would leave this channel open.
         patched.destroy.side_effect = RuntimeError("teardown failed for projects/acme-prod/instances/db1")
         with pytest.raises(RuntimeError):
-            raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
 
         diagnostic = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["diagnostic"]
         assert "acme-prod" not in diagnostic
@@ -435,7 +604,7 @@ class TestProvisionFailure:
         # can cross while the message cannot.
         patched.apply.side_effect = TimeoutError("waited on projects/acme-prod/operations/op-9")
         with pytest.raises(TimeoutError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         payload = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)
         assert payload["reason_code"] == "cloud_timeout"
@@ -445,18 +614,18 @@ class TestProvisionFailure:
         patched.apply.return_value = {"composition_verified_addresses": "content.inline"}
 
         with pytest.raises(ValueError, match="verification proof is invalid"):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         assert ResultStep.RAES_PROVISION_SNAPSHOT not in _steps(patched)
         assert ResultStep.RAES_TERMINAL_READY not in _steps(patched)
         assert ResultStep.RAES_TERMINAL_FAILED in _steps(patched)
 
     def test_an_invalid_input_projection_stops_before_cloud_work(self, patched):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         patched.read_input.side_effect = reader.OperationInputError("tampered binding")
         with pytest.raises(reader.OperationInputError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         assert not patched.apply.called
 
     def test_an_unreadable_input_still_reports_a_terminal_failure(self, patched):
@@ -464,21 +633,21 @@ class TestProvisionFailure:
         # result is only visible through a lag signal. We hold the generation
         # from argv, so we can fail the range explicitly instead of leaving it
         # stuck until an operator notices.
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         patched.read_input.side_effect = reader.OperationInputError("no input row")
         with pytest.raises(reader.OperationInputError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         assert _steps(patched) == [ResultStep.RAES_TERMINAL_FAILED]
         assert _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["reason_code"] == "dependency_unavailable"
 
     def test_an_unreadable_input_reports_no_raw_diagnostic_detail(self, patched):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         patched.read_input.side_effect = reader.OperationInputError("relation engine_operation_input does not exist")
         with pytest.raises(reader.OperationInputError):
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         diagnostic = _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["diagnostic"]
         assert "engine_operation_input" not in diagnostic
@@ -508,7 +677,7 @@ class TestProvisionFailure:
         )
 
         with pytest.raises(CloudError) as exc:
-            raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         assert exc.value.code == code
         patched.apply.assert_not_called()
@@ -517,38 +686,85 @@ class TestProvisionFailure:
 
 class TestDestroy:
     def test_reports_running_then_destroyed(self, patched):
-        raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
         assert _steps(patched) == [ResultStep.RAES_DESTROY_RUNNING, ResultStep.RAES_TERMINAL_DESTROYED]
+
+    def test_a_failed_inventory_reports_incomplete_and_retains_the_reservation(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+        patched.inventory.side_effect = RuntimeError("inventory unavailable")
+
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        inventory = _payload_for(patched, ResultStep.RAES_TERMINAL_DESTROYED)["cleanup_inventory"]
+        assert inventory["outcome"] == "INCOMPLETE"
+        patched.release_subnet.assert_not_called()
+
+    def test_rejected_destroyed_result_still_reports_terminal_failure(self, patched):
+        def append(*_args, **kwargs):
+            if kwargs["step"] is ResultStep.RAES_TERMINAL_DESTROYED:
+                raise ValueError("result payload cleanup_inventory is invalid")
+
+        patched.append.side_effect = append
+
+        with pytest.raises(ValueError):
+            ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        assert _steps(patched)[-1] == ResultStep.RAES_TERMINAL_FAILED
 
     def test_open_network_reuses_and_releases_shared_vpc_allocation(self, patched):
         patched.config.network_mode = "shared-vpc"
         patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
 
-        raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
 
-        patched.read_subnet.assert_called_once_with(
-            "req-1",
-            raes_gcp_network_allocation._OPEN_NETWORK_SPEC,
-            operation_id=_OPERATION_ID,
+        patched.read_subnet.assert_called_once_with(operation_id=_OPERATION_ID, request_id="req-1")
+        assert patched.destroy.call_args.args[3].allocated_network_cidrs == (
+            (network_allocation.DEFAULT_NETWORK_ADDRESS, "10.90.0.0/28"),
         )
-        assert patched.destroy.call_args.args[3].allocated_network_cidr == "10.90.0.0/28"
+        # Inventory reads back exactly what destroy reconstructed.
+        assert patched.inventory.call_args.args[3] is patched.destroy.call_args.args[3]
         patched.release_subnet.assert_called_once_with("req-1", operation_id=_OPERATION_ID)
+
+    def test_inventory_precedes_verified_allocation_release(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+        order = []
+        patched.inventory.side_effect = lambda *args, **kwargs: (
+            order.append("inventory") or {"outcome": "VERIFIED_ABSENT", "residual_categories": [], "scope": {}}
+        )
+        patched.release_subnet.side_effect = lambda *args, **kwargs: order.append("release")
+
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        assert order == ["inventory", "release"]
 
     def test_open_network_without_a_reservation_still_converges_destroy(self, patched):
         patched.config.network_mode = "shared-vpc"
         patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
-        patched.read_subnet.return_value = raes_gcp_network_allocation._OPEN_NETWORK_SPEC
+        patched.read_subnet.return_value = ()
 
-        raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
 
         options = patched.destroy.call_args.args[3]
-        assert options.allocated_network_cidr is None
+        assert options.allocated_network_cidrs is None
         assert options.reconstruct_without_allocation is True
         patched.release_subnet.assert_not_called()
         assert _steps(patched)[-1] == ResultStep.RAES_TERMINAL_DESTROYED
 
+    @pytest.mark.parametrize("outcome", ["RESIDUALS_FOUND", "INCOMPLETE"])
+    def test_reservation_is_retained_until_inventory_verifies_absence(self, patched, outcome):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+        patched.inventory.return_value = {"outcome": outcome, "residual_categories": [], "scope": {}}
+
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        patched.release_subnet.assert_not_called()
+        assert _payload_for(patched, ResultStep.RAES_TERMINAL_DESTROYED)["cleanup_inventory"]["outcome"] == outcome
+
     def test_forwards_the_parsed_plan(self, patched):
-        raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
         request_id, range_id, raes_plan = patched.destroy.call_args.args[:3]
         assert (request_id, range_id) == ("req-1", 7)
         assert isinstance(raes_plan, RaesPlan)
@@ -559,7 +775,7 @@ class TestDestroy:
     def test_failure_reports_a_closed_reason_code_and_reraises(self, patched):
         patched.destroy.side_effect = RuntimeError("kaboom")
         with pytest.raises(RuntimeError, match="kaboom"):
-            raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
         assert _payload_for(patched, ResultStep.RAES_TERMINAL_FAILED)["reason_code"] == "cloud_operation_failed"
         assert ResultStep.RAES_TERMINAL_DESTROYED not in _steps(patched)
 
@@ -572,7 +788,7 @@ class TestDestroy:
         )
 
         with pytest.raises(CloudError) as exc:
-            raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+            ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
 
         assert exc.value.code == "identity-or-policy"
         patched.destroy.assert_not_called()
@@ -592,10 +808,10 @@ class TestRegistryResolver:
         candidates = [{"source_version": None, "image_ref": "projects/x/global/images/ubuntu-1"}]
         projection = _projection(_image_candidates={"gce:ubuntu": tuple(candidates)})
         resolve = MagicMock(return_value=GCERangeImageProfile(source_image="projects/x/global/images/ubuntu-1"))
-        monkeypatch.setattr(raes_range_ops, "resolve_gce_image", resolve)
+        monkeypatch.setattr(gcp_image, "resolve_gce_image", resolve)
 
         node = _node(RaesPlanImage(name="ubuntu"))
-        profile = raes_range_ops._registry_resolver(projection)(node)
+        profile = gcp_image.registry_image_resolver(projection)(node)
 
         resolve.assert_called_once_with(node, candidates)
         assert profile.source_image == "projects/x/global/images/ubuntu-1"
@@ -605,10 +821,10 @@ class TestRegistryResolver:
         candidates = [{"source_version": "", "image_ref": "projects/x/global/images/ubuntu-base"}]
         projection = _projection(_image_candidates={"gce:linux": tuple(candidates)})
         resolve = MagicMock(return_value=GCERangeImageProfile())
-        monkeypatch.setattr(raes_range_ops, "resolve_gce_image", resolve)
+        monkeypatch.setattr(gcp_image, "resolve_gce_image", resolve)
 
         node = _node(None)  # os_family linux, no image
-        raes_range_ops._registry_resolver(projection)(node)
+        gcp_image.registry_image_resolver(projection)(node)
 
         resolve.assert_called_once_with(node, candidates)
 
@@ -616,16 +832,16 @@ class TestRegistryResolver:
         # Fail-loud stays with the existing image policy, which receives an empty
         # candidate list exactly as the direct read produced for an unmapped source.
         resolve = MagicMock(return_value=GCERangeImageProfile())
-        monkeypatch.setattr(raes_range_ops, "resolve_gce_image", resolve)
+        monkeypatch.setattr(gcp_image, "resolve_gce_image", resolve)
 
-        raes_range_ops._registry_resolver(_projection())(_node(RaesPlanImage(name="nope")))
+        gcp_image.registry_image_resolver(_projection())(_node(RaesPlanImage(name="nope")))
 
         resolve.assert_called_once_with(_node(RaesPlanImage(name="nope")), [])
 
     def test_resolver_consumes_a_fenced_artifact_binding(self, monkeypatch):
         # A generation-fenced binding for the node realizes its image verbatim and
         # never touches the legacy registry-projection resolver (#1580, ADR-034-R8).
-        from shared.raes.artifact_binding import ArtifactBinding
+        from shared.contracts.raes.artifact_binding import ArtifactBinding
 
         binding = ArtifactBinding(
             target="node.web",
@@ -646,9 +862,9 @@ class TestRegistryResolver:
             _image_candidates={"gce:ubuntu": (legacy_candidate,)},
         )
         legacy = MagicMock()
-        monkeypatch.setattr(raes_range_ops, "resolve_gce_image", legacy)
+        monkeypatch.setattr(gcp_image, "resolve_gce_image", legacy)
 
-        profile = raes_range_ops._registry_resolver(projection)(_node(RaesPlanImage(name="ubuntu")))
+        profile = gcp_image.registry_image_resolver(projection)(_node(RaesPlanImage(name="ubuntu")))
 
         legacy.assert_not_called()
         assert profile.source_image == "projects/x/global/images/fenced"
@@ -676,8 +892,9 @@ class TestMultiRegionZonePoolPlacement:
     def test_provision_binds_the_stored_placement_zone(self, patched):
         patched.load_config.return_value = self._pooled_config()
         patched.get_range_data.return_value = {"subnet_index": 2, "placement_zone": "us-east4-a"}
+        patched.reserve_subnet.return_value = ("10.90.1.0/24",)
 
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         bound = patched.apply.call_args.kwargs["options"].config
         assert (bound.zone, bound.region) == ("us-east4-a", "us-east4")
@@ -685,8 +902,9 @@ class TestMultiRegionZonePoolPlacement:
     def test_destroy_binds_the_same_stored_zone(self, patched):
         patched.load_config.return_value = self._pooled_config()
         patched.get_range_data.return_value = {"subnet_index": 2, "placement_zone": "us-east4-a"}
+        patched.read_subnet.return_value = ("10.90.1.0/24",)
 
-        raes_range_ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
 
         bound = patched.destroy.call_args.args[3].config
         assert (bound.zone, bound.region) == ("us-east4-a", "us-east4")
@@ -694,8 +912,149 @@ class TestMultiRegionZonePoolPlacement:
     def test_no_stored_placement_leaves_the_configured_scalar_zone(self, patched):
         patched.load_config.return_value = self._pooled_config()
         patched.get_range_data.return_value = {"subnet_index": 2, "placement_zone": ""}
+        patched.reserve_subnet.return_value = ("10.90.1.0/24",)
 
-        raes_range_ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
 
         bound = patched.apply.call_args.kwargs["options"].config
         assert (bound.zone, bound.region) == ("us-central1-a", "us-central1")
+
+
+def test_ec2_provision_dispatches_from_immutable_backend_without_reading_gce_config(patched, monkeypatch):
+    from unittest.mock import Mock
+
+    native = Mock(return_value=patched.apply.return_value)
+    monkeypatch.setattr("realization.ec2.range_backend.provision_ec2_run", native)
+    patched.read_input.side_effect = lambda *args, **kwargs: _run(
+        range_backend="ec2", resource_generation=_OPERATION_ID
+    )
+    ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+    native.assert_called_once()
+    patched.apply.assert_not_called()
+
+
+def test_ec2_destroy_dispatches_without_loading_plugin_or_gce_configuration(patched, monkeypatch):
+    from unittest.mock import Mock
+
+    native = Mock(return_value={"outcome": "VERIFIED_ABSENT", "residual_categories": [], "scope": {}})
+    monkeypatch.setattr("realization.ec2.range_backend.destroy_ec2_run", native)
+    patched.read_input.side_effect = lambda *args, **kwargs: _run(
+        range_backend="ec2", resource_generation=_OPERATION_ID
+    )
+    ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+    native.assert_called_once()
+    patched.destroy.assert_not_called()
+
+
+_VPN_REALIZATION = {
+    "generation": _OPERATION_ID,
+    "target_ref": "node.web#0",
+    "endpoint": "34.1.2.3",
+    "port": 1194,
+    "secret_ref": "projects/p/secrets/profile",
+}
+
+
+class TestOpenVpnOrchestration:
+    """Participant OpenVPN rides provision, destroy, and failure handling (#2030, #2480)."""
+
+    @staticmethod
+    def _remote():
+        from datetime import UTC, datetime, timedelta
+
+        from shared.contracts.raes.operation_input import RaesRemoteAccess
+        from shared.contracts.remote_access import build_openvpn_capability
+
+        return RaesRemoteAccess(
+            capability=build_openvpn_capability("provision.node.web#0", datetime.now(UTC) + timedelta(days=1)),
+        )
+
+    @pytest.fixture
+    def vpn(self, monkeypatch, patched):
+        remote = self._remote()
+        state = SimpleNamespace(remote=remote, session=object(), prepared=[], cleaned=[])
+        patched.read_input.side_effect = lambda *a, **k: _run(remote_access=remote)
+
+        def prepare(request_id, range_id, plan, remote_access):
+            state.prepared.append((request_id, range_id, remote_access))
+            return state.session
+
+        monkeypatch.setattr(gce_backend, "prepare_raes_openvpn", prepare)
+        monkeypatch.setattr(gce_backend, "cleanup_raes_openvpn", lambda *args: state.cleaned.append(args))
+        return state
+
+    def test_provision_carries_the_access_into_the_apply_and_reports_the_profile(self, patched, vpn):
+        patched.apply.return_value = {**patched.apply.return_value, "vpn_access": dict(_VPN_REALIZATION)}
+
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        assert vpn.prepared == [("req-1", 7, vpn.remote)]
+        assert patched.apply.call_args.kwargs["options"].openvpn is vpn.session
+        assert _payload_for(patched, ResultStep.RAES_TERMINAL_READY)["vpn_access"] == _VPN_REALIZATION
+        assert vpn.cleaned == []
+
+    def test_a_failed_provision_deletes_the_profile_without_masking_its_failure(self, monkeypatch, patched, vpn):
+        patched.apply.side_effect = RuntimeError("apply failed")
+
+        def broken_cleanup(*args):
+            vpn.cleaned.append(args)
+            raise RuntimeError("secret store unavailable")
+
+        monkeypatch.setattr("realization.gcp.openvpn.cleanup_raes_openvpn", broken_cleanup)
+
+        with pytest.raises(RuntimeError, match="apply failed"):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        assert vpn.cleaned == [("req-1", 7, vpn.remote)]
+        assert str(ResultStep.RAES_TERMINAL_FAILED) in _steps(patched)
+
+    def test_the_ec2_backend_fails_closed_before_provisioning(self, monkeypatch, patched, vpn):
+        ec2 = MagicMock()
+        gcp_cleanup = MagicMock()
+        monkeypatch.setattr("realization.ec2.range_backend.provision_ec2_run", ec2)
+        monkeypatch.setattr("realization.gcp.openvpn.cleanup_raes_openvpn", gcp_cleanup)
+        patched.read_input.side_effect = lambda *a, **k: _run(
+            remote_access=vpn.remote, range_backend="ec2", resource_generation=_OPERATION_ID
+        )
+
+        with pytest.raises(Exception, match="EC2"):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+        ec2.assert_not_called()
+        # The EC2 backend never prepared a GCP OpenVPN profile, so it removes none.
+        gcp_cleanup.assert_not_called()
+        assert str(ResultStep.RAES_TERMINAL_FAILED) in _steps(patched)
+
+    def test_destroy_removes_the_pool_rule_and_profile_with_inventory(self, patched, vpn):
+        from realization.gcp.vpn_plan import RaesGceVpnAccess
+
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        names_only = RaesGceVpnAccess("provision.node.web#0")
+        assert patched.destroy.call_args.args[3].remote_access == names_only
+        assert patched.inventory.call_args.args[3].remote_access == names_only
+        assert vpn.cleaned == [("req-1", 7, vpn.remote)]
+
+
+def test_worker_observation_refuses_unsupported_backend_before_guest_effects(patched, monkeypatch):
+    from realization.ec2 import range_backend as ec2_backend
+
+    patched.read_input.side_effect = lambda *args, **kwargs: _run(range_backend="ec2", management_targets=("node.web",))
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Unsupported worker must not provision any guests")
+
+    monkeypatch.setattr(ec2_backend, "provision_ec2_run", forbidden)
+    with pytest.raises(ValueError, match="Worker host observation backend is unsupported"):
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+    assert not patched.apply.called
+
+
+def test_a_registered_backend_outside_the_implementation_set_is_a_prerequisite_denial():
+    from cloud.exceptions import CloudError
+    from realization.backend_interface import require_live_fire_binding
+
+    operation_input = _run(range_backend="ec2", resource_generation=_OPERATION_ID).input
+
+    assert require_live_fire_binding(operation_input, frozenset({"ec2"})) == "ec2"
+    with pytest.raises(CloudError) as exc:
+        require_live_fire_binding(operation_input, frozenset({"gce"}))
+    assert exc.value.code == "prerequisite"

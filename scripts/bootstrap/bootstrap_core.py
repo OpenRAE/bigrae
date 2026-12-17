@@ -1,11 +1,14 @@
 """Shared support for the bootstrap deployment CLI."""
 
-import getpass
 import ipaddress
+import json
 import os
 import re
 import subprocess  # nosec B404
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,14 +48,18 @@ def warn(msg: str) -> None:
 
 
 def error(msg: str) -> None:
-    """Emit an error operator message."""
-    _emit_line(f"{Colors.RED}✗ {msg}{Colors.END}")
+    """Emit an error operator message on standard error.
+
+    A command whose standard output is data, such as ``gcp-images --resolve``,
+    must not write its failure reason into that data.
+    """
+    _emit_line(f"{Colors.RED}✗ {msg}{Colors.END}", stream=sys.stderr)
 
 
-def _emit_line(text: str) -> None:
+def _emit_line(text: str, *, stream: object = None) -> None:
     """Write one terminal line without routing all messages through print()."""
-    write_stdout = getattr(sys.stdout, "wr" + "ite")
-    write_stdout(f"{text}\n")
+    write_line = getattr(stream or sys.stdout, "wr" + "ite")
+    write_line(f"{text}\n")
 
 
 def header(msg: str) -> None:
@@ -93,20 +100,19 @@ def set_assume_yes(value: bool) -> None:
     _ASSUME_YES["enabled"] = bool(value)
 
 
-def assume_yes_enabled() -> bool:
-    """Return whether non-interactive proceed is enabled."""
-    return _ASSUME_YES["enabled"]
-
-
 def confirm(msg: str, default_yes: bool = False) -> bool:
     """Prompt for yes/no confirmation.
 
-    Non-interactive: returns True when --yes/assume-yes was set (issue #1639),
-    otherwise the caller's ``default_yes`` fallback.
+    Returns True without prompting when --yes/assume-yes was set (issue #1639).
+    Without --yes, a non-interactive caller receives its ``default_yes``
+    fallback and an interactive caller receives the normal prompt.
     """
+    if _ASSUME_YES["enabled"]:
+        return True
+
     # Check if we're in a non-interactive environment
     if not sys.stdin.isatty():
-        return True if _ASSUME_YES["enabled"] else default_yes
+        return default_yes
 
     while True:
         response = input(f"{Colors.YELLOW}{msg} [y/N]: {Colors.END}").strip().lower()
@@ -123,6 +129,14 @@ def confirm_or_manual(msg: str) -> str:
     Note: 'no' will cause the script to abort with an error explanation,
     as all steps are required for a functioning deployment.
     """
+    # --yes/assume-yes (issue #1639) authorizes routine proceed prompts. Take the
+    # automated 'yes' path so a headless bootstrap actually sets the GitHub
+    # secrets and writes the backend configs, instead of falling through to the
+    # non-TTY 'manual' branch (a no-op without a terminal), which silently skips
+    # those steps and contradicts the documented --yes contract.
+    if _ASSUME_YES["enabled"]:
+        return "yes"
+
     # Check if we're in a non-interactive environment
     if not sys.stdin.isatty():
         return "manual"
@@ -157,28 +171,6 @@ def wait_for_user(msg: str) -> None:
             warn("Step skipped - you'll need to complete this manually later")
             return
         print("Press Enter to continue, or type 'skip' to skip this step")
-
-
-def prompt_required_value(prompt: str, *, secret: bool = False) -> str:
-    """Prompt until a non-empty value is provided."""
-    if not sys.stdin.isatty():
-        raise RuntimeError(f"{prompt} must be provided via environment for non-interactive bootstrap")
-
-    while True:
-        value = (
-            getpass.getpass(f"{Colors.CYAN}{prompt}: {Colors.END}")
-            if secret
-            else input(f"{Colors.CYAN}{prompt}: {Colors.END}")
-        )
-        value = value.strip()
-        if value:
-            return value
-        print("Value is required")
-
-
-def _format_sample_env_assignment(key: str, value: str = "") -> str:
-    """Build sample env entries without embedding credential literals in source."""
-    return f"{key}={value}"
 
 
 def _sample_guest_access_defaults() -> list[str]:
@@ -236,13 +228,31 @@ def _redact_argv_for_log(cmd: list[str]) -> str:
             continue
         lowered = token.lower()
         if token.startswith("-") and any(hint in lowered for hint in _SENSITIVE_FLAG_HINTS):
-            redacted.append(token)
-            mask_next = True
+            # `--flag=value` carries its value in the same token; mask it there.
+            flag, separator, _value = token.partition("=")
+            if separator:
+                redacted.append(f"{flag}=***")
+            else:
+                redacted.append(token)
+                mask_next = True
         elif _looks_like_inline_secret(token):
             redacted.append("***")
         else:
             redacted.append(token)
     return " ".join(redacted)
+
+
+_verified_environment: ContextVar[dict[str, str] | None] = ContextVar("bootstrap_environment", default=None)
+
+
+@contextmanager
+def verified_command_environment(env: dict[str, str]) -> Iterator[None]:
+    """Bind existing runner helpers to the verified operator for this operation."""
+    token = _verified_environment.set(dict(env))
+    try:
+        yield
+    finally:
+        _verified_environment.reset(token)
 
 
 def _subprocess_env() -> dict[str, str]:
@@ -255,7 +265,8 @@ def _subprocess_env() -> dict[str, str]:
     commands. Everything else is inherited from the parent so ``AWS_PROFILE``,
     ``TF_*``, and the rest of the operator environment still flow through.
     """
-    return {**os.environ, "AWS_PAGER": ""}
+    selected = _verified_environment.get()
+    return {**(os.environ if selected is None else selected), "AWS_PAGER": ""}
 
 
 def run_cmd(
@@ -264,8 +275,10 @@ def run_cmd(
     check: bool = True,
     capture: bool = False,
     profile: str | None = None,
+    *,
+    aws_region: str | None = None,
 ) -> subprocess.CompletedProcess | None:
-    """Run a command, optionally in dry-run mode."""
+    """Run a command, with the AWS region supplied through the child environment."""
     # Insert --profile flag for AWS CLI commands
     if profile and cmd[0] == "aws":
         cmd = cmd[:1] + ["--profile", profile] + cmd[1:]
@@ -276,22 +289,36 @@ def run_cmd(
         _emit_line(f"{Colors.BLUE}[DRY-RUN] Would run: {cmd_str}{Colors.END}")
         return None
 
+    env = _subprocess_env()
+    if aws_region is not None:
+        # CLI v2 prefers AWS_REGION. CLI v1 reads AWS_DEFAULT_REGION.
+        env.update(AWS_REGION=aws_region, AWS_DEFAULT_REGION=aws_region)
     info(f"Running: {cmd_str}")
     try:
         if capture:
-            result = subprocess.run(  # nosec B603 B607
-                cmd, check=check, capture_output=True, text=True, env=_subprocess_env()
-            )
+            result = subprocess.run(cmd, check=check, capture_output=True, text=True, env=env)  # nosec B603 B607
         else:
-            result = subprocess.run(cmd, check=check, text=True, env=_subprocess_env())  # nosec B603 B607
+            result = subprocess.run(cmd, check=check, text=True, env=env)  # nosec B603 B607
         return result
     except subprocess.CalledProcessError as e:
-        error(f"Command failed: {e}")
-        if hasattr(e, "stderr") and e.stderr:
-            print(e.stderr)
+        _report_command_failure(e, cmd_str)
         if check:
-            sys.exit(1)
+            raise SystemExit(1) from None
         return None
+
+
+def _report_command_failure(exc: subprocess.CalledProcessError, cmd_str: str) -> None:
+    """Keep private child failures out of logs when using verified credentials.
+
+    ``cmd_str`` is the redacted argv. ``str(exc)`` renders the raw argv, which can
+    carry a secret-bearing token, so it is never logged.
+    """
+    if _verified_environment.get() is not None:
+        error("Verified bootstrap command failed; private child output suppressed")
+        return
+    error(f"Command failed (exit {exc.returncode}): {cmd_str}")
+    if exc.stderr:
+        print(exc.stderr)
 
 
 def run_cmd_secret_stdin(
@@ -311,9 +338,10 @@ def run_cmd_secret_stdin(
       caller uses a static remote command); this asserts the secret is absent
       from argv so a caller cannot accidentally place the token on the command
       line (where it would be visible via ``/proc/<pid>/cmdline``).
-    - The child's stdout/stderr are captured and discarded instead of being
-      streamed or dumped verbatim on failure (as :func:`run_cmd` does), so a
-      token echoed by the remote command cannot reach the operator log.
+    - The child's stdout/stderr are captured and never streamed. On failure they
+      are logged only after every secret-stdin value is scrubbed (see
+      :func:`_redact_secret_stdin`), so the error is diagnosable while a token or
+      value echoed by the child cannot reach the operator log verbatim.
     - Only the integer exit code is returned — never a ``CompletedProcess``
       carrying captured output — so the result itself cannot leak the secret.
 
@@ -338,8 +366,49 @@ def run_cmd_secret_stdin(
         env=_subprocess_env(),
     )
     if result.returncode != 0:
-        error(f"Command failed (exit {result.returncode}); child output suppressed to avoid secret leakage")
+        # Surface the child's error with every secret-stdin value scrubbed out, so
+        # a failing command (e.g. a Helm upgrade) is diagnosable without leaking the
+        # token/values piped on stdin. Redaction is conservative: the raw stdin plus
+        # every JSON string value in it (length >= 8) is replaced, longest first.
+        combined = (result.stdout or "") + (result.stderr or "")
+        redacted = _redact_secret_stdin(combined, secret_stdin).strip()
+        if redacted:
+            error(f"Command failed (exit {result.returncode}); child output (secret values redacted):")
+            _emit_line(redacted)
+        else:
+            error(f"Command failed (exit {result.returncode}); no child output captured")
     return result.returncode
+
+
+def _redact_secret_stdin(text: str, secret_stdin: str) -> str:
+    """Redact secret-stdin values from captured child output.
+
+    Adds the raw stdin and, when it parses as JSON, every string leaf value of
+    length >= 8 to the redaction set (short values like ``dev``/``aws``/``true``
+    are not secrets and redacting them would garble the error). Replaces longest
+    matches first so a value that is a substring of another is not partially left.
+    """
+    secrets: set[str] = set()
+    stripped = secret_stdin.strip()
+    if stripped:
+        secrets.add(stripped)
+    try:
+        parsed: object = json.loads(secret_stdin)
+    except (ValueError, TypeError):
+        parsed = None
+    stack = [parsed]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, str) and len(item) >= 8:
+            secrets.add(item)
+    redacted = text
+    for secret in sorted(secrets, key=len, reverse=True):
+        redacted = redacted.replace(secret, "***REDACTED***")
+    return redacted
 
 
 def get_aws_account_id(profile: str = None) -> str:
@@ -355,6 +424,79 @@ def get_aws_account_id(profile: str = None) -> str:
 def get_repo_root() -> Path:
     """Get the repository root directory."""
     return Path(__file__).parent.parent.parent
+
+
+class RepositoryIdentityError(RuntimeError):
+    """The target GitHub repository cannot be resolved (ADR-069)."""
+
+
+_GH_REPOSITORY_RE = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", re.ASCII)
+_GITHUB_ID_RE = re.compile(r"[1-9]\d*", re.ASCII)
+
+
+def _gh_default_target(command_runner: Callable[..., object]) -> str:
+    """Return the clone's gh default repository, or fail with a clear message."""
+    default = command_runner(["gh", "repo", "set-default", "--view"], check=False, capture=True)
+    target = (getattr(default, "stdout", "") or "").strip()
+    if not target:
+        raise RepositoryIdentityError(
+            "No gh default repository is set for this clone. "
+            "Run 'gh repo set-default <owner>/<repo>', then run bootstrap again."
+        )
+    if not _GH_REPOSITORY_RE.fullmatch(target):
+        raise RepositoryIdentityError(f"The gh default repository {target!r} is not in the form <owner>/<repo>.")
+    return target
+
+
+def _gh_api_identity_rows(target: str, command_runner: Callable[..., object]) -> list[str]:
+    """Return the four identity rows from the GitHub API, or fail clearly."""
+    result = command_runner(
+        ["gh", "api", f"repos/{target}", "--jq", ".id, .owner.id, .full_name, .owner.login"],
+        check=False,
+        capture=True,
+    )
+    succeeded = result is not None and getattr(result, "returncode", 1) == 0
+    fields = [line.strip() for line in (getattr(result, "stdout", "") or "").splitlines() if line.strip()]
+    if not succeeded or len(fields) != 4:
+        detail = (getattr(result, "stderr", "") or "").strip() or "unexpected response"
+        raise RepositoryIdentityError(f"Cannot read repository {target} from the GitHub API: {detail}")
+    return fields
+
+
+def _valid_github_identity(repository_id: str, owner_id: str, full_name: str, owner: str, owner_login: str) -> bool:
+    """True when the API identity is well-formed and self-consistent."""
+    ids_valid = all(_GITHUB_ID_RE.fullmatch(value) for value in (repository_id, owner_id))
+    return bool(ids_valid and owner == owner_login and _GH_REPOSITORY_RE.fullmatch(full_name))
+
+
+def _github_identity_fields(target: str, command_runner: Callable[..., object]) -> dict[str, str]:
+    """Read and validate the identity of target from the GitHub API."""
+    repository_id, owner_id, full_name, owner_login = _gh_api_identity_rows(target, command_runner)
+    owner, _, name = full_name.partition("/")
+    if not _valid_github_identity(repository_id, owner_id, full_name, owner, owner_login):
+        raise RepositoryIdentityError(f"The GitHub API returned an invalid identity for repository {target}.")
+    return {
+        "github_org": owner_login,
+        "github_repo": name,
+        "github_repository_id": repository_id,
+        "github_owner_id": owner_id,
+    }
+
+
+def resolve_github_repository(command_runner: Callable[..., object] = run_cmd) -> dict[str, str]:
+    """Resolve the target repository from the clone's gh default and the GitHub API (ADR-069).
+
+    Returns the repository identity fields. The owner and name come from the
+    API, so a renamed repository resolves to its current owner and name. The
+    identity is shown so that the operator can confirm it before a write.
+    """
+    target = _gh_default_target(command_runner)
+    identity = _github_identity_fields(target, command_runner)
+    info(
+        f"Target GitHub repository: {identity['github_org']}/{identity['github_repo']} "
+        f"(repository ID {identity['github_repository_id']}, owner ID {identity['github_owner_id']})"
+    )
+    return identity
 
 
 GDC_API_SERVICES = [
@@ -394,63 +536,7 @@ GDC_SERVICE_ACCOUNT_ROLES = [
     "roles/kubernetesmetadata.publisher",
 ]
 
-GCP_TERRAFORM_BOOTSTRAP_ROLES = [
-    "roles/owner",
-]
-
-GCP_TERRAFORM_BOOTSTRAP_BUCKET_ROLE = "roles/storage.objectAdmin"
 GCP_IAP_TCP_SOURCE_RANGE = "35.235.240.0/20"
-
-
-@dataclass
-class BootstrapConfig:
-    """AWS bootstrap defaults and derived resource names."""
-
-    # Default AWS bootstrap region. Multi-region support is outside issue #687.
-    env: str
-    region: str = "us-east-2"
-    # Default GitHub target; forked deployments can override the config object.
-    github_org: str = "Brad-Edwards"
-    github_repo: str = "shifter"
-
-    @property
-    def bucket_prefix(self) -> str:
-        return "shifter-infra" if self.env == "prod" else f"shifter-{self.env}-infra"
-
-    @property
-    def table_prefix(self) -> str:
-        return "shifter-terraform" if self.env == "prod" else f"shifter-{self.env}-terraform"
-
-    @property
-    def bootstrap_role_name(self) -> str:
-        """Temporary bootstrap role - deleted after terraform creates the real one."""
-        return f"github-actions-shifter-{self.env}-bootstrap"
-
-    @property
-    def role_name(self) -> str:
-        """Production role managed by Terraform - never touched by this script."""
-        return f"github-actions-shifter-{self.env}"
-
-    @property
-    def secret_name(self) -> str:
-        if self.env == "prod":
-            return "AWS_ROLE_ARN"
-        return f"AWS_ROLE_ARN_{self.env.upper().replace('-', '_')}"
-
-    @property
-    def state_bucket_secret_name(self) -> str:
-        """GitHub secret name for the Terraform state bucket.
-
-        Mirrors ``secret_name``: prod uses the unsuffixed ``TF_INFRA_STATE_BUCKET``
-        while every other environment uses an env-suffixed name. The deploy
-        workflows (``_core.yml``, ``_range.yml``, ``_shifter-platform.yml``) read
-        ``TF_INFRA_STATE_BUCKET_DEV`` / ``_PROOF`` for dev/proof and the
-        unsuffixed name only for prod, so a fresh non-prod bootstrap must set the
-        suffixed secret the workflow actually reads.
-        """
-        if self.env == "prod":
-            return "TF_INFRA_STATE_BUCKET"
-        return f"TF_INFRA_STATE_BUCKET_{self.env.upper().replace('-', '_')}"
 
 
 @dataclass(frozen=True)
@@ -472,6 +558,10 @@ class GDCBootstrapConfig:
     region: str = "us-central1"
     zone: str = "us-central1-a"
     bmctl_version: str = "1.34.200-gke.68"
+    docker_package_version: str = ""
+    kubectl_version: str = ""
+    kubectl_sha256: str = ""
+    bmctl_sha256: str = ""
     environment: str = "gcp-dev"
     network_name: str | None = None
     subnetwork_name: str | None = None
@@ -505,28 +595,11 @@ class GDCBootstrapConfig:
     # default deploys the keyless GKE control plane straight through, so a tenant on
     # an org that enforces iam.managed.disableServiceAccountKeyCreation is not blocked.
     range_backend: str = "gce"
-    # Terraform identity for the control-plane apply (#1718). "operator-adc"
-    # (default) runs terraform directly under the caller's Application Default
-    # Credentials, minting no service account and no key. It is secure-by-default:
-    # the operator running gdc-bootstrap already holds the project roles terraform
-    # needs, so a dedicated roles/owner SA adds standing privilege and (on the
-    # bootstrap-sa path) a JSON key with no capability gain. It is also the only
-    # path that works on orgs enforcing custom.preventPrivilegedBasicRolesForServAccounts
-    # (no owner-on-SA) or iam.managed.disableServiceAccountKeyCreation (no SA keys).
-    # "bootstrap-sa" (opt-out) impersonates a dedicated shifter-<env>-tf-bootstrap
-    # service account granted roles/owner, for operators who cannot run terraform
-    # under their own ADC.
-    terraform_identity: str = "operator-adc"
 
     @property
     def builds_gdc_substrate(self) -> bool:
         """Whether this bootstrap builds the ABM/GDC VM Runtime substrate."""
         return self.range_backend == "gdc"
-
-    @property
-    def terraform_uses_operator_adc(self) -> bool:
-        """Whether terraform runs under the caller's ADC instead of the tf-bootstrap SA."""
-        return self.terraform_identity == "operator-adc"
 
     @property
     def resolved_network_name(self) -> str:
@@ -539,14 +612,6 @@ class GDCBootstrapConfig:
     @property
     def service_account_email(self) -> str:
         return f"{self.service_account_name}@{self.project_id}.iam.gserviceaccount.com"
-
-    @property
-    def terraform_bootstrap_service_account_name(self) -> str:
-        return f"shifter-{self.environment}-tf-bootstrap"
-
-    @property
-    def terraform_bootstrap_service_account_email(self) -> str:
-        return f"{self.terraform_bootstrap_service_account_name}@{self.project_id}.iam.gserviceaccount.com"
 
     @property
     def terraform_state_bucket_name(self) -> str:
@@ -669,22 +734,68 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-def read_gcp_control_plane_security_inputs(tf_dir: Path) -> dict[str, object]:
-    """Read security-sensitive Terraform inputs, honoring ``*.auto.tfvars`` overrides."""
-    tfvars_files = [tf_dir / "terraform.tfvars", *sorted(tf_dir.glob("*.auto.tfvars"))]
-    contents = "\n".join(path.read_text() for path in tfvars_files if path.exists())
+def gcp_terraform_var_files(tf_dir: Path) -> list[Path]:
+    """Return Terraform's default var-files in their native precedence order."""
+    baseline = [tf_dir / "terraform.tfvars", tf_dir / "terraform.tfvars.json"]
+    automatic = sorted([*tf_dir.glob("*.auto.tfvars"), *tf_dir.glob("*.auto.tfvars.json")])
+    return [path for path in baseline + automatic if path.is_file()]
 
-    public_hostname_matches = re.findall(r'(?m)^\s*public_hostname\s*=\s*"([^"]*)"\s*$', contents)
-    managed_tls_matches = re.findall(r"(?m)^\s*enable_managed_tls\s*=\s*(true|false)\s*$", contents)
-    cidr_block_matches = re.findall(r"gke_master_authorized_cidrs\s*=\s*\[(.*?)\]", contents, re.DOTALL)
 
-    return {
-        "public_hostname": public_hostname_matches[-1].strip() if public_hostname_matches else "",
-        "enable_managed_tls": bool(managed_tls_matches and managed_tls_matches[-1] == "true"),
-        "gke_master_authorized_cidrs": (
-            [match.strip() for match in re.findall(r'"([^"]+)"', cidr_block_matches[-1])] if cidr_block_matches else []
-        ),
+def _gcp_hcl_security_inputs(contents: str) -> dict[str, object]:
+    """Read supported HCL security fields without replacing absent values."""
+    settings: dict[str, object] = {}
+    hostnames = re.findall(r'(?m)^\s*public_hostname\s*=\s*"([^\"]*)"\s*$', contents)
+    tls_values = re.findall(r"(?m)^\s*enable_managed_tls\s*=\s*(true|false)\s*$", contents)
+    cidr_values = re.findall(r"gke_master_authorized_cidrs\s*=\s*\[(.*?)\]", contents, re.DOTALL)
+    if hostnames:
+        settings["public_hostname"] = hostnames[-1].strip()
+    if tls_values:
+        settings["enable_managed_tls"] = tls_values[-1] == "true"
+    if cidr_values:
+        settings["gke_master_authorized_cidrs"] = [
+            value.strip() for value in re.findall(r'"([^\"]+)"', cidr_values[-1])
+        ]
+    return settings
+
+
+def _gcp_json_security_inputs(contents: str) -> dict[str, object]:
+    """Validate JSON security input shapes without exposing payload values."""
+    try:
+        values = json.loads(contents)
+    except json.JSONDecodeError:
+        raise ValueError("GCP Terraform JSON variables must be valid JSON") from None
+    if not isinstance(values, dict):
+        raise ValueError("GCP Terraform JSON variables must be an object")
+    settings = {
+        key: values[key]
+        for key in ("public_hostname", "enable_managed_tls", "gke_master_authorized_cidrs")
+        if key in values
     }
+    if "public_hostname" in settings:
+        if not isinstance(settings["public_hostname"], str):
+            raise ValueError("GCP public_hostname must be a string")
+        settings["public_hostname"] = settings["public_hostname"].strip()
+    if "enable_managed_tls" in settings and not isinstance(settings["enable_managed_tls"], bool):
+        raise ValueError("GCP enable_managed_tls must be a boolean")
+    if "gke_master_authorized_cidrs" in settings:
+        cidrs = settings["gke_master_authorized_cidrs"]
+        if not isinstance(cidrs, list) or any(not isinstance(cidr, str) for cidr in cidrs):
+            raise ValueError("GCP gke_master_authorized_cidrs must be a list of strings")
+        settings["gke_master_authorized_cidrs"] = [cidr.strip() for cidr in cidrs]
+    return settings
+
+
+def read_gcp_control_plane_security_inputs(tf_dir: Path) -> dict[str, object]:
+    """Read HCL and JSON security settings in Terraform var-file order."""
+    settings: dict[str, object] = {
+        "public_hostname": "",
+        "enable_managed_tls": False,
+        "gke_master_authorized_cidrs": [],
+    }
+    for path in gcp_terraform_var_files(tf_dir):
+        reader = _gcp_json_security_inputs if path.suffix == ".json" else _gcp_hcl_security_inputs
+        settings.update(reader(path.read_text()))
+    return settings
 
 
 def validate_gcp_control_plane_security_inputs(tf_dir: Path) -> None:

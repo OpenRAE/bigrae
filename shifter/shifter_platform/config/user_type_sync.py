@@ -24,6 +24,7 @@ from uuid import UUID
 from django.contrib.auth.models import Group
 from django.db import transaction
 
+from ctf.services import event_pk_if_exists
 from management.services import get_user_profile, set_active_ctf_event
 from shared.audit import (
     AuditActorType,
@@ -91,8 +92,6 @@ def _sync_active_ctf_event(user: User, user_type: str, ctf_event_id: str | None)
     except (ValueError, TypeError):
         logger.warning("Invalid ctf_event_id for user %s, ignoring", getattr(user, "pk", None))
         return
-
-    from ctf.services import event_pk_if_exists
 
     event_pk = event_pk_if_exists(event_uuid)
     if event_pk is not None:

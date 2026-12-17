@@ -4,13 +4,13 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "Arpeggio>=2.0.3",
+    "asyncssh==2.24.0",
     "attrs>=25.4.0",
     "asgiref>=3.11.1",
     "boto3>=1.43.8",
     "botocore>=1.43.8",
     "cffi>=2.0.0",
     "cryptography>=48.0.1",
-    "debugpy>=1.8.20",
     "dill>=0.4.1",
     "grpcio>=1.80.0",
     "Jinja2>=3.1.6",
@@ -33,46 +33,47 @@ dependencies = [
     "PyYAML>=6.0.3",
     "redis>=5.2.1",
     "s3transfer>=0.17.0",
-    "semver>=3.0.4",
+    "semver>=3.1.3",
     "six>=1.17.0",
     "typing_extensions>=4.15.0",
     "urllib3>=2.6.3",
+    # GCP runtime SDKs. Base dependencies, so CI and the image install one set
+    # and provider adapters import them at module level (#2868).
+    "google-auth>=2.55.2",
+    "google-cloud-compute>=1.49.0",
+    "google-cloud-iam>=2.24.0",
+    "google-cloud-pubsub>=2.39.0",
+    "google-cloud-secret-manager>=2.29.0",
+    "google-cloud-storage>=3.12.1",
+    "pycdlib>=1.16.0",
 ]
 
 [dependency-groups]
 dev = [
+    "debugpy>=1.8.20",
     "freezegun>=1.5.5",
+    "import-linter>=2.7.0",
     "mypy",
     "pytest",
     "pytest-cov",
     "pytest-mock",
     "ruff",
+    "shifter-openvpn",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["../..", "../../shifter_platform"]
 
 [tool.ruff]
-target-version = "py312"
-line-length = 120
-exclude = [".venv", "__pycache__"]
+extend = "../../../ruff.toml"
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "T20", "SIM", "RUF", "C901"]
-ignore = ["S101"]
-
-# Per-function McCabe complexity limit (ADR-012). Existing offenders carry
-# `# noqa: C901`; threshold ratchets down as the backlog shrinks.
-[tool.ruff.lint.mccabe]
-max-complexity = 15
+# ADR-001-R6 (#2868): imports outside tests are module-level.
+extend-select = ["PLC0415"]
 
 [tool.ruff.lint.per-file-ignores]
-# S101: assert, S105/S106: hardcoded passwords in tests, S701: jinja2 autoescape (templates are shell scripts, not HTML)
-"tests/**/*.py" = ["S101", "S105", "S106", "S701"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
+# S701: jinja2 autoescape (templates are shell scripts, not HTML)
+"tests/**/*.py" = ["S105", "S106", "S701", "PLC0415"]
 
 [tool.coverage.run]
 # Production-only coverage (#1529 / REV1 Q6). CI measures this package with
@@ -126,3 +127,13 @@ warn_unused_ignores = true
 show_error_codes = true
 # Disable untyped library checks - stubs not worth installing for these
 disable_error_code = ["import-untyped"]
+
+[tool.uv.sources]
+shifter-openvpn = { workspace = true }
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert. B404/B603/B607: subprocess runs the Pulumi CLI with fixed commands.
+skips = ["B101", "B404", "B603", "B607"]

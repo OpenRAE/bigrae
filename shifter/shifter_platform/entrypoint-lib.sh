@@ -27,8 +27,14 @@ fetch_runtime_secret() {
 import os
 import sys
 
-provider = os.environ.get("CLOUD_PROVIDER", "aws")
+from installation.contract import BackendCapability
+from installation.registry import get_backend_bundle
+
+provider = os.environ.get("CLOUD_PROVIDER", "aws").strip().lower()
 secret_id = sys.argv[1]
+bundle = get_backend_bundle(provider)
+if bundle is None or BackendCapability.SECRETS not in bundle.capabilities:
+    sys.exit("Selected installation backend has no secret runtime binding")
 
 if provider == "gcp":
     from google.cloud import secretmanager

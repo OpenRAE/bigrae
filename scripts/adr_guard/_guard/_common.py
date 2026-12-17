@@ -1,4 +1,5 @@
 """Shared kernels: Violation, repo paths/inventory, read-only git helpers, exception filtering."""
+
 from __future__ import annotations
 
 import json
@@ -27,10 +28,6 @@ def _discover_repo_root() -> Path:
 
 
 REPO_ROOT = _discover_repo_root()
-# Every first-party Django app is classified (ADR-001, #1523). Held to
-# set-equality with the canonical classification in layer_imports.yaml by the
-# layer-classification-parity check.
-LAYERS = ("shared", "engine", "cms", "management", "mission_control", "ctf", "config", "workspaces")
 REQUIRED_EXCEPTION_KEYS = {"rule_id", "owner", "reason", "expires_on"}
 
 
@@ -60,15 +57,11 @@ def is_guard_source_path(path: str) -> bool:
     The check logic and its governing constants now live across the package
     (``checks/*`` plus ``_common`` / ``_workflow_model`` / ``_registry`` /
     ``_cli``), so a change to any package module - not only the ``adr_guard.py``
-    facade - is relevant to the tool's self-validating checks (complexity,
-    deploy-plan-scope, action-pinning). Test files are excluded; they never
+    facade - is relevant to the tool's self-validating checks
+    (deploy-plan-scope, action-pinning). Test files are excluded; they never
     carry check configuration.
     """
-    return (
-        path.startswith("scripts/adr_guard/")
-        and path.endswith(".py")
-        and "/tests/" not in path
-    )
+    return path.startswith("scripts/adr_guard/") and path.endswith(".py") and "/tests/" not in path
 
 
 def _normalize_files(files: list[str] | None, repo_root: Path) -> list[str] | None:
@@ -89,9 +82,24 @@ def _normalize_files(files: list[str] | None, repo_root: Path) -> list[str] | No
     return sorted(set(normalized))
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object and refuse a repeated key."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def load_strict_json(text: str) -> object:
+    """Parse JSON and reject duplicate object keys, so no value silently replaces another."""
+    return json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+
+
 def _load_json_yaml(path: Path) -> object:
-    """Load a JSON-compatible YAML document from ``path``."""
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Load a JSON-compatible YAML registry from ``path``, rejecting duplicate keys."""
+    return load_strict_json(path.read_text(encoding="utf-8"))
 
 
 def load_adr_exceptions(repo_root: Path) -> list[dict[str, object]]:
@@ -100,6 +108,8 @@ def load_adr_exceptions(repo_root: Path) -> list[dict[str, object]]:
     data = _load_json_yaml(path)
     if not isinstance(data, list):
         raise ValueError("docs/adr/exceptions.yaml must contain a top-level list")
+    if not all(isinstance(item, dict) for item in data):
+        raise ValueError("docs/adr/exceptions.yaml entries must be JSON objects")
     return data
 
 
@@ -207,6 +217,8 @@ def get_changed_files(repo_root: Path) -> list[str]:
                 return sorted(set(files))
 
     return []
+
+
 _BOUNDARY_MOCK_BASE_REF_ENVS = ("ADR_GUARD_BASE_REF", "GITHUB_BASE_REF")
 
 
@@ -271,6 +283,8 @@ def _boundary_mock_fallback_reference_candidates(repo_root: Path) -> list[str]:
             seen.add(commit)
 
     return refs
+
+
 _ADR_GUARD_PATH = "scripts/adr_guard/adr_guard.py"
 
 
@@ -291,8 +305,14 @@ def _git_tracked_all(repo_root: Path) -> list[str] | None:
     if not (repo_root / ".git").exists():
         return None
     cmd = [
-        "git", "-C", str(repo_root), "ls-files", "-z",
-        "--cached", "--others", "--exclude-standard",
+        "git",
+        "-C",
+        str(repo_root),
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, check=False, timeout=60)

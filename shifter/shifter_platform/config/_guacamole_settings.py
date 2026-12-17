@@ -18,17 +18,35 @@ __all__ = [
     "GUACAMOLE_BOOTSTRAP_PRUNE_INTERVAL_SECONDS",
     "GUACAMOLE_BOOTSTRAP_TTL_SECONDS",
     "GUACAMOLE_BOOTSTRAP_WORKERS",
+    "GUACAMOLE_CONTROLLER_ROLE_ARN",
+    "GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_EMAIL",
+    "GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_ID",
+    "GUACAMOLE_CONTROL_AUDIENCE",
     "GUACAMOLE_JSON_AUTH_SECRET",
+    "GUACAMOLE_SESSION_TTL_MINUTES",
 ]
 
+GUACAMOLE_CONTROL_AUDIENCE = os.environ.get("GUACAMOLE_CONTROL_AUDIENCE", "")
+GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_EMAIL = os.environ.get("GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_EMAIL", "")
+GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_ID = os.environ.get("GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_ID", "")
+# AWS: the exact IAM role ARN of the gateway's IRSA identity. Set this OR the
+# Google pair above; the control endpoint refuses both or neither.
+GUACAMOLE_CONTROLLER_ROLE_ARN = os.environ.get("GUACAMOLE_CONTROLLER_ROLE_ARN", "")
+
 # JSON auth secret key for signing RDP session URLs. Must match the
-# JSON_SECRET_KEY configured in Guacamole's ECS task definition; a hex string
-# key (64-character/256-bit preferred) stored in Secrets Manager.
+# JSON_SECRET_KEY key of the guacamole-runtime Secret, which guacamole-client
+# reads as a file; a hex string key (64-character/256-bit preferred).
 GUACAMOLE_JSON_AUTH_SECRET = os.environ.get("GUACAMOLE_JSON_AUTH_SECRET", "")
 # Public URL for browser (returned to client).
 GUACAMOLE_BASE_URL = os.environ.get("GUACAMOLE_BASE_URL", "/guacamole")
 # Internal URL for server-to-server API calls (defaults to base URL if not set).
 GUACAMOLE_API_BASE_URL = os.environ.get("GUACAMOLE_API_BASE_URL", "") or GUACAMOLE_BASE_URL
+# JSON-auth expiry is also the active Guacamole session lifetime. Keep it long
+# enough for an ordinary range lab while bounding how long a delivered bearer
+# token can be reused.
+GUACAMOLE_SESSION_TTL_MINUTES = int(os.environ.get("GUACAMOLE_SESSION_TTL_MINUTES", "480"))
+if not 5 <= GUACAMOLE_SESSION_TTL_MINUTES <= 1440:
+    raise ValueError("GUACAMOLE_SESSION_TTL_MINUTES must be between 5 and 1440")
 # Bounded async bootstrap workers for Guacamole token creation. Each worker may
 # hold a blocking Guacamole /api/tokens request, so keep this intentionally low
 # and scale with portal instance count.

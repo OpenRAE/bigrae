@@ -1,20 +1,211 @@
 {
-  "_comment": "GEN-001 documentation coverage manifest. Each major platform feature must declare at least one user doc and one technical doc; the documentation-coverage adr_guard check (ADR-022-R1) verifies every referenced doc exists under docs_root, is not under a _deprecated/hidden path, and is linked from an index.md. Paths are relative to docs_root. Parsed as JSON (like the other docs/adr/*.yaml files).",
+  "_comment": "GEN-001 documentation coverage manifest. Each major platform feature must declare at least one user doc and one technical doc; the documentation-coverage adr_guard check (ADR-022-R1) verifies every referenced doc exists under docs_root, is not under a hidden path, and is linked from an index.md. Paths are relative to docs_root. Parsed as JSON (like the other docs/adr/*.yaml files).",
   "docs_root": "docs",
   "features": [
+    {
+      "id": "experiment-admission",
+      "title": "Immutable experiment admission and retained result exports",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/admit-pack-experiments.md"
+      ],
+      "technical_docs": [
+        "technical/shifter_platform/experiment-admission.md"
+      ],
+      "drift_sources": [
+        "shifter/shifter_platform/cms/services/_experiment_batches.py",
+        "shifter/shifter_platform/cms/services/_experiment_authority.py",
+        "shifter/shifter_platform/cms/models/experiment_batches.py",
+        "shifter/shifter_platform/shared/raes/experiment_admission.py",
+        "shifter/shifter_platform/shared/raes/experiment_pack_snapshot.py",
+        "shifter/shifter_platform/cms/services/_experiment_exports.py",
+        "shifter/shifter_platform/cms/services/_experiment_export_records.py",
+        "shifter/shifter_platform/cms/services/_trial_archive_exports.py",
+        "shifter/shifter_platform/shared/raes/trial_results.py"
+      ]
+    },
+    {
+      "id": "experiment-dispatch",
+      "title": "Admitted trial dispatch on disposable workers",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/run-experiment-batches.md"
+      ],
+      "technical_docs": [
+        "technical/shifter_platform/experiment-dispatch.md"
+      ],
+      "drift_sources": [
+        "shifter/shifter_platform/cms/services/_experiment_dispatch.py",
+        "shifter/shifter_platform/cms/services/_experiment_dispatch_state.py",
+        "shifter/shifter_platform/shared/raes/experiment_dispatch_inputs.py",
+        "shifter/shifter_platform/engine/services/_worker/trials.py",
+        "shifter/shifter_platform/shared/worker_trial.py",
+        "shifter/shifter_platform/shared/contracts/worker_trial.py",
+        "shifter/engine/provisioner/worker_trial/ops.py",
+        "shifter/shifter_adapter_sdk/trial.py"
+      ]
+    },
+    {
+      "id": "disposable-vm-workers",
+      "title": "Disposable VM worker lifecycle",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/disposable-workers.md"
+      ],
+      "technical_docs": [
+        "technical/shifter_platform/disposable-workers.md"
+      ],
+      "drift_sources": [
+        "shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py",
+        "shifter/shifter_platform/engine/services/_worker_lifecycle/retirement.py",
+        "shifter/shifter_platform/engine/worker_retention.py",
+        "shifter/shifter_platform/shared/disposable_workers.py",
+        "shifter/shifter_platform/engine/management/commands/qualify_disposable_workers.py",
+        "shifter/shifter_platform/management/worker_validation.py"
+      ]
+    },
+    {
+      "id": "trial-archive-custody",
+      "title": "Central tenant trial archive custody",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/retain-trial-archives.md"
+      ],
+      "technical_docs": [
+        "technical/shifter_platform/trial-archive-custody.md"
+      ],
+      "drift_sources": [
+        "shifter/shifter_platform/cms/services/_trial_archives.py",
+        "shifter/shifter_platform/shared/raes/trial_archive.py",
+        "shifter/shifter_platform/shared/raes/trial_archive_jsonl.py",
+        "shifter/shifter_platform/shared/raes/trial_archive_records.py",
+        "shifter/shifter_platform/shared/raes/trial_archive_lilrae.py",
+        "shifter/shifter_platform/shared/raes/trial_archive_run_record.py",
+        "shifter/shifter_platform/cms/models/trial_archives.py"
+      ]
+    },
+    {
+      "id": "architecture-handbook",
+      "title": "Current-state architecture handbook",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "getting-started/install-gcp.md"
+      ],
+      "technical_docs": [
+        "technical/architecture.md"
+      ],
+      "drift_sources": [
+        ".importlinter",
+        "shifter/shifter_platform/config/api_urls.py",
+        "shifter/shifter_platform/config/_raes_settings.py",
+        "shifter/shifter_platform/cms/scenarios/inbox_packs/manifest.yaml",
+        "shifter/environment-packs/README.md",
+        "shifter/shifter_platform/config/_drf_settings.py",
+        "shifter/shifter_platform/config/_credential_settings.py",
+        "shifter/shifter_platform/shared/operation_*.py",
+        "shifter/shifter_platform/shared/contracts/operation_*.py",
+        "shifter/shifter_platform/shared/authorization/contracts.py",
+        "shifter/shifter_platform/shared/credentials.py",
+        "shifter/shifter_platform/engine/models/_operation_io.py",
+        "shifter/shifter_platform/engine/migrations/*grant*",
+        "shifter/shifter_platform/workspaces/services/__init__.py",
+        "shifter/shifter_platform/management/services.py",
+        "shifter/installation/schema.py",
+        "shifter/installation/bundle_*.py",
+        "shifter/installation/runtime_inventory*.py",
+        "shifter/shifter_adapter_sdk/pyproject.toml",
+        "shifter/shifter_adapter_sdk/runtime.py",
+        "shifter/shifter_adapter_sdk/preparation.py",
+        "platform/charts/shifter/values.schema.json",
+        "platform/charts/shifter/templates/*deployment*",
+        "platform/terraform/gcp/modules/platform-core/main.tf",
+        "platform/terraform/environments/aws/eks/main.tf",
+        "shifter/shifter_platform/config/_oidc_settings.py",
+        "shifter/shifter_platform/config/_api_token_settings.py",
+        "shifter/shifter_platform/config/_openfga_settings.py",
+        "shifter/shifter_platform/shared/principal_port.py",
+        "platform/charts/shifter/templates/*.yaml"
+      ]
+    },
+    {
+      "id": "scenario-contract-handbook",
+      "title": "Scenario contract current, transition and target states",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "getting-started/install-gcp.md"
+      ],
+      "technical_docs": [
+        "technical/handbook/scenario-contract-transition.md"
+      ],
+      "drift_sources": [
+        "shifter/shifter_platform/pyproject.toml",
+        "shifter/shifter_platform/shared/raes/backend-manifest.json",
+        "shifter/engine/provisioner/realization/plan/contract.py",
+        "shifter/shifter_platform/cms/scenarios/pack_validation.py"
+      ]
+    },
+    {
+      "id": "content-range-authority",
+      "title": "Content, ranges and continuing access authority",
+      "requirement": "GEN-001",
+      "user_docs": ["features/content-range-authority.md"],
+      "technical_docs": ["technical/shifter_platform/content-range-authority.md"]
+    },
+    {
+      "id": "aws-native-identity",
+      "title": "AWS native identity, policy datastore rotation and operator access",
+      "requirement": "GEN-001",
+      "user_docs": ["ops/aws-native-identity.md"],
+      "technical_docs": ["technical/platform_infrastructure/aws-native-identity.md"]
+    },
+    {
+      "id": "gcp-native-identity",
+      "title": "GCP native SQL identity and private policy administration",
+      "requirement": "GEN-001",
+      "user_docs": ["ops/gcp-native-identity.md"],
+      "technical_docs": ["technical/platform_infrastructure/gcp-native-identity.md"]
+    },
+    {
+      "id": "account-administration",
+      "title": "Prepared account and principal administration",
+      "requirement": "PLAT-241",
+      "user_docs": ["features/account-administration.md"],
+      "technical_docs": ["technical/shifter_platform/account-administration.md"]
+    },
+    {
+      "id": "unified-access-credentials",
+      "title": "Personal and native service credentials",
+      "requirement": "PLAT-102",
+      "user_docs": ["features/access-credentials.md"],
+      "technical_docs": ["technical/shifter_platform/access-credentials.md"]
+    },
+    {
+      "id": "ctf-communications",
+      "title": "Scoped CTF communications",
+      "requirement": "CTF-012",
+      "user_docs": ["features/ctf-communications.md"],
+      "technical_docs": ["technical/shifter_platform/ctf-communications.md"]
+    },
+    {
+      "id": "gcp-shared-service-event-capacity",
+      "title": "GCP shared-service event capacity profiles and gate",
+      "requirement": "GEN-001",
+      "user_docs": ["ops/gcp-event-capacity.md"],
+      "technical_docs": ["technical/platform_infrastructure/gcp-event-capacity.md"]
+    },
+    {
+      "id": "gcp-range-audit-telemetry",
+      "title": "GCP range flow, NAT, and Vertex Data Access logging",
+      "requirement": "GEN-001",
+      "user_docs": ["ops/gcp-range-audit-telemetry.md"],
+      "technical_docs": ["technical/platform_infrastructure/gcp-range-audit-telemetry.md"]
+    },
     {
       "id": "tenant-artifact-preparation",
       "title": "In-tenant artifact preparation and private adapters",
       "requirement": "GEN-001",
       "user_docs": ["ops/artifact-preparation.md"],
       "technical_docs": ["architecture/raes-in-tenant-artifact-preparation-design-1583.md"]
-    },
-    {
-      "id": "range-model-access",
-      "title": "Per-range model access (planned; PLAT-202 design)",
-      "requirement": "PLAT-202",
-      "user_docs": ["features/model-access.md"],
-      "technical_docs": ["architecture/model-access/architecture.md", "architecture/model-access/gcp-packaging.md", "ops/model-access.md", "ops/model-access-gcp-probes.md"]
     },
     {
       "id": "agents",
@@ -66,6 +257,13 @@
       "technical_docs": ["technical/shifter_platform/ctf.md"]
     },
     {
+      "id": "authorization-policies-and-groups",
+      "title": "Authorization policies and groups",
+      "requirement": "GEN-001",
+      "user_docs": ["features/authorization-policies-and-groups.md"],
+      "technical_docs": ["technical/shifter_platform/authorization.md"]
+    },
+    {
       "id": "workspaces",
       "title": "Workspace membership",
       "requirement": "PLAT-2011",
@@ -115,11 +313,79 @@
       "technical_docs": ["technical/shifter_platform/range-workspace-scoping-administration.md"]
     },
     {
+      "id": "retry-safe-range-operations",
+      "title": "Retry-safe range operations and truthful cleanup outcomes",
+      "requirement": "GEN-001",
+      "user_docs": ["features/retry-safe-range-operations.md"],
+      "technical_docs": ["technical/shifter_platform/retry-safe-range-operations.md"]
+    },
+    {
       "id": "aws-eks-backend-bundle",
       "title": "AWS EKS backend bundle",
       "requirement": "GEN-001",
-      "user_docs": ["how-to/aws-ecs-to-eks-migration.md", "ops/portal-eks-operations.md"],
+      "user_docs": ["ops/portal-eks-operations.md"],
       "technical_docs": ["technical/platform_infrastructure/aws-eks-bundle.md"]
+    },
+    {
+      "id": "registered-gcp-range-projects",
+      "title": "Registered GCP range projects",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/register-gcp-range-projects.md"
+      ],
+      "technical_docs": [
+        "technical/shifter_platform/registered-gcp-range-projects.md"
+      ],
+      "drift_sources": [
+        "shifter/shifter_platform/shared/gcp_range_projects.py",
+        "shifter/shifter_platform/shared/gcp_project_registration.py",
+        "shifter/shifter_platform/shared/gcp_runtime_plan.py",
+        "shifter/shifter_platform/shared/gcp_cloud_content.py",
+        "shifter/shifter_platform/shared/gcp_project_completion.py",
+        "shifter/shifter_platform/shared/contracts/gcp_range_projects.py",
+        "shifter/shifter_platform/shared/contracts/gcp_project_registration.py",
+        "shifter/shifter_platform/shared/contracts/gcp_runtime_plan.py",
+        "shifter/shifter_platform/shared/contracts/native_cloud_plan.py",
+        "shifter/shifter_platform/shared/contracts/gcp_cloud_content.py",
+        "shifter/shifter_platform/shared/contracts/gcp_project_completion.py",
+        "shifter/shifter_platform/shared/raes/cloud_*.py",
+        "shifter/shifter_platform/engine/models/_gcp_range_projects.py",
+        "shifter/shifter_platform/engine/services/_gcp_project/*.py",
+        "shifter/shifter_platform/cms/api/gcp_range_projects.py",
+        "shifter/engine/provisioner/gcp/project/*.py"
+      ]
+    },
+    {
+      "id": "dedicated-installation-contract",
+      "title": "Dedicated on-premises installation contract",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/validate-onprem-contract.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-installation-contract.md"
+      ],
+      "drift_sources": [
+        "shifter/installation/bundle_onprem.py",
+        "shifter/installation/settings_onprem.py",
+        "shifter/installation/onprem_inventory.py",
+        "shifter/installation/onprem_release.py"
+      ]
+    },
+    {
+      "id": "dedicated-platform-foundation",
+      "title": "Dedicated platform foundation bootstrap",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/bootstrap-onprem-foundation.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-platform-foundation.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_*.py",
+        "scripts/bootstrap/onprem/**"
+      ]
     }
   ]
 }

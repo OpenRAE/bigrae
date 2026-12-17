@@ -10,15 +10,14 @@ import logging
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from engine import cancel_range, cancel_range_by_request
 from engine.models import ProvisionerLaunchIntent, Range
 from engine.models._launch import InterruptState
-from engine.services import create_raes_range
+from engine.services import cancel_range, cancel_range_by_request, create_raes_range
 from shared.enums import ResourceStatus
 from shared.schemas import InstanceSpec, RangeRef, RangeSpec, RequestSpec, SubnetSpec
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding. engine.services requires one on every
 # range create (ADR-046-R3); these suites do not exercise tenancy, so a fixed
@@ -26,13 +25,6 @@ from shared.schemas import InstanceSpec, RangeRef, RangeSpec, RequestSpec, Subne
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-cancel@example.com", email="engine-cancel@example.com")
 
 
 def _ref(*, range_id, user_id, status=ResourceStatus.PENDING, request_id=None):
@@ -95,27 +87,21 @@ class TestCancelRange:
                 status=ResourceStatus.PENDING,
             )
 
-    def test_cancels_provisioning_range(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING)
-        cancel_range(_ref(range_id=range_obj.id, user_id=user.id, status=ResourceStatus.PROVISIONING))
-        range_obj.refresh_from_db()
-        assert range_obj.status == Range.Status.DESTROYING
-
     def test_does_not_cancel_ready_range(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         cancel_range(_ref(range_id=range_obj.id, user_id=user.id, status=ResourceStatus.READY))
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.READY
 
     def test_ignores_stale_cancellable_ref_when_db_is_ready(self, user):
         """RangeRef.status is a snapshot; persisted Range.status is authoritative."""
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         cancel_range(_ref(range_id=range_obj.id, user_id=user.id, status=ResourceStatus.PROVISIONING))
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.READY
 
     def test_cancels_when_db_is_cancellable_despite_stale_ref_status(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING)
         cancel_range(_ref(range_id=range_obj.id, user_id=user.id, status=ResourceStatus.READY))
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.DESTROYING
@@ -128,7 +114,7 @@ class TestCancelRange:
         assert "range not found range_id=999999" in caplog.text
 
     def test_logs_cancellation(self, user, caplog):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
         with caplog.at_level(logging.INFO, logger="engine"):
             cancel_range(_ref(range_id=range_obj.id, user_id=user.id, status=ResourceStatus.PENDING))
         assert "cancelled" in caplog.text.lower()
@@ -262,7 +248,7 @@ class TestCancelRecordsProvisionInterrupt:
         assert intent.interrupt_state == InterruptState.REQUESTED
 
     def test_cancel_without_current_generation_is_plain_destroying(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING)
         cancel_range(_ref(range_id=range_obj.id, user_id=user.id, status=ResourceStatus.PROVISIONING))
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.DESTROYING

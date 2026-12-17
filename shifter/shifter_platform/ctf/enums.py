@@ -16,6 +16,7 @@ from ctf.enums_recovery import (
     RecoveryStrategy,
     SpareRangeStatus,
 )
+from ctf.enums_registration import ParticipantRole, ParticipantStatus, PublicRegistrationDisposition
 
 
 class EventStatus(StrEnum):
@@ -49,60 +50,6 @@ class EventStatus(StrEnum):
     def choices(cls) -> list[tuple[str, str]]:
         """Return choices for Django model field."""
         return [(status.value, status.name.replace("_", " ").title()) for status in cls]
-
-
-class ParticipantStatus(StrEnum):
-    """CTF participant lifecycle status.
-
-    Organizer creation (single add, CSV import, generated seats) is immediate
-    seat provisioning: a participant is ``registered`` the moment it is created.
-    There is no invitation-acceptance workflow and no unregistered lifecycle
-    state.
-
-        registered -> active -> completed
-             |
-             v
-        disqualified / banned
-
-    ``disqualified`` (CTF-609) removes competitive standing but keeps
-    view access; ``banned`` (CTF-605) blocks all event access. Both are
-    reversible by the organizer and preserve submission history.
-    """
-
-    REGISTERED = "registered"
-    ACTIVE = "active"
-    COMPLETED = "completed"
-    DISQUALIFIED = "disqualified"
-    BANNED = "banned"
-
-    def __str__(self) -> str:
-        """Return the string value for database storage."""
-        return self.value
-
-    @classmethod
-    def choices(cls) -> list[tuple[str, str]]:
-        """Return choices for Django model field."""
-        return [(status.value, status.name.replace("_", " ").title()) for status in cls]
-
-
-class ParticipantRole(StrEnum):
-    """Event-scoped participation role (CTF-604).
-
-    ``player`` competes normally; ``observer`` may watch the event
-    (scoreboard, content) but cannot submit flags and never ranks.
-    """
-
-    PLAYER = "player"
-    OBSERVER = "observer"
-
-    def __str__(self) -> str:
-        """Return the string value for database storage."""
-        return self.value
-
-    @classmethod
-    def choices(cls) -> list[tuple[str, str]]:
-        """Return choices for Django model field."""
-        return [(role.value, role.name.title()) for role in cls]
 
 
 class EventStaffRole(StrEnum):
@@ -187,9 +134,12 @@ class ChallengeVisibility(StrEnum):
     submissions are accepted.
     """
 
-    VISIBLE = "visible"  # Shown to participants, submittable
-    HIDDEN = "hidden"  # Not shown, not submittable (organizer-only)
-    LOCKED = "locked"  # Shown but not submittable
+    # Shown to participants, submittable
+    VISIBLE = "visible"
+    # Not shown, not submittable (organizer-only)
+    HIDDEN = "hidden"
+    # Shown but not submittable
+    LOCKED = "locked"
 
     def __str__(self) -> str:
         return self.value
@@ -291,6 +241,8 @@ class ScheduledTaskType(StrEnum):
     EVENT_END = "event_end"
     RELEASE_CHALLENGE = "release_challenge"
     RELEASE_COMMUNICATION = "release_communication"
+    LIVE_NOTICE = "live_notice"
+    RECONCILE_POSITIONS = "reconcile_positions"
 
     def __str__(self) -> str:
         """Return the string value for database storage."""
@@ -400,6 +352,36 @@ class ScoreboardVisibility(StrEnum):
         return [(member.value, member.name.title()) for member in cls]
 
 
+class ScoreboardKind(StrEnum):
+    """Board a participant scoreboard read selects (#2968).
+
+    INDIVIDUAL: Participant rankings; available for every event.
+    TEAM: Team rankings; available only for a team-mode event.
+    """
+
+    INDIVIDUAL = "individual"
+    TEAM = "team"
+
+
+class LiveNotificationKind(StrEnum):
+    """Live notification kinds an event can select (CTF-802, ADR-072).
+
+    ``MESSAGES`` pushes inbox wake-ups; ``CHALLENGE_RELEASED`` and ``FIRST_BLOOD``
+    stage inbox notices; ``POSITION_CHANGED`` and ``RANGE_READY`` are socket hints.
+    """
+
+    MESSAGES = "messages"
+    CHALLENGE_RELEASED = "challenge_released"
+    FIRST_BLOOD = "first_blood"
+    POSITION_CHANGED = "position_changed"
+    RANGE_READY = "range_ready"
+
+    @classmethod
+    def choices(cls) -> list[tuple[str, str]]:
+        """Django choices tuples."""
+        return [(member.value, member.name.replace("_", " ").title()) for member in cls]
+
+
 class RatingVisibility(StrEnum):
     """Controls whether challenge ratings are visible to participants.
 
@@ -463,15 +445,29 @@ VALID_TRANSITIONS: dict[EventStatus, frozenset[EventStatus]] = {
 }
 
 
-def validate_transition(current: EventStatus, target: EventStatus) -> bool:
-    """Return True if transitioning from current to target is valid."""
-    return target in VALID_TRANSITIONS.get(current, frozenset())
+# CTF-701: edges valid only for the trusted scheduled end at or after the
+# current end time. Manual lifecycle actions never use them.
+SCHEDULED_END_TRANSITIONS: dict[EventStatus, frozenset[EventStatus]] = {
+    EventStatus.PAUSED: frozenset({EventStatus.ENDED}),
+}
+
+
+def validate_transition(current: EventStatus, target: EventStatus, *, scheduled_end: bool = False) -> bool:
+    """Return True if transitioning from current to target is valid.
+
+    ``scheduled_end`` admits the scheduled-end-only edges; the caller owns the
+    trusted scheduler source and the end-time check under the event lock.
+    """
+    if target in VALID_TRANSITIONS.get(current, frozenset()):
+        return True
+    return scheduled_end and target in SCHEDULED_END_TRANSITIONS.get(current, frozenset())
 
 
 __all__ = [
     "EVENT_MODIFIABLE_STATUSES",
     "EVENT_TERMINAL_STATUSES",
     "PARTICIPANT_MODERATED_STATUSES",
+    "SCHEDULED_END_TRANSITIONS",
     "VALID_TRANSITIONS",
     "AttemptLimitMode",
     "ChallengeCategory",
@@ -484,12 +480,14 @@ __all__ = [
     "NotificationType",
     "ParticipantRole",
     "ParticipantStatus",
+    "PublicRegistrationDisposition",
     "RatingVisibility",
     "RecoveryFailureCategory",
     "RecoveryPhase",
     "RecoveryStrategy",
     "ScheduledTaskStatus",
     "ScheduledTaskType",
+    "ScoreboardKind",
     "ScoreboardVisibility",
     "ScoringMode",
     "SpareRangeStatus",

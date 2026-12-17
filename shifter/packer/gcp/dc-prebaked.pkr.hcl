@@ -7,8 +7,7 @@
 // One template bakes MANY DC images. The domain, NetBIOS name, AD-content seed,
 // and image purpose/family are variables (var.dc_domain_name, var.dc_netbios_name,
 // var.dc_content_script, var.dc_image_purpose); a profile var-file in
-// dc-profiles/ supplies them. Defaults reproduce the Polaris BOREAS.LOCAL image
-// (shifter-polaris-dc). See docs/dev/gcp-range-cell-deploy.md for how to bake a
+// dc-profiles/ supplies them explicitly. See docs/dev/gcp-range-cell-deploy.md for how to bake a
 // new-domain DC.
 //
 // Captured UN-SYSPREPPED on purpose: GCESysprep cannot generalize a promoted DC.
@@ -29,28 +28,37 @@ source "googlecompute" "dc-prebaked" {
   communicator   = "winrm"
   winrm_username = "Administrator"
   winrm_password = var.winrm_bootstrap_password
-  winrm_insecure = true
+  // Packer verifies the per-build certificate (scripts/bake/winrm-tls.sh).
   winrm_use_ssl  = true
   winrm_use_ntlm = true
   winrm_timeout  = "30m"
 
-  network               = var.network
-  subnetwork            = var.subnetwork
-  service_account_email = var.service_account_email
-  scopes                = ["https://www.googleapis.com/auth/cloud-platform"]
+  network    = var.network
+  subnetwork = var.subnetwork
+  // The builder VM runs as a service account with no IAM role (#3063), so a
+  // metadata-server token reaches no Google Cloud resource. The image-build
+  // firewall rules select builder VMs by this identity.
+  service_account_email = var.builder_service_account_email
+  scopes                = ["https://www.googleapis.com/auth/userinfo.email"]
 
-  use_internal_ip  = var.use_internal_ip
-  omit_external_ip = var.use_internal_ip
-  use_iap          = var.use_internal_ip
+  // WinRM always goes through IAP: Packer dials "localhost", the name in the
+  // per-build certificate. The builder has no external IP.
+  use_internal_ip  = true
+  omit_external_ip = true
+  use_iap          = true
 
   metadata = {
-    windows-startup-script-ps1 = local.winrm_https_bootstrap_dc_ps1
+    windows-startup-script-ps1 = var.winrm_tls_pfx != "" ? local.winrm_https_bootstrap_dc_ps1 : file("winrm_tls_pfx is required for Windows builds")
     // Stop the GCE guest agent from resetting the built-in Administrator
     // password that the bootstrap sets (and that packer reconnects with after
     // the promotion reboot). Without this the agent races the bootstrap and
     // WinRM auth fails.
     disable-account-manager = "true"
   }
+
+  // A run that does not publish deletes this VM, its disk (Packer names the disk
+  // after the VM), and the image with its build-run label (#2747).
+  instance_name = "packer-${var.build_id}"
 
   image_name        = "${var.image_prefix}-${var.dc_image_purpose}-dc-{{timestamp}}"
   image_family      = "${var.image_prefix}-${var.dc_image_purpose}-dc"
@@ -60,6 +68,7 @@ source "googlecompute" "dc-prebaked" {
     managed-by      = "packer"
     image-type      = "${var.dc_image_purpose}-dc"
     source-revision = var.source_revision
+    build-run       = var.build_id
   }
 }
 
@@ -72,12 +81,24 @@ build {
     script           = "../scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "../scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // OpenSSH (harmless; useful for operator access to the DC).
   provisioner "powershell" {
     elevated_user     = "Administrator"
     elevated_password = var.winrm_bootstrap_password
     environment_vars  = ["PACKER_ROLE=dc"]
     script            = "../scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "../scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Stage upstream virtio-win drivers so the image also binds GDC's virtio NIC.
@@ -87,11 +108,11 @@ build {
 
   // Stage the AD content seed for finalize.ps1 to run post-promotion.
   provisioner "powershell" {
-    inline = ["New-Item -ItemType Directory -Force -Path C:\\polaris | Out-Null"]
+    inline = ["New-Item -ItemType Directory -Force -Path C:\\shifter-build | Out-Null"]
   }
   provisioner "file" {
     source      = var.dc_content_script
-    destination = "C:\\polaris\\a2_setup.ps1"
+    destination = "C:\\shifter-build\\content-seed.ps1"
   }
 
   // Install AD DS/DNS, disable firewall, and Install-ADDSForest for the profile's
@@ -100,11 +121,12 @@ build {
     environment_vars = [
       "DC_DOMAIN_NAME=${var.dc_domain_name}",
       "DC_NETBIOS_NAME=${var.dc_netbios_name}",
+      "DC_DNS_FORWARDER=8.8.8.8",
       // Build-only DSRM secret, generated per build and injected as a sensitive
       // var (never committed). promote-bake.ps1 refuses to promote without it.
       "DC_DSRM_PASSWORD=${var.dc_dsrm_password}",
     ]
-    script = "scripts/dc-prebaked/promote-bake.ps1"
+    script = "../scripts/dc-prebaked/promote-bake.ps1"
   }
 
   // Apply the deferred promotion reboot; packer reconnects over WinRM as the
@@ -121,7 +143,12 @@ build {
   provisioner "powershell" {
     elevated_user     = "Administrator"
     elevated_password = var.winrm_bootstrap_password
-    script            = "scripts/dc-prebaked/finalize.ps1"
+    // A content seed may intentionally rotate the built-in Administrator
+    // password. The elevated scheduled task still runs finalize.ps1 through
+    // its fail-closed cleanup, but Windows reports 16001 when Packer queries
+    // the completed task with the superseded credential.
+    valid_exit_codes = [0, 16001]
+    script           = "scripts/dc-prebaked/finalize.ps1"
   }
 
   post-processor "manifest" {

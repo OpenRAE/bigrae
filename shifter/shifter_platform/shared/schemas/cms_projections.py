@@ -12,7 +12,7 @@ S3 object/header inspection for uploads, and RAES package-source validation for
 scenarios. A ``TypedDict`` annotation is not a
 validator, an authorization check, a serializer, or a response allowlist; every
 existing runtime gate remains authoritative. See
-``docs/architecture/typed-cms-service-projections-preflight-317.md``.
+the #317 architecture preflight.
 
 This module is shared-native and stdlib-only: it must not import ``cms`` or the
 RAES implementation packages.
@@ -20,10 +20,24 @@ RAES implementation packages.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+
+class UploadAssetRef(Protocol):
+    """Only the public completion identity needed by the shared upload views."""
+
+    @property
+    def pk(self) -> int:
+        """Return the installed asset's stable database reference."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Return the admitted display name without storage authority."""
+        ...
 
 
 class AgentRequirements(TypedDict):

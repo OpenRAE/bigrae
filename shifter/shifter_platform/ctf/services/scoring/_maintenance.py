@@ -28,7 +28,9 @@ from django.db.models import Count, Max, Sum
 from django.db.models.functions import Coalesce
 
 from ctf.models import CTFAward, CTFChallenge, CTFParticipant, CTFSubmission, CTFTeam
-from ctf.services.participant import ranked_participant_q
+from ctf.services.hint import hint_penalties_for_solvers
+from ctf.services.participant.queries import ranked_participant_q
+from ctf.services.scoring._strategy import dynamic_challenge_value, dynamic_points_with_penalty
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -47,9 +49,6 @@ def apply_dynamic_decay(challenge: CTFChallenge) -> None:
     of the same challenge so the count, the update, and the recomputes are one
     atomic re-pricing.
     """
-    from ctf.models import CTFHintUsage
-    from ctf.services.scoring._strategy import dynamic_challenge_value, dynamic_points_with_penalty
-
     correct = list(
         CTFSubmission.objects.filter(challenge=challenge, is_correct=True).only(
             "id", "participant_id", "points_awarded"
@@ -60,12 +59,7 @@ def apply_dynamic_decay(challenge: CTFChallenge) -> None:
     value = dynamic_challenge_value(challenge, len(correct))
 
     participant_ids = [submission.participant_id for submission in correct]
-    penalty_rows = (
-        CTFHintUsage.objects.filter(hint__challenge=challenge, participant_id__in=participant_ids)
-        .values("participant_id")
-        .annotate(total=Sum("hint__penalty"))
-    )
-    penalties = {row["participant_id"]: min(row["total"] or 0, 100) for row in penalty_rows}
+    penalties = hint_penalties_for_solvers(challenge.pk, participant_ids)
 
     changed: list[CTFSubmission] = []
     for submission in correct:

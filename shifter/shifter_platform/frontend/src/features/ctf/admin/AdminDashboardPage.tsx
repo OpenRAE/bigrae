@@ -3,7 +3,6 @@ import { Link } from "react-router";
 import { Plus } from "lucide-react";
 
 import { useCtfEvents } from "@/api/ctfAdmin";
-import type { CtfEventSummary } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -14,9 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 
 import { formatDateTime, titleCase } from "../format";
-import { ctfAdminEventCreatePath, ctfAdminEventPath, ctfAdminEventsPath } from "../routes";
-
-const ACTIVE_STATUSES = new Set(["registration", "active", "paused"]);
+import { ctfAdminCommunicationsPath, ctfAdminEventCreatePath, ctfAdminEventPath, ctfAdminEventsPath } from "../routes";
 
 function DashboardBody({ query }: Readonly<{ query: ReturnType<typeof useCtfEvents> }>) {
   if (query.isLoading) {
@@ -54,14 +51,12 @@ function DashboardBody({ query }: Readonly<{ query: ReturnType<typeof useCtfEven
     );
   }
 
-  const active = events.filter((event: CtfEventSummary) => ACTIVE_STATUSES.has(event.status));
-
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-3">
-        <SummaryTile label="Total events" value={events.length} />
-        <SummaryTile label="Active / open" value={active.length} />
-        <SummaryTile label="Team-mode events" value={events.filter((event) => event.team_mode).length} />
+        <SummaryTile label="Total events" value={query.data?.count ?? 0} />
+        <SummaryTile label="Active / open" value={query.data?.active_count ?? 0} />
+        <SummaryTile label="Team-mode events" value={query.data?.team_mode_count ?? 0} />
       </div>
       <Card className="overflow-hidden py-0">
         <Table>
@@ -115,6 +110,9 @@ export function AdminDashboardPage() {
           <div className="flex items-center gap-2">
             <Link to={ctfAdminEventsPath()} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               All events
+            </Link>
+            <Link to={ctfAdminCommunicationsPath()} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+              Communications
             </Link>
             <Link to={ctfAdminEventCreatePath()} className={cn(buttonVariants({ size: "sm" }))}>
               <Plus className="size-4" />

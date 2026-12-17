@@ -65,6 +65,21 @@ class TestChallengeApi:
         assert resp.status_code == 200
         assert resp.json()["rating"] is None
 
+    def test_detail_includes_statistics_regardless_of_participant_setting(
+        self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge
+    ):
+        """CTF-407/CTF-013: organizers always see statistics, even with the participant switch off."""
+        event = ctf_challenge.event
+        assert event.participant_challenge_stats_visible is False
+        resp = _json(
+            authenticated_organizer_client, "get", "api_challenge_detail", kwargs={"challenge_id": ctf_challenge.id}
+        )
+        assert resp.status_code == 200
+        stats = resp.json()["statistics"]
+        assert stats["challenge_id"] == str(ctf_challenge.id)
+        assert stats["solve_count"] == 0
+        assert stats["first_blood"] is None
+
     def test_detail_get(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
         resp = _json(
             authenticated_organizer_client, "get", "api_challenge_detail", kwargs={"challenge_id": ctf_challenge.id}
@@ -118,7 +133,7 @@ class TestFlagHintFileApi:
         assert resp.status_code == 400
 
     def test_remove_flag(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
-        flag = CTFFlag.objects.create(challenge=ctf_challenge, flag_hash="$2b$12$x", flag_type="static", order=0)
+        flag = CTFFlag.objects.create(challenge=ctf_challenge, value="$2b$12$x", flag_type="static", order=0)
         resp = _json(authenticated_organizer_client, "post", "api_remove_flag", kwargs={"flag_id": flag.id})
         # Removing an existing flag must succeed (200).
         assert resp.status_code == 200

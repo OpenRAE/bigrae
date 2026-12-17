@@ -8,4 +8,10 @@ class EngineConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "engine"
-    verbose_name = "Shifter Engine"
+    verbose_name = "BigRAE Engine"
+
+    def ready(self) -> None:
+        """Register the authorization range inventory."""
+        from engine.services._authorization_inventory import register_authorization_range_inventory
+
+        register_authorization_range_inventory()

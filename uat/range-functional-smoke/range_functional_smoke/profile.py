@@ -23,27 +23,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 from urllib.parse import urlparse
 
-#: Keys that would smuggle realized connection details past the portal's own
-#: resolution. Rejected loudly rather than ignored.
-FORBIDDEN_PROFILE_KEYS = frozenset(
-    {
-        "host",
-        "hostname",
-        "ip",
-        "ip_address",
-        "private_ip",
-        "port",
-        "username",
-        "ssh_username",
-        "password",
-        "rdp_password",
-        "private_key",
-        "ssh_key",
-        "secret",
-        "token",
-    }
-)
-
 _PRODUCTION_MARKERS = ("prod", "production")
 
 #: Hosts where plaintext cannot leave the machine, so there is no observer to
@@ -210,14 +189,4 @@ def _assert_not_production(environment: str, origin: str, *, allow_production: b
         raise ProfileError(
             f"target {environment!r} ({host}) looks like production; "
             "re-run with allow_production set only if you positively intend it"
-        )
-
-
-def reject_forbidden_keys(supplied: dict[str, object]) -> None:
-    """Raise if the caller tried to supply realized connection material."""
-    offending = sorted(FORBIDDEN_PROFILE_KEYS & {str(key).lower() for key in supplied})
-    if offending:
-        raise ProfileError(
-            f"run profile must not carry connection material: {', '.join(offending)}. "
-            "The portal resolves the realized binding from the range's authored participant_access."
         )

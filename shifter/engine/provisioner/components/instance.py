@@ -1,26 +1,10 @@
 """Instance utilities for Shifter range provisioning.
 
 Utility functions for instance configuration:
-- S3 path validation for shell injection prevention
 - Hostname sanitization for EC2 instances
 """
 
 import re
-
-
-def validate_s3_path(value: str) -> bool:
-    """Validate S3 bucket name or key doesn't contain shell injection characters.
-
-    Args:
-        value: S3 bucket name or key to validate.
-
-    Returns:
-        True if safe, False if potentially dangerous.
-    """
-    # Allow alphanumeric, hyphens, underscores, forward slashes, dots, and equals
-    # This covers valid S3 bucket names and common key patterns
-    safe_pattern = re.compile(r"^[a-zA-Z0-9._/=-]+$")
-    return bool(safe_pattern.match(value))
 
 
 def sanitize_hostname(name: str, max_length: int = 20) -> str:

@@ -1,10 +1,6 @@
-"""Shared Mission Control lease policy contract (issue #27).
+"""Compatibility re-export shim for :mod:`shared.contracts.mission_control_lease`."""
 
-Django-free and provider-neutral so the independently packaged installer and the
-platform runtime consume the same type. See :mod:`shared.mission_control_lease.policy`.
-"""
-
-from shared.mission_control_lease.policy import (
+from shared.contracts.mission_control_lease import (
     DEFAULT_EXTENSION_DAYS,
     DEFAULT_EXTENSIONS_ENABLED,
     DEFAULT_INITIAL_DAYS,

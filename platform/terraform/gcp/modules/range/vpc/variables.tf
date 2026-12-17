@@ -61,3 +61,47 @@ variable "range_network_zones" {
     error_message = "range_network_zones must be a list of fully-qualified GCE zones (e.g. 'us-central1-a')."
   }
 }
+
+variable "nat_logs" {
+  description = <<-EOT
+    #2535 range audit telemetry: Cloud NAT logging on the migration-bridge NATs, from
+    settings.range_telemetry.nat_logs. Default logs translations and errors (ALL).
+    Disabling it, or narrowing the filter, removes those records from range egress
+    coverage.
+  EOT
+  type = object({
+    enabled = optional(bool, true)
+    filter  = optional(string, "ALL")
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = contains(["ALL", "ERRORS_ONLY", "TRANSLATIONS_ONLY"], var.nat_logs.filter)
+    error_message = "nat_logs.filter must be ALL, ERRORS_ONLY, or TRANSLATIONS_ONLY."
+  }
+}
+
+variable "shared_guest_firewalls" {
+  type        = bool
+  default     = false
+  description = "Create the fixed range-guest rules keyed by the shifter-range-guest tag. The provisioner then creates one isolation rule for each eligible range (GCP_RANGE_SHARED_GUEST_FIREWALLS)."
+}
+
+variable "range_network_cidr" {
+  type        = string
+  default     = ""
+  description = "Range VPC base CIDR. The shared-guest egress rule allows guest egress inside it; each range's isolation rule limits ingress to its own subnet."
+}
+
+variable "access_network_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "Access-workload source ranges (portal and guacd) for shared participant SSH and RDP ingress."
+}
+
+variable "private_google_access" {
+  type        = bool
+  default     = false
+  description = "Allow shared-guest TLS egress to the Google private API VIP (GCP_RANGE_PRIVATE_GOOGLE_ACCESS)."
+}

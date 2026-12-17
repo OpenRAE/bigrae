@@ -1,16 +1,15 @@
-site_name: Shifter Documentation
-site_description: Deploy, operate, and develop the Shifter cyber-range platform.
-site_url: https://brad-edwards.github.io/shifter/
-repo_url: https://github.com/Brad-Edwards/shifter
-repo_name: Brad-Edwards/shifter
+site_name: BigRAE Documentation
+site_description: Deploy, operate, and develop the BigRAE cyber-range platform.
+site_url: https://openrae.github.io/bigrae/
+repo_url: https://github.com/OpenRAE/bigrae
+repo_name: OpenRAE/bigrae
 edit_uri: edit/dev/docs/
 docs_dir: docs
 
 # Single public docs site (issue #1591): the product/user docs and the
 # engineering/deploy docs are consolidated under top-level docs/ and published
-# here; the in-app Django docs app is retired. Internal design notes, machine
-# registries, deprecated content, and scratch dirs are kept in-repo but off the
-# public site via exclude_docs below.
+# here; the in-app Django docs app is retired. Internal design notes and machine
+# registries are kept in-repo but off the public site via exclude_docs below.
 theme:
   name: material
   features:
@@ -57,21 +56,17 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
 
-# Keep internal design notes, machine registries, deprecated content, and
-# scratch dirs in the repo but off the public site (they are not published
-# prose). Everything else is picked up by the auto-generated nav below.
+# Keep internal design notes and machine registries in the repo but off the
+# public site (they are not published prose). Everything else is picked up by
+# the auto-generated nav below.
 exclude_docs: |
   architecture/
+  !architecture/bigrae-rename-inventory.md
   audit/
   design/
   research/
   ctf/
-  _deprecated/
-  technical/notes/
-  technical/plans/
   adr/*.yaml
-  adr/complexity-backlog.md
-  adr-enforcement-plan.md
   requirements.txt
 
 # The docs were authored for a flat in-app renderer; some cross-references and

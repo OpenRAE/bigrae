@@ -31,13 +31,39 @@ DC_DOMAIN_PASSWORD_SECRET_ID="${DC_DOMAIN_PASSWORD_SECRET_ID:-${DC_DOMAIN_PASSWO
 # missing field or malformed payload now fails the container start
 # rather than exporting an empty required secret.
 
-if [[ -n "${DB_SECRET_ID:-}" ]] && [[ -n "${APP_SECRET_ID:-}" ]]; then
-    echo "Fetching runtime secrets from ${CLOUD_PROVIDER:-aws} secret manager..."
+DB_AUTH_MODE="${DB_AUTH_MODE:-password}"
+export DB_AUTH_MODE
+
+# The AWS renderer publishes the region's public RDS CA bundle as base64 runtime
+# configuration (#2313). Write it once to a read-only file for verify-full TLS.
+if [[ -n "${DB_SSL_ROOT_CERT_PEM_B64:-}" && -z "${DB_SSL_ROOT_CERT:-}" ]]; then
+    DB_SSL_ROOT_CERT=$(python -c "from shared.aws_database_duties import rds_ca_path; print(rds_ca_path())")
+    export DB_SSL_ROOT_CERT
+fi
+if [[ "$DB_AUTH_MODE" == "cloud-sql-proxy" ]]; then
+    if [[ "${CLOUD_PROVIDER:-}" != "gcp" || "${DB_HOST:-}" != "127.0.0.1" || "${DB_PORT:-}" != "5432" || -z "${DB_NAME:-}" || -z "${DB_USER:-}" || -n "${DB_SECRET_ID:-}" || -n "${DB_PASSWORD:-}" || -z "${SKIP_MIGRATIONS:-}" ]]; then
+        echo "DB_AUTH_MODE cloud-sql-proxy requires GCP, loopback metadata, no database password and a separate migration duty" >&2
+        exit 1
+    fi
+elif [[ "$DB_AUTH_MODE" == "rds-iam" ]]; then
+    # AWS runtime workloads connect with their own RDS IAM login from start
+    # (#2313). They read no master credential and verify the server identity.
+    if [[ "${CLOUD_PROVIDER:-}" != "aws" || -z "${DB_HOST:-}" || -z "${DB_PORT:-}" || -z "${DB_NAME:-}" || -z "${DB_USER:-}" || -n "${DB_SECRET_ID:-}" || -n "${DB_PASSWORD:-}" || "${DB_SSLMODE:-}" != "verify-full" || -z "${DB_SSL_ROOT_CERT:-}" || -z "${SKIP_MIGRATIONS:-}" ]]; then
+        echo "DB_AUTH_MODE rds-iam requires AWS, explicit login metadata, verify-full TLS, no database password and a separate migration duty" >&2
+        exit 1
+    fi
+    export DB_IAM_AUTH=true
+elif [[ "$DB_AUTH_MODE" != "password" ]]; then
+    echo "Unsupported DB_AUTH_MODE" >&2
+    exit 1
+fi
+
+if [[ -n "${DB_SECRET_ID:-}" ]]; then
 
     # Fetch DB secret
     DB_SECRET=$(fetch_runtime_secret "$DB_SECRET_ID")
 
-    # Export DB credentials. DB_HOST / DB_PORT can be overridden via env var;
+    # Export DB credentials. DB_HOST / DB_PORT / DB_NAME can be overridden via env var;
     # the `${X:-...}` default still runs the command substitution when X is
     # empty, and its exit code now propagates because the assignment isn't
     # wrapped in `export`.
@@ -45,13 +71,19 @@ if [[ -n "${DB_SECRET_ID:-}" ]] && [[ -n "${APP_SECRET_ID:-}" ]]; then
     export DB_HOST
     DB_PORT=${DB_PORT:-$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['port'])")}
     export DB_PORT
-    DB_NAME=$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['dbname'])")
+    # The AWS RDS-managed master secret holds only the username and the
+    # password (#3032); the runtime config supplies the host, port, and name.
+    DB_NAME=${DB_NAME:-$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['dbname'])")}
     export DB_NAME
     DB_USER=$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['username'])")
     export DB_USER
     DB_PASSWORD=$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['password'])")
     export DB_PASSWORD
 
+fi
+
+# Signing/field keys are independent of database authentication.
+if [[ -n "${APP_SECRET_ID:-}" ]]; then
     # Fetch App secret
     APP_SECRET=$(fetch_runtime_secret "$APP_SECRET_ID")
 
@@ -114,6 +146,36 @@ print(key + '=' * padding)
     echo "Secrets loaded successfully"
 fi
 
+# The GCP provisioner launcher remains a normal Django worker and therefore
+# keeps the portal runtime connection above. It additionally hydrates the
+# narrower database identity that it projects into ephemeral provisioner Jobs.
+# Only the launcher KSA may read this Secret Manager bundle.
+if [[ "${SHIFTER_PROVISIONER_LAUNCHER:-false}" == "true" && "$DB_AUTH_MODE" == "cloud-sql-proxy" ]]; then
+    : "${PROVISIONER_DB_HOST:?PROVISIONER_DB_HOST is required for the native provisioner launcher}"
+    : "${PROVISIONER_DB_PORT:?PROVISIONER_DB_PORT is required for the native provisioner launcher}"
+    : "${PROVISIONER_DB_NAME:?PROVISIONER_DB_NAME is required for the native provisioner launcher}"
+    : "${PROVISIONER_DB_USER:?PROVISIONER_DB_USER is required for the native provisioner launcher}"
+    if [[ "$PROVISIONER_DB_HOST" != "127.0.0.1" || "$PROVISIONER_DB_PORT" != "5432" || -n "${PROVISIONER_DB_SECRET_ID:-}" || -n "${PROVISIONER_DB_PASSWORD:-}" ]]; then
+        echo "Native provisioner database metadata must use loopback without a password secret" >&2
+        exit 1
+    fi
+elif [[ "${SHIFTER_PROVISIONER_LAUNCHER:-false}" == "true" ]]; then
+    : "${PROVISIONER_DB_SECRET_ID:?PROVISIONER_DB_SECRET_ID is required for the provisioner launcher}"
+    PROVISIONER_DB_SECRET=$(fetch_runtime_secret "$PROVISIONER_DB_SECRET_ID")
+
+    PROVISIONER_DB_HOST=$(echo "$PROVISIONER_DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['host'])")
+    export PROVISIONER_DB_HOST
+    PROVISIONER_DB_PORT=$(echo "$PROVISIONER_DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['port'])")
+    export PROVISIONER_DB_PORT
+    PROVISIONER_DB_NAME=$(echo "$PROVISIONER_DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['dbname'])")
+    export PROVISIONER_DB_NAME
+    PROVISIONER_DB_USER=$(echo "$PROVISIONER_DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['username'])")
+    export PROVISIONER_DB_USER
+    PROVISIONER_DB_PASSWORD=$(echo "$PROVISIONER_DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['password'])")
+    export PROVISIONER_DB_PASSWORD
+    unset PROVISIONER_DB_SECRET
+fi
+
 # Fetch the prebaked DC Administrator password if provided. Guarded
 # independently of the DB/app outer block so deployments that supply
 # DC_DOMAIN_PASSWORD_SECRET_ARN without DB_SECRET_ID / APP_SECRET_ID
@@ -168,18 +230,34 @@ echo "Waiting for database..."
 while ! python -c "
 import os
 import psycopg
+mode = os.environ.get('DB_AUTH_MODE')
+extra = {}
+if mode == 'rds-iam':
+    from config.db_backends.rds_iam.base import _resolve_region, generate_iam_auth_token
+    password = generate_iam_auth_token(os.environ['DB_HOST'], int(os.environ['DB_PORT']), os.environ['DB_USER'], _resolve_region())
+    extra = {'sslmode': os.environ['DB_SSLMODE'], 'sslrootcert': os.environ['DB_SSL_ROOT_CERT']}
+elif mode == 'cloud-sql-proxy':
+    password = ''
+else:
+    password = os.environ.get('DB_PASSWORD', 'postgres')
+    # The password path verifies the server like Django does (#2313).
+    if os.environ.get('DB_SSLMODE'):
+        extra = {'sslmode': os.environ['DB_SSLMODE']}
+        if os.environ.get('DB_SSL_ROOT_CERT'):
+            extra['sslrootcert'] = os.environ['DB_SSL_ROOT_CERT']
 try:
     psycopg.connect(
         host=os.environ.get('DB_HOST', 'localhost'),
         port=os.environ.get('DB_PORT', '5432'),
         user=os.environ.get('DB_USER', 'postgres'),
-        password=os.environ.get('DB_PASSWORD', 'postgres'),
+        password=password,
         dbname=os.environ.get('DB_NAME', 'shifter'),
-        connect_timeout=5
+        connect_timeout=5,
+        **extra
     )
     print('Database is ready')
-except Exception as e:
-    print(f'Database not ready: {e}')
+except Exception:
+    print('Database connection unavailable')
     exit(1)
 " 2>/dev/null; do
     echo "Database not ready, waiting..."
@@ -235,8 +313,27 @@ fi
 # are not silently reaped (issue #931); the bare worker would leave the ping
 # settings to Uvicorn's defaults. `tests/test_asgi_worker_smoke.py` pins both
 # the import contract and the keepalive in CI.
+runtime_gate=true
+if [[ "${SHIFTER_IDENTITY_MAINTENANCE:-false}" == "true" ]]; then
+    runtime_gate=false
+fi
+if [[ $# -gt 1 && "$1" == "python" && "$2" == "manage.py" ]]; then
+    case "${3:-}" in
+        migrate|makemigrations|check|api_contract|collectstatic|compilemessages|identity_cutover|identity_cutover_bootstrap|identity_runtime_check)
+            runtime_gate=false
+            ;;
+        *)
+            # Unlisted commands retain the previously selected runtime gate.
+            ;;
+    esac
+fi
+if [[ "$runtime_gate" == "true" ]]; then
+    echo "Verifying activated identity runtime..."
+    python manage.py identity_runtime_check
+fi
+
 if [[ $# -gt 0 ]]; then
-    echo "Running: $@"
+    echo "Running: $*"
     exec "$@"
 else
     echo "Starting gunicorn (uvicorn workers)..."

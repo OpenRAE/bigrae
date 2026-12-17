@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 def _load_module():
@@ -90,26 +92,51 @@ def test_every_closed_component_has_one_rollout_controller() -> None:
 
     deployments = module.release_deployments()
 
-    assert len(deployments) == len(module._RELEASE_CONTAINERS) == 15
+    assert len(deployments) == len(module._RELEASE_CONTAINERS) == 17
     assert "portal-web" in deployments
+    # The CTF content egress proxy runs the portal image on both deploy paths (#2090).
+    assert "content-egress" in deployments
+    assert module._RELEASE_CONTAINERS["content-egress"] == {"content-egress": "portal"}
     assert "worker-warm-pool-reconciler" in deployments
 
 
-def test_deploy_workflow_waits_on_the_canonical_release_inventory() -> None:
-    workflow = (Path(__file__).resolve().parents[3] / ".github/workflows/_gcp-dev.yml").read_text(encoding="utf-8")
+def _render_gcp_profile(profile: str) -> list[dict]:
+    chart = Path(__file__).resolve().parents[3] / "platform/charts/shifter"
+    rendered = subprocess.run(
+        ["helm", "template", "release-boundary", str(chart), "-f", str(chart / f"values-gcp-{profile}.yaml")],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [document for document in yaml.safe_load_all(rendered) if document]
 
-    assert "verify_running_image_ids.py --list-deployments" in workflow
-    assert 'for deployment in "${deployments[@]}"' in workflow
-    assert workflow.index("--list-deployments") < workflow.index("Record running workload image IDs")
+
+@pytest.mark.integration
+@pytest.mark.parametrize("profile", ["dev", "prod"])
+def test_release_inventory_is_every_deployment_the_chart_renders_in_the_verified_namespace(profile: str) -> None:
+    """The closed release inventory and the chart agree, so no new workload skips verification."""
+    module = _load_module()
+
+    rendered = {
+        document["metadata"]["name"]
+        for document in _render_gcp_profile(profile)
+        if document["kind"] == "Deployment" and document["metadata"]["namespace"] == "shifter-platform"
+    }
+
+    assert set(module.release_deployments()) == rendered
 
 
-def test_provisioner_jobs_are_outside_the_verified_namespace() -> None:
-    root = Path(__file__).resolve().parents[3]
-    workflow = (root / ".github/workflows/_gcp-dev.yml").read_text(encoding="utf-8")
-    runtime = (root / "platform/k8s/gcp/overlays/gcp-dev/platform-runtime.env").read_text(encoding="utf-8")
+@pytest.mark.integration
+@pytest.mark.parametrize("profile", ["dev", "prod"])
+def test_provisioner_jobs_are_outside_the_verified_namespace(profile: str) -> None:
+    runtime = next(
+        document
+        for document in _render_gcp_profile(profile)
+        if document["kind"] == "ConfigMap" and document["metadata"]["name"] == "platform-runtime"
+    )
 
-    assert "kubectl get pods -n shifter-platform" in workflow
-    assert "ENGINE_TASK_NAMESPACE=shifter-jobs" in runtime
+    assert runtime["metadata"]["namespace"] == "shifter-platform"
+    assert runtime["data"]["ENGINE_TASK_NAMESPACE"] == "shifter-jobs"
 
 
 def test_one_stale_container_fails_even_when_another_container_matches() -> None:
@@ -123,6 +150,16 @@ def test_one_stale_container_fails_even_when_another_container_matches() -> None
         module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
 
 
+def test_terminating_release_pod_cannot_enter_runtime_evidence() -> None:
+    module = _load_module()
+    pods = _valid_pods(module)
+    portal = _pod_for(pods, "portal")
+    portal["metadata"]["deletionTimestamp"] = "2026-09-22T00:00:00Z"
+
+    with pytest.raises(ValueError, match=r"terminating release pod remains.*portal"):
+        module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
+
+
 def test_runtime_repository_must_match_even_when_declared_image_and_digest_match() -> None:
     module = _load_module()
     pods = _valid_pods(module)
@@ -133,6 +170,17 @@ def test_runtime_repository_must_match_even_when_declared_image_and_digest_match
 
     with pytest.raises(ValueError, match=r"portal.*exact approved image identity"):
         module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
+
+
+def test_runtime_specific_status_image_is_allowed_when_image_id_matches() -> None:
+    module = _load_module()
+    pods = _valid_pods(module)
+    portal = _pod_for(pods, "portal")
+    portal["status"]["containerStatuses"][0]["image"] = f"sha256:{'4' * 64}"
+
+    evidence = module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
+
+    assert evidence["expected_images"]["portal"].endswith(f"@{_PORTAL_DIGEST}")
 
 
 def test_declared_image_must_match_even_when_runtime_status_is_correct() -> None:
@@ -170,6 +218,39 @@ def test_unready_declared_sidecar_cannot_hide_by_omitting_its_status() -> None:
 
     with pytest.raises(ValueError, match=r"unexpected declared containers.*unready-sidecar"):
         module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
+
+
+def test_pinned_support_sidecar_is_accepted_only_at_its_exact_release_identity() -> None:
+    """#2698: the native SQL Cloud SQL proxy runs beside release containers."""
+    module = _load_module()
+    proxy_root = "gcr.io/cloud-sql-connectors/cloud-sql-proxy"
+    proxy_digest = "sha256:" + "4" * 64
+    support = {"cloud-sql-proxy": {"root": proxy_root, "digest": proxy_digest}}
+
+    def with_proxy(digest: str) -> dict[str, object]:
+        pods = _valid_pods(module)
+        worker = _pod_for(pods, "ctf-communication-worker")
+        sidecar = _container("cloud-sql-proxy", proxy_root, digest)
+        worker["spec"]["initContainers"] = [{"name": sidecar["name"], "image": sidecar["image"]}]
+        worker["status"]["initContainerStatuses"] = [sidecar]
+        return pods
+
+    evidence = module.build_evidence(with_proxy(proxy_digest), _EXPECTED, source_sha=_SHA, support=support)
+    assert evidence["support_images"] == {"cloud-sql-proxy": f"{proxy_root}@{proxy_digest}"}
+    assert any(item["container"] == "cloud-sql-proxy" for item in evidence["running_containers"])
+    # Without the release reference, or at another digest, the sidecar is refused.
+    with pytest.raises(ValueError, match=r"unexpected declared containers.*cloud-sql-proxy"):
+        module.build_evidence(with_proxy(proxy_digest), _EXPECTED, source_sha=_SHA)
+    with pytest.raises(ValueError, match="exact approved image identity"):
+        module.build_evidence(with_proxy("sha256:" + "5" * 64), _EXPECTED, source_sha=_SHA, support=support)
+    # A support container never replaces a required release container.
+    pods = with_proxy(proxy_digest)
+    _pod_for(pods, "ctf-communication-worker")["spec"]["containers"] = []
+    with pytest.raises(ValueError, match="missing expected declared containers"):
+        module.build_evidence(pods, _EXPECTED, source_sha=_SHA, support=support)
+    with pytest.raises(ValueError, match="unknown support containers"):
+        module.parse_support_images([f"debug-shell={proxy_root}@{proxy_digest}"])
+    assert module.parse_support_images([]) == {}
 
 
 def test_unapproved_workload_cannot_enter_the_closed_namespace_inventory() -> None:
@@ -282,29 +363,93 @@ def test_expected_image_parser_rejects_mutable_or_malformed_references(value: st
         module.parse_expected_images([value])
 
 
-def test_optional_broker_requires_explicit_release_enablement_and_both_components():
+def test_policy_servers_are_required_at_their_pinned_image_when_the_release_renders_them():
+    """#2698: native identity adds the OpenFGA runtime and admin servers."""
     module = _load_module()
     pods = _valid_pods(module)
-    for component in ("model-broker", "model-access-control"):
-        image = _EXPECTED["portal"]
-        container = _container(component, image["root"], image["digest"])
+    openfga = {"root": "docker.io/openfga/openfga", "digest": "sha256:" + "6" * 64}
+    for component in ("openfga", "openfga-admin"):
+        container = _container("openfga", openfga["root"], openfga["digest"])
         pods["items"].append(
             {
                 "metadata": {
                     "name": component + "-123",
                     "labels": {"app.kubernetes.io/part-of": "shifter", "app.kubernetes.io/component": component},
                 },
-                "spec": {"containers": [{"name": component, "image": container["image"]}]},
+                "spec": {"containers": [{"name": "openfga", "image": container["image"]}]},
                 "status": {"containerStatuses": [container]},
             }
         )
-    with pytest.raises(ValueError, match="unexpected"):
+    expected = {**_EXPECTED, "openfga": openfga}
+    with pytest.raises(ValueError, match="unexpected Shifter workload component: openfga"):
         module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
-    assert (
-        len(module.build_evidence(pods, _EXPECTED, source_sha=_SHA, model_broker_enabled=True)["running_containers"])
-        == 17
-    )
+    evidence = module.build_evidence(pods, expected, source_sha=_SHA, policy_enabled=True)
+    assert len(evidence["running_containers"]) == len(module._RELEASE_CONTAINERS) + 2
+    # The pinned image is part of the closed expected set.
+    with pytest.raises(ValueError, match="expected image set"):
+        module.build_evidence(pods, _EXPECTED, source_sha=_SHA, policy_enabled=True)
     pods["items"].pop()
     with pytest.raises(ValueError, match="missing release components"):
-        module.build_evidence(pods, _EXPECTED, source_sha=_SHA, model_broker_enabled=True)
-    assert {"model-broker", "model-access-control"} <= set(module.release_deployments(model_broker_enabled=True))
+        module.build_evidence(pods, expected, source_sha=_SHA, policy_enabled=True)
+    assert {"openfga", "openfga-admin"} <= set(module.release_deployments(policy_enabled=True))
+    assert "openfga" not in module.release_deployments()
+
+
+def _prune_pod(root: str, digest: str, phase: str) -> dict[str, object]:
+    status = _container("notification-prune", root, digest)
+    return {
+        "metadata": {
+            "name": f"notification-prune-{phase.lower()}",
+            "labels": {"app.kubernetes.io/part-of": "shifter", "app.kubernetes.io/component": "notification-prune"},
+        },
+        "spec": {"containers": [{"name": status["name"], "image": status["image"]}]},
+        "status": {"phase": phase, "containerStatuses": [status]},
+    }
+
+
+def test_running_scheduled_prune_pod_must_run_the_exact_release_image() -> None:
+    """A scheduled pod is optional, but while it runs it is a release workload (ADR-072-R5)."""
+    module = _load_module()
+    portal = _EXPECTED["portal"]
+    pods = _valid_pods(module)
+    pods["items"].append(_prune_pod(portal["root"], portal["digest"], "Running"))
+
+    evidence = module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
+    assert any(item["component"] == "notification-prune" for item in evidence["running_containers"])
+
+    stale = _valid_pods(module)
+    stale["items"].append(_prune_pod(portal["root"], "sha256:" + "9" * 64, "Running"))
+    with pytest.raises(ValueError, match=r"notification-prune.*exact approved image"):
+        module.build_evidence(stale, _EXPECTED, source_sha=_SHA)
+
+
+def test_finished_scheduled_pod_is_not_running_but_finished_release_pods_stay_verified() -> None:
+    module = _load_module()
+    portal = _EXPECTED["portal"]
+    pods = _valid_pods(module)
+    pods["items"].append(_prune_pod(portal["root"], "sha256:" + "9" * 64, "Succeeded"))
+
+    evidence = module.build_evidence(pods, _EXPECTED, source_sha=_SHA)
+    assert not any(item["component"] == "notification-prune" for item in evidence["running_containers"])
+
+    stale_release = _valid_pods(module)
+    worker = _pod_for(stale_release, "worker-cms")
+    worker["status"]["phase"] = "Failed"
+    worker["status"]["containerStatuses"][0]["imageID"] = f"containerd://{portal['root']}@sha256:{'9' * 64}"
+    with pytest.raises(ValueError, match=r"worker-cms.*exact approved image"):
+        module.build_evidence(stale_release, _EXPECTED, source_sha=_SHA)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("profile", ["dev", "prod"])
+def test_every_scheduled_workload_the_chart_renders_is_verified(profile: str) -> None:
+    """No CronJob in the verified namespace can skip the closed inventory."""
+    module = _load_module()
+
+    rendered = {
+        document["metadata"]["name"]
+        for document in _render_gcp_profile(profile)
+        if document["kind"] == "CronJob" and document["metadata"]["namespace"] == "shifter-platform"
+    }
+
+    assert rendered == set(module._SCHEDULED_CONTAINERS)

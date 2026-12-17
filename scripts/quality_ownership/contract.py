@@ -43,10 +43,8 @@ RESPONSIBILITIES: tuple[str, ...] = ("lint", "security", "test")
 EXCLUSION_TYPES = frozenset({"docs", "test", "generated", "vendor", "metadata", "config"})
 
 _TOP_LEVEL_KEYS = frozenset({"schema_version", "force_full_matrix", "quality_units", "exclusions"})
-_UNIT_KEYS = frozenset({"id", "paths", "packages", "sonar", "mcp", "responsibilities"})
+_UNIT_KEYS = frozenset({"id", "paths", "packages", "sonar", "responsibilities"})
 _EXCLUSION_KEYS = frozenset({"type", "reason", "paths"})
-_MCP_KEYS = frozenset({"package", "fanout_all_on_change"})
-_JOBREF_KEYS = frozenset({"job", "matrix"})
 _WILDCARD_CHARS = "*?["
 
 
@@ -69,20 +67,9 @@ class UnknownPathError(Exception):
 
 @dataclass(frozen=True)
 class JobRef:
-    """One workflow job that satisfies a responsibility, with an optional
-    matrix selector where a single job serves multiple packages."""
+    """One workflow job that satisfies a responsibility."""
 
     job: str
-    matrix: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True)
-class McpMatrix:
-    """MCP matrix metadata for a unit: its package name and whether a change
-    to it fans the whole MCP matrix out (the shared-package dependency rule)."""
-
-    package: str
-    fanout_all_on_change: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,7 +82,6 @@ class QualityUnit:
     responsibilities: dict[str, tuple[JobRef, ...]]
     packages: tuple[str, ...] = ()
     sonar: bool = False
-    mcp: McpMatrix | None = None
 
 
 @dataclass(frozen=True)
@@ -256,27 +242,13 @@ def is_covered(contract: Contract, path: str) -> bool:
 # Schema validation
 # --------------------------------------------------------------------------- #
 def _validate_jobref(raw: object, where: str, errors: list[str]) -> JobRef | None:
-    if isinstance(raw, str):
-        if not raw:
-            errors.append(f"{where}: empty job id")
-            return None
-        return JobRef(job=raw)
-    if not isinstance(raw, dict):
-        errors.append(f"{where}: job entry must be a string or mapping")
+    if not isinstance(raw, str):
+        errors.append(f"{where}: job entry must be a job id string")
         return None
-    extra = set(raw) - _JOBREF_KEYS
-    if extra:
-        errors.append(f"{where}: unknown job key(s): {sorted(extra)}")
-    job = raw.get("job")
-    if not isinstance(job, str) or not job:
-        errors.append(f"{where}: job mapping needs a non-empty 'job'")
+    if not raw:
+        errors.append(f"{where}: empty job id")
         return None
-    matrix_raw = raw.get("matrix", {})
-    if not isinstance(matrix_raw, dict) or not matrix_raw:
-        errors.append(f"{where}: job {job!r} 'matrix' must be a non-empty mapping")
-        return JobRef(job=job)
-    matrix = tuple(sorted((str(k), str(v)) for k, v in matrix_raw.items()))
-    return JobRef(job=job, matrix=matrix)
+    return JobRef(job=raw)
 
 
 def _validate_unit(raw: object, index: int, errors: list[str]) -> QualityUnit | None:
@@ -317,8 +289,6 @@ def _validate_unit(raw: object, index: int, errors: list[str]) -> QualityUnit | 
         errors.append(f"{where} ({unit_id}): 'sonar' must be a boolean")
         sonar = bool(sonar)
 
-    mcp = _validate_mcp(raw.get("mcp"), f"{where} ({unit_id})", errors)
-
     responsibilities = _validate_responsibilities(raw.get("responsibilities"), f"{where} ({unit_id})", errors)
 
     return QualityUnit(
@@ -327,32 +297,11 @@ def _validate_unit(raw: object, index: int, errors: list[str]) -> QualityUnit | 
         responsibilities=responsibilities,
         packages=packages,
         sonar=sonar,
-        mcp=mcp,
     )
 
 
-def _validate_mcp(raw: object, where: str, errors: list[str]) -> McpMatrix | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        errors.append(f"{where}: 'mcp' must be a mapping")
-        return None
-    extra = set(raw) - _MCP_KEYS
-    if extra:
-        errors.append(f"{where}: unknown mcp key(s): {sorted(extra)}")
-    package = raw.get("package")
-    if not isinstance(package, str) or not package:
-        errors.append(f"{where}: mcp 'package' must be a non-empty string")
-        package = ""
-    fanout = raw.get("fanout_all_on_change", False)
-    if not isinstance(fanout, bool):
-        errors.append(f"{where}: mcp 'fanout_all_on_change' must be a boolean")
-        fanout = bool(fanout)
-    return McpMatrix(package=package, fanout_all_on_change=fanout)
-
-
 def _validate_responsibilities(raw: object, where: str, errors: list[str]) -> dict[str, tuple[JobRef, ...]]:
-    result: dict[str, tuple[JobRef, ...]] = {name: () for name in RESPONSIBILITIES}
+    result: dict[str, tuple[JobRef, ...]] = dict.fromkeys(RESPONSIBILITIES, ())
     if not isinstance(raw, dict):
         errors.append(f"{where}: 'responsibilities' must be a mapping")
         return result
@@ -421,6 +370,20 @@ def _validate_unique(contract: Contract, errors: list[str]) -> None:
         seen_ids.add(unit.id)
 
 
+def _validate_force_full_matrix(data: dict, errors: list[str]) -> list[object]:
+    """Validate the force_full_matrix globs; return the raw list for the contract."""
+    force_full = data.get("force_full_matrix", [])
+    if not isinstance(force_full, list) or not force_full:
+        errors.append("'force_full_matrix' must be a non-empty list")
+        return []
+    for pattern in force_full:
+        if not isinstance(pattern, str) or not is_contained_relative(pattern):
+            errors.append(f"force_full_matrix: invalid path pattern {pattern!r}")
+        elif not is_bounded_pattern(pattern):
+            errors.append(f"force_full_matrix: unbounded/catch-all path pattern {pattern!r}")
+    return force_full
+
+
 def validate_schema(data: object) -> list[str]:
     """Validate the raw contract mapping. Returns a list of human-readable
     error strings (empty when valid)."""
@@ -436,15 +399,7 @@ def validate_schema(data: object) -> list[str]:
     if version != SCHEMA_VERSION:
         errors.append(f"schema_version must be {SCHEMA_VERSION}, got {version!r}")
 
-    force_full = data.get("force_full_matrix", [])
-    if not isinstance(force_full, list) or not force_full:
-        errors.append("'force_full_matrix' must be a non-empty list")
-        force_full = []
-    for pattern in force_full:
-        if not isinstance(pattern, str) or not is_contained_relative(pattern):
-            errors.append(f"force_full_matrix: invalid path pattern {pattern!r}")
-        elif not is_bounded_pattern(pattern):
-            errors.append(f"force_full_matrix: unbounded/catch-all path pattern {pattern!r}")
+    force_full = _validate_force_full_matrix(data, errors)
 
     units_raw = data.get("quality_units")
     if not isinstance(units_raw, list) or not units_raw:
@@ -517,8 +472,12 @@ def estate_violations(contract: Contract, tracked_paths: list[str]) -> list[str]
       specificity (surfaced via :func:`classify_path`).
     """
     tracked = set(tracked_paths)
-    errors: list[str] = []
+    return _unclassified_path_errors(contract, tracked) + _stale_glob_errors(contract, tracked)
 
+
+def _unclassified_path_errors(contract: Contract, tracked: set[str]) -> list[str]:
+    """Fail closed on every tracked path that no owner or exclusion classifies."""
+    errors: list[str] = []
     for path in sorted(tracked):
         try:
             if not is_covered(contract, path):
@@ -528,7 +487,12 @@ def estate_violations(contract: Contract, tracked_paths: list[str]) -> list[str]
                 )
         except ContractError as exc:
             errors.append(str(exc))
+    return errors
 
+
+def _stale_glob_errors(contract: Contract, tracked: set[str]) -> list[str]:
+    """Report every contract glob that matches no tracked file."""
+    errors: list[str] = []
     for unit in contract.units:
         for pattern in unit.paths:
             if not any(_matches(path, pattern) for path in tracked):
@@ -543,36 +507,12 @@ def estate_violations(contract: Contract, tracked_paths: list[str]) -> list[str]
     for pattern in contract.force_full_matrix:
         if not any(_matches(path, pattern) for path in tracked):
             errors.append(f"stale glob {pattern!r} in force_full_matrix matches no tracked file")
-
     return errors
 
 
 # --------------------------------------------------------------------------- #
 # Output computation (routing) — byte-identical to the legacy inline classifier
 # --------------------------------------------------------------------------- #
-def _mcp_units(contract: Contract) -> list[QualityUnit]:
-    return [unit for unit in contract.units if unit.mcp is not None]
-
-
-def _mcp_lint_packages(contract: Contract) -> list[str]:
-    """MCP packages with a lint responsibility, in declaration order."""
-    packages: list[str] = []
-    for unit in _mcp_units(contract):
-        assert unit.mcp is not None
-        if unit.responsibilities.get("lint"):
-            packages.append(unit.mcp.package)
-    return packages
-
-
-def _mcp_test_packages(contract: Contract) -> list[str]:
-    packages: list[str] = []
-    for unit in _mcp_units(contract):
-        assert unit.mcp is not None
-        if unit.responsibilities.get("test"):
-            packages.append(unit.mcp.package)
-    return packages
-
-
 def compute_outputs(
     contract: Contract,
     changed_paths: list[str] | None,
@@ -621,32 +561,4 @@ def compute_outputs(
         "true" if run_all == "true" or any(outputs.get(uid) == "true" for uid in sonar_units) else "false"
     )
 
-    all_lint = _mcp_lint_packages(contract)
-    all_test = _mcp_test_packages(contract)
-    fanout = any(
-        unit.mcp is not None and unit.mcp.fanout_all_on_change and outputs.get(unit.id) == "true"
-        for unit in _mcp_units(contract)
-    )
-    if run_all == "true" or fanout:
-        lint_packages = list(all_lint)
-        test_packages = list(all_test)
-    else:
-        active_lint = {
-            unit.mcp.package  # type: ignore[union-attr]
-            for unit in _mcp_units(contract)
-            if outputs.get(unit.id) == "true" and unit.responsibilities.get("lint")
-        }
-        lint_packages = [pkg for pkg in all_lint if pkg in active_lint]
-        test_packages = [pkg for pkg in all_test if pkg in lint_packages]
-    outputs["mcp_lint_any"] = "true" if lint_packages else "false"
-    outputs["mcp_test_any"] = "true" if test_packages else "false"
-    outputs["mcp_lint_packages"] = _json_compact(lint_packages)
-    outputs["mcp_test_packages"] = _json_compact(test_packages)
-
     return outputs
-
-
-def _json_compact(value: list[str]) -> str:
-    import json
-
-    return json.dumps(value)

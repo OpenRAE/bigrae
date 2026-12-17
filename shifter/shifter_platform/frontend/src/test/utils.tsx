@@ -24,11 +24,16 @@ export const STAFF_BOOTSTRAP: Bootstrap = {
     can_view_users: true,
     can_change_users: true,
     can_delete_users: true,
+    can_administer_accounts: true,
+    can_administer_platform: true,
+    can_read_audit: true,
+    can_inspect_operations: true,
+    can_manage_lease_policy: true,
   },
   modes: { participant: false, operator: true, default: "operator" },
 };
 
-function testQueryClient(): QueryClient {
+export function testQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -36,11 +41,19 @@ function testQueryClient(): QueryClient {
 
 export function renderRoute(
   element: ReactElement,
-  { path = "/", initialEntries = ["/"] }: { path?: string; initialEntries?: string[] } = {},
+  {
+    path = "/",
+    initialEntries = ["/"],
+    queryClient = testQueryClient(),
+  }: {
+    path?: string;
+    initialEntries?: string[];
+    queryClient?: QueryClient;
+  } = {},
 ): RenderResult {
   const router = createMemoryRouter([{ path, element }], { initialEntries });
   return render(
-    <QueryClientProvider client={testQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );

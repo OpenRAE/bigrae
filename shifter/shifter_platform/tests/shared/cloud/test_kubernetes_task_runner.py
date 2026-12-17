@@ -168,6 +168,27 @@ class TestInjectedProfileDrivesJobShape:
         pod_spec = batch_api.create_namespaced_job.call_args.kwargs["body"].spec.template.spec
         assert not hasattr(pod_spec.containers[0], "security_context")
 
+    def test_container_command_pins_the_entrypoint_only_when_profiled(self) -> None:
+        """A pinned command replaces the image entrypoint; existing profiles emit none."""
+        for profile, expected in (
+            (
+                replace(_profile(), container_command=("python", "-m", "pkg.job")),
+                ["python", "-m", "pkg.job"],
+            ),
+            (_profile(), None),
+        ):
+            batch_api = MagicMock()
+            batch_api.create_namespaced_job.return_value = SimpleNamespace(metadata=SimpleNamespace(name="job-c"))
+            _runner(profile, batch_api, MagicMock()).run_task(
+                task_definition="img:latest",
+                cluster="ns",
+                command=["claude-code", "2.1.289", "linux-x64-glibc"],
+                container_name=_HARDENED_CONTAINER,
+            )
+            container = batch_api.create_namespaced_job.call_args.kwargs["body"].spec.template.spec.containers[0]
+            assert getattr(container, "command", None) == expected
+            assert container.args == ["claude-code", "2.1.289", "linux-x64-glibc"]
+
     def test_requires_namespace(self) -> None:
         runner = KubernetesTaskRunner(_profile())
         with pytest.raises(CloudTaskError, match="namespace"):
@@ -259,14 +280,17 @@ class TestSensitiveEnvProjection:
 class TestStatusAndInterrupt:
     def test_status_maps_running(self) -> None:
         batch_api = MagicMock()
-        batch_api.read_namespaced_job_status.return_value = SimpleNamespace(
+        batch_api.read_namespaced_job.return_value = SimpleNamespace(
             status=SimpleNamespace(active=1, failed=0, succeeded=0, start_time="t", completion_time=None, conditions=[])
         )
+        batch_api.read_namespaced_job_status.side_effect = _ApiException(status=403)
         runner = _runner(_profile(), batch_api, MagicMock())
         result = runner.get_task_status("ns", "ns/job-1")
         assert result is not None
         assert result["status"] == "RUNNING"
         assert result["task_id"] == "ns/job-1"
+        batch_api.read_namespaced_job.assert_called_once_with(name="job-1", namespace="ns", _request_timeout=30)
+        batch_api.read_namespaced_job_status.assert_not_called()
 
     def test_interrupt_matching_intent_foreground_deletes(self) -> None:
         task_identity = "11111111-1111-1111-1111-111111111111"
@@ -293,6 +317,176 @@ class TestStatusAndInterrupt:
 
         assert disposition == TaskInterruptDisposition.TERMINAL_ABSENT
         assert batch_api.delete_namespaced_job.call_args.kwargs["body"].propagation_policy == "Foreground"
+
+    def test_completed_task_cleanup_background_deletes_exact_terminal_job(self) -> None:
+        task_identity = "11111111-1111-1111-1111-111111111111"
+        observed = _observed_job(task_identity=task_identity, image="img:1", command=["c"], service_account_name="sa")
+        observed.status = SimpleNamespace(succeeded=1, failed=0)
+        batch_api = MagicMock()
+        batch_api.read_namespaced_job.return_value = observed
+        batch_api.read_namespaced_job_status.side_effect = _ApiException(status=403)
+        runner = _runner(_profile(), batch_api, MagicMock())
+
+        runner.delete_completed_task(
+            "ns",
+            f"ns/{observed.metadata.name}",
+            {
+                "task_identity": task_identity,
+                "image": "img:1",
+                "command": ["c"],
+                "container_name": "pulumi-provisioner",
+                "service_account_name": "sa",
+            },
+        )
+
+        assert batch_api.delete_namespaced_job.call_args.kwargs["body"].propagation_policy == "Background"
+
+    def test_completed_task_cleanup_rejects_an_active_job(self) -> None:
+        task_identity = "11111111-1111-1111-1111-111111111111"
+        observed = _observed_job(task_identity=task_identity, image="img:1", command=["c"], service_account_name="sa")
+        observed.status = SimpleNamespace(succeeded=0, failed=0)
+        batch_api = MagicMock()
+        batch_api.read_namespaced_job.return_value = observed
+        runner = _runner(_profile(), batch_api, MagicMock())
+
+        with pytest.raises(CloudTaskError, match="terminal evidence"):
+            runner.delete_completed_task(
+                "ns",
+                f"ns/{observed.metadata.name}",
+                {
+                    "task_identity": task_identity,
+                    "image": "img:1",
+                    "command": ["c"],
+                    "container_name": "pulumi-provisioner",
+                    "service_account_name": "sa",
+                },
+            )
+        batch_api.delete_namespaced_job.assert_not_called()
+
+    def test_completed_task_cleanup_rejects_invalid_reference(self) -> None:
+        runner = _runner(_profile(), MagicMock(), MagicMock())
+
+        with pytest.raises(CloudTaskError, match="identity mismatch"):
+            runner.delete_completed_task("ns", "other/job-1", {})
+
+    @pytest.mark.parametrize("orphan_pods", [False, True])
+    def test_missing_job_requires_no_remaining_owned_pods(self, orphan_pods) -> None:
+        task_identity = "11111111-1111-1111-1111-111111111111"
+        observed = _observed_job(task_identity=task_identity, image="img:1", command=["c"], service_account_name="sa")
+        batch_api = MagicMock()
+        batch_api.read_namespaced_job.side_effect = _ApiException(status=404)
+        core_api = MagicMock()
+        core_api.list_namespaced_pod.return_value = SimpleNamespace(items=[object()] if orphan_pods else [])
+        runner = _runner(_profile(), batch_api, core_api)
+        identity = {"task_identity": task_identity, "container_name": "pulumi-provisioner"}
+        if orphan_pods:
+            with pytest.raises(CloudTaskError, match="absence is not verified"):
+                runner.delete_completed_task("ns", f"ns/{observed.metadata.name}", identity)
+        else:
+            runner.delete_completed_task("ns", f"ns/{observed.metadata.name}", identity)
+        core_api.list_namespaced_pod.assert_called_once_with(
+            namespace="ns", label_selector=f"job-name={observed.metadata.name}", _request_timeout=30
+        )
+        batch_api.delete_namespaced_job.assert_not_called()
+
+    @pytest.mark.parametrize("identity", [{}, {"task_identity": "other", "container_name": "pulumi-provisioner"}])
+    def test_missing_job_with_unbound_identity_cannot_authorize_a_retry(self, identity) -> None:
+        batch_api, core_api = MagicMock(), MagicMock()
+        batch_api.read_namespaced_job.side_effect = _ApiException(status=404)
+        runner = _runner(_profile(), batch_api, core_api)
+        with pytest.raises(CloudTaskError, match="identity mismatch"):
+            runner.delete_completed_task("ns", "ns/job-1", identity)
+        core_api.list_namespaced_pod.assert_not_called()
+        batch_api.delete_namespaced_job.assert_not_called()
+
+    def test_missing_job_with_unavailable_pod_observation_retains_custody(self) -> None:
+        task_identity = "11111111-1111-1111-1111-111111111111"
+        observed = _observed_job(task_identity=task_identity, image="img:1", command=["c"], service_account_name="sa")
+        batch_api, core_api = MagicMock(), MagicMock()
+        batch_api.read_namespaced_job.side_effect = _ApiException(status=404)
+        core_api.list_namespaced_pod.side_effect = _ApiException(status=403)
+        runner = _runner(_profile(), batch_api, core_api)
+        with pytest.raises(CloudTaskError, match="unavailable"):
+            runner.delete_completed_task(
+                "ns",
+                f"ns/{observed.metadata.name}",
+                {"task_identity": task_identity, "container_name": "pulumi-provisioner"},
+            )
+        batch_api.delete_namespaced_job.assert_not_called()
+
+    def test_completed_task_cleanup_rejects_mismatched_reservation(self) -> None:
+        observed = _observed_job(
+            task_identity="11111111-1111-1111-1111-111111111111",
+            image="img:1",
+            command=["c"],
+            service_account_name="sa",
+        )
+        observed.status = SimpleNamespace(succeeded=1, failed=0)
+        batch_api = MagicMock()
+        batch_api.read_namespaced_job.return_value = observed
+        runner = _runner(_profile(), batch_api, MagicMock())
+
+        with pytest.raises(CloudTaskError, match="identity mismatch"):
+            runner.delete_completed_task(
+                "ns",
+                f"ns/{observed.metadata.name}",
+                {
+                    "task_identity": "other",
+                    "image": "img:1",
+                    "command": ["c"],
+                    "container_name": "pulumi-provisioner",
+                    "service_account_name": "sa",
+                },
+            )
+
+        batch_api.delete_namespaced_job.assert_not_called()
+
+    @pytest.mark.parametrize("status", [404, 500])
+    def test_completed_task_cleanup_handles_provider_delete_status(self, status: int) -> None:
+        task_identity = "11111111-1111-1111-1111-111111111111"
+        observed = _observed_job(task_identity=task_identity, image="img:1", command=["c"], service_account_name="sa")
+        observed.status = SimpleNamespace(succeeded=1, failed=0)
+        batch_api = MagicMock()
+        batch_api.read_namespaced_job.return_value = observed
+        batch_api.delete_namespaced_job.side_effect = _ApiException(status)
+        runner = _runner(_profile(), batch_api, MagicMock())
+        identity = {
+            "task_identity": task_identity,
+            "image": "img:1",
+            "command": ["c"],
+            "container_name": "pulumi-provisioner",
+            "service_account_name": "sa",
+        }
+
+        if status == 404:
+            runner.delete_completed_task("ns", f"ns/{observed.metadata.name}", identity)
+        else:
+            with pytest.raises(CloudTaskError, match="cleanup is unavailable"):
+                runner.delete_completed_task("ns", f"ns/{observed.metadata.name}", identity)
+
+    def test_completed_task_cleanup_sanitizes_unexpected_provider_error(self) -> None:
+        task_identity = "11111111-1111-1111-1111-111111111111"
+        observed = _observed_job(task_identity=task_identity, image="img:1", command=["c"], service_account_name="sa")
+        observed.status = SimpleNamespace(succeeded=1, failed=0)
+        batch_api = MagicMock()
+        batch_api.read_namespaced_job.return_value = observed
+        batch_api.delete_namespaced_job.side_effect = RuntimeError("private provider detail")
+        runner = _runner(_profile(), batch_api, MagicMock())
+
+        with pytest.raises(CloudTaskError, match="cleanup is unavailable") as exc_info:
+            runner.delete_completed_task(
+                "ns",
+                f"ns/{observed.metadata.name}",
+                {
+                    "task_identity": task_identity,
+                    "image": "img:1",
+                    "command": ["c"],
+                    "container_name": "pulumi-provisioner",
+                    "service_account_name": "sa",
+                },
+            )
+
+        assert "private provider detail" not in str(exc_info.value)
 
 
 class TestNeutralPackageHasNoProviderCoupling:

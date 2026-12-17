@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.conf import settings
@@ -33,10 +32,10 @@ from ctf.s3 import (
     generate_download_url,
     upload_challenge_file,
 )
+from ctf.services.authorization import assert_event_capability
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
 from shared.log_sanitize import safe_log_fingerprint
-
-if TYPE_CHECKING:
-    pass
+from shared.uploads.inspection import InspectionError as _Inspect
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +44,7 @@ def _run_text_stream_validation(
     file_obj: File,
     ext: str,
     challenge_id: UUID,
-    actor_id: int,
+    actor_id: object,
     filename: str,
 ) -> None:
     """Full-body text validation for TEXT-category extensions.
@@ -54,8 +53,6 @@ def _run_text_stream_validation(
     bytes in the tail of an otherwise-text-looking upload are rejected before
     S3.
     """
-    from shared.uploads.inspection import InspectionError as _Inspect
-
     stream_validator = new_text_stream_validator()
     try:
         file_obj.seek(0)
@@ -91,7 +88,7 @@ def add_challenge_file(
     display_name: str = "",
     content_type: str = "application/octet-stream",
     *,
-    actor_id: int,
+    actor_id: object,
 ) -> CTFChallengeFile:
     """Add a file attachment to a challenge.
 
@@ -112,8 +109,6 @@ def add_challenge_file(
         CTFStateError: If event is not content-modifiable.
         CTFValidationError: If file fails validation.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         challenge = CTFChallenge.objects.select_related("event").get(pk=challenge_id)
     except CTFChallenge.DoesNotExist:
@@ -139,7 +134,8 @@ def add_challenge_file(
         )
 
     # Validate file size
-    file_obj.seek(0, 2)  # Seek to end
+    # Seek to end
+    file_obj.seek(0, 2)
     file_size = file_obj.tell()
     file_obj.seek(0)
     if file_size > MAX_FILE_SIZE:
@@ -202,8 +198,6 @@ def add_challenge_file(
         )
         next_order = (max_order or 0) + 1
 
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
@@ -238,7 +232,7 @@ def add_challenge_file(
     return challenge_file
 
 
-def remove_challenge_file(file_id: UUID, *, actor_id: int) -> None:
+def remove_challenge_file(file_id: UUID, *, actor_id: object) -> None:
     """Remove a file attachment from a challenge.
 
     Deletes from S3 and soft-deletes the database record.
@@ -252,8 +246,6 @@ def remove_challenge_file(file_id: UUID, *, actor_id: int) -> None:
         CTFPermissionError: If actor does not own the file's event.
         CTFStateError: If event is not content-modifiable.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         challenge_file = CTFChallengeFile.objects.select_related("challenge__event").get(pk=file_id)
     except CTFChallengeFile.DoesNotExist:
@@ -271,8 +263,6 @@ def remove_challenge_file(file_id: UUID, *, actor_id: int) -> None:
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge_file.challenge.event_id,
             actor_id=actor_id,

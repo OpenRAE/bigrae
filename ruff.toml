@@ -1,0 +1,37 @@
+# Shared Ruff policy for the Python packages (ADR-012).
+# Each package extends this file and states only its differences.
+# Ruff resolves path patterns from the file that declares them, so each package
+# keeps its own per-file ignores.
+target-version = "py312"
+line-length = 120
+exclude = [".venv", "__pycache__"]
+
+[lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "UP",     # pyupgrade
+    "S",      # flake8-bandit (security)
+    "T20",    # flake8-print
+    "SIM",    # flake8-simplify
+    "RUF",    # ruff-specific
+    "C901",   # mccabe per-function complexity (ADR-012)
+    "BLE",    # flake8-blind-except (#2569)
+    "G",      # flake8-logging-format (#2569)
+    "LOG",    # flake8-logging (#2569)
+    "TRY401", # redundant exception object in logging.exception (#2569)
+]
+# S101: assert is the normal pytest idiom.
+ignore = ["S101"]
+
+# Per-function McCabe complexity limit (ADR-012).
+[lint.mccabe]
+max-complexity = 15
+
+[format]
+quote-style = "double"
+indent-style = "space"

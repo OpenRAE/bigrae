@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../support/csp";
 
 import { ACTORS } from "../support/actors";
 import { AXE_WCAG_TAGS, SURFACES, THEME, VIEWPORTS, type Viewport } from "./matrix";
@@ -30,8 +30,8 @@ const baseline: string[] = existsSync(baselinePath) ? JSON.parse(readFileSync(ba
 
 for (const surface of SURFACES) {
   for (const viewport of Object.keys(VIEWPORTS) as Viewport[]) {
-    test(`a11y: ${surface.id} [${viewport}]`, async ({ browser }) => {
-      const context = await browser.newContext({
+    test(`a11y: ${surface.id} [${viewport}]`, async ({ newGuardedContext }) => {
+      const context = await newGuardedContext({
         storageState: ACTORS[surface.actor].state,
         viewport: VIEWPORTS[viewport],
       });
@@ -40,10 +40,14 @@ for (const surface of SURFACES) {
         await page.goto(surface.route);
         // Readiness/identity oracle: the intended surface/state rendered, not a
         // redirect, blank mount, or the not-found fallback (ADR-055-R3).
-        const readyLocator =
-          surface.readyKind === "alert"
-            ? page.getByRole("alert").filter({ hasText: surface.ready })
-            : page.getByRole("heading", { name: surface.ready, exact: true });
+        const readyLocators = {
+          alert: () => page.getByRole("alert").filter({ hasText: surface.ready }),
+          heading: () => page.getByRole("heading", { name: surface.ready, exact: true }),
+          text: () => page.getByText(surface.ready, { exact: true }),
+          list: () => page.getByRole("list", { name: surface.ready, exact: true }),
+          table: () => page.getByRole("table", { name: surface.ready, exact: true }),
+        };
+        const readyLocator = readyLocators[surface.readyKind ?? "heading"]();
         await expect(readyLocator.first()).toBeVisible();
 
         const results = await new AxeBuilder({ page }).include(SPA_ROOT).withTags([...AXE_WCAG_TAGS]).analyze();

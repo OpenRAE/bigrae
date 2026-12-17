@@ -10,6 +10,7 @@ argv, idempotent task identity, retry/DLQ, fencing) is provider-neutral.
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from io import StringIO
 from types import SimpleNamespace
@@ -21,6 +22,9 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from shared.cloud.kubernetes._runner import KubernetesTaskRunner
+from tests.cms.services.test_principal_range_authority import principal_range as principal_range
+from tests.cms.services.test_principal_range_lifecycle import cancellable_range as cancellable_range
+from tests.cms.services.test_principal_range_lifecycle import lifecycle_range as lifecycle_range
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -30,6 +34,7 @@ _WORKSPACE_ID = 1
 pytestmark = pytest.mark.django_db(databases=["default"])
 
 _JOBS_NAMESPACE = "shifter-jobs"
+_DRAIN_LOGGER = "engine.management.commands.drain_provisioner_launch_outbox"
 
 
 class _ApiException(Exception):
@@ -48,6 +53,7 @@ def _make_fake_k8s_client() -> SimpleNamespace:
         V1OwnerReference=lambda **kwargs: SimpleNamespace(**kwargs),
         V1Container=lambda **kwargs: SimpleNamespace(**kwargs),
         V1PodSpec=lambda **kwargs: SimpleNamespace(**kwargs),
+        V1ResourceRequirements=lambda **kwargs: SimpleNamespace(**kwargs),
         V1ObjectMeta=lambda **kwargs: SimpleNamespace(**kwargs),
         V1PodTemplateSpec=lambda **kwargs: SimpleNamespace(**kwargs),
         V1JobSpec=lambda **kwargs: SimpleNamespace(**kwargs),
@@ -95,8 +101,8 @@ def _launched_command(k8s_boundary) -> list[str]:
 def _intent(request_id: str = "11111111-1111-1111-1111-111111111111"):
     from django.contrib.auth import get_user_model
 
-    from engine.launch_intents import enqueue_provisioner_launch
     from engine.models import ProvisionerLaunchIntent, Range, Request
+    from engine.services._launch.intents import enqueue_provisioner_launch
 
     user = get_user_model().objects.create_user(username=f"launcher-{request_id}@example.com")
     request = Request.objects.create(request_id=request_id, request_type="range", user=user)
@@ -136,6 +142,31 @@ def test_drainer_launches_canonical_command_and_marks_succeeded(settings, k8s_bo
     ]
     assert row.status == "SUCCEEDED"
     assert row.task_ref == f"{_JOBS_NAMESPACE}/pulumi-provisioner-job-1"
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("operation", ["provision", "destroy"])
+def test_legacy_dispatch_locks_and_launches_on_postgresql(settings, k8s_boundary, django_user_model, operation):
+    from engine.models import ProvisionerLaunchIntent, Range
+    from engine.services._launch.intents import enqueue_provisioner_launch
+
+    user = django_user_model.objects.create_user(username="synthetic-legacy-launcher")
+    native = Range.objects.create(
+        user=user,
+        workspace_id=_WORKSPACE_ID,
+        status=Range.Status.PROVISIONING if operation == "provision" else Range.Status.DESTROYING,
+    )
+    command = ["range", operation, "--range-id", str(native.pk), "--user-id", str(user.pk)]
+    ref = enqueue_provisioner_launch(command)
+    row = ProvisionerLaunchIntent.objects.get(intent_id=ref)
+    _configure_aws(settings)
+    k8s_boundary.batch_api.create_namespaced_job.return_value = _job("synthetic-legacy-job")
+
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+
+    row.refresh_from_db()
+    assert row.status == "SUCCEEDED"
+    assert _launched_command(k8s_boundary) == [*command, "--operation-id", str(row.operation_id)]
 
 
 def test_drainer_retries_failure_without_leaking_error_details(settings, k8s_boundary) -> None:
@@ -242,9 +273,9 @@ def test_missing_task_runner_configuration_retries_instead_of_acknowledging(sett
     assert row.attempts == 1
 
 
-def test_dlq_fails_only_the_current_range_operation(settings, k8s_boundary) -> None:
-    from engine.launch_intents import PROVISIONER_DISPATCH_FAILED
+def test_dlq_fails_only_the_current_range_operation(settings, k8s_boundary, caplog) -> None:
     from engine.models import Range, RangeEventOutbox
+    from engine.services._launch.dispatch_failure import PROVISIONER_DISPATCH_FAILED
 
     row = _intent()
     row.max_attempts = 1
@@ -252,7 +283,14 @@ def test_dlq_fails_only_the_current_range_operation(settings, k8s_boundary) -> N
     _configure_aws(settings)
     k8s_boundary.batch_api.create_namespaced_job.side_effect = RuntimeError("provider unavailable")
 
-    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+    with caplog.at_level(logging.WARNING, logger=_DRAIN_LOGGER):
+        call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+
+    # An exhausted launch needs attention, so it is logged at ERROR with the type only.
+    drain_records = [record for record in caplog.records if record.name == _DRAIN_LOGGER]
+    assert [record.levelno for record in drain_records] == [logging.ERROR]
+    assert "moved to DLQ" in drain_records[0].getMessage()
+    assert "provider unavailable" not in drain_records[0].getMessage()
 
     row.refresh_from_db()
     range_row = Range.objects.get(request__request_id="11111111-1111-1111-1111-111111111111")
@@ -292,8 +330,8 @@ def test_dlq_from_stale_generation_does_not_overwrite_newer_range_state(settings
 def test_dlq_fails_current_ngfw_instance_and_apps(settings, k8s_boundary) -> None:
     from django.contrib.auth import get_user_model
 
-    from engine.launch_intents import enqueue_provisioner_launch
     from engine.models import App, Instance, ProvisionerLaunchIntent, Request
+    from engine.services._launch.intents import enqueue_provisioner_launch
 
     request_id = uuid4()
     user = get_user_model().objects.create_user(username=f"launcher-{request_id}@example.com")
@@ -325,22 +363,38 @@ def test_dlq_fails_current_ngfw_instance_and_apps(settings, k8s_boundary) -> Non
 
 
 def test_reclaimed_lease_fences_stale_worker_result() -> None:
-    from engine.management.commands.drain_provisioner_launch_outbox import Command
     from engine.models import ProvisionerLaunchStatus
+    from engine.services._launch.outbox import _record_failure, claim_next_intent
 
     _intent()
-    claimed = Command._claim_next()
+    claimed = claim_next_intent()
     assert claimed is not None
     current = type(claimed).objects.get(pk=claimed.pk)
     current.status = ProvisionerLaunchStatus.SUCCEEDED
     current.next_attempt_at = current.next_attempt_at + timedelta(minutes=5)
     current.save(update_fields=["status", "next_attempt_at"])
 
-    Command()._record_failure(claimed, RuntimeError("late failure"))
+    _record_failure(claimed, RuntimeError("late failure"))
 
     current.refresh_from_db()
     assert current.status == ProvisionerLaunchStatus.SUCCEEDED
     assert current.attempts == 0
+
+
+def test_reclaimed_lease_fences_stale_worker_before_dispatch(settings, k8s_boundary) -> None:
+    """A reclaimed lease must block the provider effect, not only its result write."""
+    from engine.services._launch.outbox import claim_next_intent, launch_intent
+
+    _intent()
+    _configure_aws(settings)
+    claimed = claim_next_intent()
+    assert claimed is not None
+    type(claimed).objects.filter(pk=claimed.pk).update(next_attempt_at=claimed.next_attempt_at + timedelta(minutes=5))
+    k8s_boundary.batch_api.create_namespaced_job.return_value = _job("synthetic-stale-lease")
+
+    launch_intent(claimed)
+
+    k8s_boundary.batch_api.create_namespaced_job.assert_not_called()
 
 
 def test_drainer_rejects_forged_intent_without_authorized_domain_state(settings, k8s_boundary) -> None:
@@ -373,3 +427,85 @@ def test_drainer_rejects_stale_operation_generation_even_when_state_repeats(sett
     assert row.status == "PENDING"
     assert row.last_error == "ValueError"
     k8s_boundary.batch_api.create_namespaced_job.assert_not_called()
+
+
+def _deny_policy(monkeypatch) -> None:
+    """Make the fake policy provider deny every later decision."""
+    from shared.authorization import AuthorizationDecision, DecisionKind, port
+
+    denied = AuthorizationDecision(DecisionKind.DENIED, "policy_denied")
+    monkeypatch.setattr(port, "_provider_factory", lambda: SimpleNamespace(check=lambda _request: denied))
+
+
+def _omit_ceiling_action(_monkeypatch) -> None:
+    """Simulate a database owner who records a ceiling without the intent's action."""
+    from importlib import import_module
+
+    from django.db import connection
+
+    from engine.models import ProvisionerLaunchIntent
+
+    guard = import_module("engine.migrations.0092_launch_authority_guards")
+
+    def execute(statement):
+        with connection.cursor() as cursor:
+            cursor.execute(statement)
+
+    editor = SimpleNamespace(connection=connection, execute=execute)
+    intent = ProvisionerLaunchIntent.objects.get()
+    narrowed = sorted(set(intent.credential_ceiling_actions.splitlines()) - {intent.authority_action})
+    guard.remove_guard(None, editor)
+    try:
+        ProvisionerLaunchIntent.objects.filter(pk=intent.pk).update(credential_ceiling_actions="\n".join(narrowed))
+    finally:
+        guard.install_guard(None, editor)
+
+
+@pytest.mark.parametrize("change", ["none", "policy-denied", "ceiling-omits-action"])
+def test_drained_principal_launch_requires_initiator_policy_and_original_ceiling(
+    cancellable_range, k8s_boundary, monkeypatch, change
+) -> None:
+    """The real drain rechecks the initiator's policy and recorded ceiling before any Job."""
+    from engine.models import ProvisionerLaunchIntent
+
+    k8s_boundary.batch_api.create_namespaced_job.return_value = _job("synthetic-principal-launch")
+    {"none": lambda _patch: None, "policy-denied": _deny_policy, "ceiling-omits-action": _omit_ceiling_action}[change](
+        monkeypatch
+    )
+
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+
+    row = ProvisionerLaunchIntent.objects.get()
+    if change == "none":
+        assert (row.status, row.last_error) == ("SUCCEEDED", "")
+        k8s_boundary.batch_api.create_namespaced_job.assert_called_once()
+        return
+    assert row.status == "PENDING"
+    assert row.last_error == "PermissionError"
+    assert row.launched_at is None
+    k8s_boundary.batch_api.create_namespaced_job.assert_not_called()
+
+
+def test_retry_after_failed_launch_rechecks_the_revoked_initiator(cancellable_range, k8s_boundary) -> None:
+    """A retry is a new effect, so it cannot reuse the first attempt's admission."""
+    from engine.models import ProvisionerLaunchIntent
+    from management.models import ServiceCredentialAdmission
+
+    k8s_boundary.batch_api.create_namespaced_job.side_effect = RuntimeError("synthetic provider outage")
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+    row = ProvisionerLaunchIntent.objects.get()
+    assert (row.status, row.attempts, row.last_error) == ("PENDING", 1, "CloudTaskError")
+    assert k8s_boundary.batch_api.create_namespaced_job.call_count == 1
+
+    ServiceCredentialAdmission.objects.filter(uuid=row.credential_uuid).update(is_active=False)
+    ProvisionerLaunchIntent.objects.filter(pk=row.pk).update(next_attempt_at=timezone.now())
+    k8s_boundary.batch_api.create_namespaced_job.side_effect = None
+    k8s_boundary.batch_api.create_namespaced_job.return_value = _job("synthetic-revoked-retry")
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+
+    row.refresh_from_db()
+    assert row.status != "SUCCEEDED"
+    assert row.attempts == 2
+    assert row.last_error == "PermissionError"
+    assert row.launched_at is None
+    assert k8s_boundary.batch_api.create_namespaced_job.call_count == 1

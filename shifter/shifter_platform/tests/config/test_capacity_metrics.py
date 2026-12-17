@@ -25,13 +25,13 @@ def _reset_counter():
 
 
 class _FakeCloudWatch:
-    """Records put_metric_data calls; optionally raises to drive the fail path."""
+    """Records publish calls; optionally raises to drive the fail path."""
 
     def __init__(self, raises: Exception | None = None) -> None:
         self.calls: list[dict] = []
         self._raises = raises
 
-    def put_metric_data(self, **kwargs):
+    def publish(self, **kwargs):
         if self._raises is not None:
             raise self._raises
         self.calls.append(kwargs)
@@ -114,8 +114,8 @@ def test_emit_once_publishes_to_portal_capacity_namespace():
     assert emitter.emit_once() is True
     assert len(client.calls) == 1
     call = client.calls[0]
-    assert call["Namespace"] == capacity_metrics.NAMESPACE == "Shifter/PortalCapacity"
-    busy = next(m for m in call["MetricData"] if m["MetricName"] == "WorkerBusyRatio")
+    assert call["namespace"] == capacity_metrics.NAMESPACE == "Shifter/PortalCapacity"
+    busy = next(m for m in call["metric_data"] if m["MetricName"] == "WorkerBusyRatio")
     assert busy["Value"] == pytest.approx(1.0)
 
 
@@ -243,6 +243,6 @@ def test_build_emitter_enabled_starts_thread():
             time.sleep(0.02)
             waited += 0.02
         assert client.calls, "emitter thread did not publish an initial sample"
-        assert client.calls[0]["Namespace"] == capacity_metrics.NAMESPACE
+        assert client.calls[0]["namespace"] == capacity_metrics.NAMESPACE
     finally:
         emitter.stop()

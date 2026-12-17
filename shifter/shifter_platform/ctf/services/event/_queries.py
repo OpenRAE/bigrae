@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from django.db.models import Q, QuerySet
+from django.db.models import Q, QuerySet, Sum
 
-from ctf.models import CTFEvent
+from ctf.enums import ParticipantStatus
+from ctf.models import CTFEvent, CTFSubmission
+from ctf.services.authorization import is_ctf_platform_admin
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -34,8 +36,6 @@ def resolve_administrable_events(
     The owner join is eager and ordering is deterministic (``-event_start`` then
     ``id``) so paginated results are stable and free of an N+1 owner lookup.
     """
-    from ctf.services.authorization import is_ctf_platform_admin
-
     if is_ctf_platform_admin(user):
         queryset = CTFEvent.objects.all()
     else:
@@ -72,11 +72,6 @@ def get_event_stats(event: CTFEvent) -> dict[str, int]:
     Returns:
         Dictionary with event statistics.
     """
-    from django.db.models import Sum
-
-    from ctf.enums import ParticipantStatus
-    from ctf.models import CTFSubmission
-
     stats = {
         "participant_count": event.participants.count(),
         "registered_count": event.participants.filter(

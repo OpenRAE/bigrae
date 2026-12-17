@@ -3,13 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { missionControlKeys, useCancelRange, useCurrentRange, useLaunchRange } from "./mission-control";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 /** A provider wrapper bound to a fresh client the test can spy on. */
 function makeClientWrapper() {
@@ -27,9 +26,10 @@ beforeEach(() => {
 describe("missionControlKeys", () => {
   it("scopes every query key under the mission-control namespace", () => {
     expect(missionControlKeys.currentRange[0]).toBe("mission-control");
-    expect(missionControlKeys.history[0]).toBe("mission-control");
-    expect(missionControlKeys.agents[0]).toBe("mission-control");
-    expect(missionControlKeys.scenarios[0]).toBe("mission-control");
+    expect(missionControlKeys.historyAll[0]).toBe("mission-control");
+    expect(missionControlKeys.history()[0]).toBe("mission-control");
+    expect(missionControlKeys.agents()[0]).toBe("mission-control");
+    expect(missionControlKeys.scenarios()[0]).toBe("mission-control");
     expect(missionControlKeys.ngfwList[0]).toBe("mission-control");
   });
 });
@@ -41,9 +41,9 @@ describe("useCurrentRange", () => {
       range: null,
       connection_urls: [],
       raes_projection: null,
-      raes_participant_runtime: null,
       lifecycle: null,
       vpn_profile_available: false,
+      scenario_name: null,
     });
 
     const { wrapper } = makeClientWrapper();
@@ -75,7 +75,7 @@ describe("useCancelRange", () => {
     // test, otherwise the dashboard/history silently shows stale range state
     // after a lifecycle action (test-quality review, #1370).
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: missionControlKeys.currentRange });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: missionControlKeys.history });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: missionControlKeys.historyAll });
     // Never auto-retries a destructive lifecycle mutation.
     expect(result.current.failureCount).toBe(0);
   });
@@ -93,6 +93,6 @@ describe("useLaunchRange", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: missionControlKeys.currentRange });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: missionControlKeys.history });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: missionControlKeys.historyAll });
   });
 });

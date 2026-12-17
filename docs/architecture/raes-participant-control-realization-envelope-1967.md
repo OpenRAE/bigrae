@@ -4,7 +4,7 @@ Status: accepted architecture guidance; implementation not present
 
 Date: 2026-09-06
 
-Tracking issue: <https://github.com/Brad-Edwards/shifter/issues/1967>
+Tracking issue: <https://github.com/Brad-Edwards/bigrae/issues/1967>
 
 Portable authority: OpenRAE ADR-108 and
 `participant-control-composition/rev1` (PC-01 through PC-15), accepted at
@@ -74,9 +74,9 @@ the gap.
 
 ### Research basis and alternatives
 
-The [issue research record](https://github.com/Brad-Edwards/shifter/issues/1967#issuecomment-5555762123)
+The [issue research record](https://github.com/Brad-Edwards/bigrae/issues/1967#issuecomment-5555762123)
 contains the source inventory, methods, limitations and SDL lineage assessment;
-the [accepted-authority update](https://github.com/Brad-Edwards/shifter/issues/1967#issuecomment-5556555834)
+the [accepted-authority update](https://github.com/Brad-Edwards/bigrae/issues/1967#issuecomment-5556555834)
 supersedes its earlier status of #1068. These sources informed the selection:
 
 - The RAES SDL lineage ledger distinguishes Open Cyber Range authoring/model
@@ -199,7 +199,7 @@ own admitted authority, provider, crossing coverage and evidence.
 | Intervention | ADR-051 `CommunicationIntent` RAES provenance and CTF communication policy | Disclosure, external direction, and intervention remain distinct. A communication is not a control effect; an intervention needs the exact selected mapping and observed effect. |
 | Observation/readback | `OperationResultInbox`, Engine result applier, `Range`/`Instance` state, `RangeEventOutbox` | Provider completion is true only after the current generation's closed result is validated and its complete target state is observed. Queue/task acceptance is not effect success. |
 | RAES operation evidence | `RaesOperationRecord`, `shared.raes.operations`, `shared.raes.projections` | Reuse receipt/status/reference projections where the released contract permits; never add control semantics to JSON opportunistically. |
-| Participant history/evidence | `RaesParticipantRuntimeRecord` and reference-only projection helpers | These local sidecars are not a portable participant-control DTO or workflow store. Do not add control requests, approval state, provider payloads, or verdicts to them. |
+| Participant history and evidence | None. [ADR-074](../adr/074-retire-raes-participant-runtime-records.md) retired the local store. | The participant-control design uses no local participant-runtime record store. |
 | Durable command | `ProvisionerLaunchIntent`, immutable `OperationInput`, canonical command validator | Reuse one generation-fenced launch path. Do not add a control queue or pass RAES payloads in task arguments. |
 | Durable result | append-only `OperationResultInbox`, Engine-only applier | Reuse digest conflict, version, ownership, ordering, stale-generation, and result-shape checks. |
 | Audit | `shared.audit`; strict Engine result audit | Approval/intent audit must become strict and durable before effect. `AuditLog` remains evidence, never queue or approval workflow state. |
@@ -309,8 +309,7 @@ in Engine. Conformance verdicts come from the released checker and are
 referenced as version-pinned evidence, never locally reimplemented.
 The decision must not be hidden in
 `CommunicationIntent` JSON, `AuditLog` JSON, `Range.range_config`,
-`CTFScheduledTask.metadata`, a participant-runtime sidecar payload, frontend
-state, or task memory.
+`CTFScheduledTask.metadata`, frontend state, or task memory.
 
 The current CTF range-lifecycle API authorizes with `EventCapability.RANGES`,
 then its service calls CMS with `participant.user`. That target-owner
@@ -514,7 +513,7 @@ conformance evidence; none extends this profile by adding an enum member.
   Django actor or access account. Engine lifecycle terminology and a
   non-persisted `RunDescriptor` do not supply an active RAES episode/history cut.
 - Do not put portable DTOs, workflow history, provider state or budgets in
-  `RaesParticipantRuntimeRecord`, `RaesOperationRecord`,
+  `RaesOperationRecord`,
   `CommunicationIntent` JSON, `range_config`, task metadata or audit JSON.
 - Do not add a shadow runtime, executor, queue, event bus, outbox, audit table,
   evidence repository, provider plugin registry, config parser, error envelope

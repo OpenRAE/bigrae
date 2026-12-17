@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from config import GDCNetworkAccessConfig
-from gdc_range_networks import (
+from gdc.networks import (
     _compute_asset_ip_assignments,
     _compute_network_allocation,
     apply_range_networks,
@@ -56,8 +56,8 @@ class TestAllocationHelpers:
 
 
 class TestRangeNetworkProvisioning:
-    @patch("gdc_range_networks._build_kube_api_client", return_value=object())
-    @patch("gdc_range_networks.load_gdc_network_access_config")
+    @patch("gdc.networks._build_kube_api_client", return_value=object())
+    @patch("gdc.networks.load_gdc_network_access_config")
     def test_apply_range_networks_creates_namespace_network_and_nad(self, mock_access, mock_client_builder):
         core_api = MagicMock()
         custom_api = MagicMock()
@@ -75,7 +75,7 @@ class TestRangeNetworkProvisioning:
         )
 
         with patch(
-            "gdc_range_networks._import_kubernetes_modules",
+            "gdc.networks._import_kubernetes_modules",
             return_value=(None, fake_client_module, None, fake_api_exception),
         ):
             result = apply_range_networks(
@@ -121,8 +121,8 @@ class TestRangeNetworkProvisioning:
         }
         assert result["instances"] == []
 
-    @patch("gdc_range_networks._build_kube_api_client", return_value=object())
-    @patch("gdc_range_networks.load_gdc_network_access_config")
+    @patch("gdc.networks._build_kube_api_client", return_value=object())
+    @patch("gdc.networks.load_gdc_network_access_config")
     def test_destroy_range_networks_deletes_nad_network_and_namespace(self, mock_access, mock_client_builder):
         core_api = MagicMock()
         custom_api = MagicMock()
@@ -140,7 +140,7 @@ class TestRangeNetworkProvisioning:
         )
 
         with patch(
-            "gdc_range_networks._import_kubernetes_modules",
+            "gdc.networks._import_kubernetes_modules",
             return_value=(None, fake_client_module, None, fake_api_exception),
         ):
             destroy_range_networks(

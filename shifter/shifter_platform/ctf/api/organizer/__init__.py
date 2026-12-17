@@ -1,7 +1,6 @@
 """Canonical DRF organizer views for the CTF API.
 
-Proper DRF replacements for the transitional ``legacy_api_view`` wrappers: each
-view validates a request serializer, calls the authoritative ``ctf.services.*``
+Each view validates a request serializer, calls the authoritative ``ctf.services.*``
 facade, and returns a typed response serializer, so the ``/api/v1/ctf/`` surface
 carries real generated OpenAPI types for the SPA. Domain correctness
 (validation, ownership, state machine, range teardown) stays in the service
@@ -10,7 +9,7 @@ per-event ownership resolution.
 
 The views are split across cohesive modules (``events``, ``challenges``,
 ``attachments``, ``play``, ``participants``, ``moderation``, ``staff``, ``ranges``,
-``notifications``, ``scoreboard``) over the shared helpers in :mod:`ctf.api.organizer._base`. This
+``notifications``, ``scoreboard``, ``submissions``) over the shared helpers in :mod:`ctf.api.organizer._base`. This
 package re-exports every view class so ``ctf.api.urls`` and any other importer
 can reference them as ``organizer.<View>``.
 """
@@ -34,6 +33,7 @@ from ctf.api.organizer.challenges import (
     RemoveFlagView,
 )
 from ctf.api.organizer.content import EventContentRefreshView
+from ctf.api.organizer.content_images import ContentImageView, EventContentImagesView
 from ctf.api.organizer.events import (
     EventDetailView,
     EventListView,
@@ -60,24 +60,15 @@ from ctf.api.organizer.moderation import (
     ParticipantUnbanView,
     ParticipantUsernameView,
 )
-from ctf.api.organizer.notifications import (
-    EventEmailTemplateView,
-    NotificationCancelScheduleView,
-    NotificationListView,
-    NotificationSendView,
-    SendLoginInfoView,
-)
 from ctf.api.organizer.participants import (
     AssignBracketView,
     ParticipantDetailView,
     ParticipantImportView,
     ParticipantListView,
     ParticipantPasswordView,
-    ParticipantResendLoginInfoView,
 )
 from ctf.api.organizer.play import (
     RateChallengeView,
-    SubmissionListView,
     SubmitFlagView,
     UseHintView,
 )
@@ -85,7 +76,6 @@ from ctf.api.organizer.ranges import (
     EventRangeListView,
     EventRangeProvisionView,
     EventSpareProvisionView,
-    ParticipantRangeAccessView,
     ParticipantRangeDestroyView,
     ParticipantRangeProvisionView,
     ParticipantRangeRecoverView,
@@ -93,13 +83,17 @@ from ctf.api.organizer.ranges import (
     ParticipantRangeStartView,
     ParticipantRangeStatusView,
     ParticipantRangeStopView,
-    ParticipantVpnProfileView,
+)
+from ctf.api.organizer.registration import (
+    PublicRegistrationDispositionView,
+    PublicRegistrationRequestListView,
 )
 from ctf.api.organizer.scoreboard import (
     OrganizerScoreboardView,
     ScoreTimelineView,
 )
 from ctf.api.organizer.staff import EventOwnershipTransferView, EventStaffMemberView, EventStaffView
+from ctf.api.organizer.submissions import EventSubmissionSearchView
 from ctf.api.organizer.transfer import (
     ChallengeExportView,
     ChallengeImportView,
@@ -120,11 +114,12 @@ __all__ = [
     "ChallengeImportView",
     "ChallengeListView",
     "ChallengePrerequisitesView",
+    "ContentImageView",
     "EventAnalyticsView",
     "EventCleanupControlView",
+    "EventContentImagesView",
     "EventContentRefreshView",
     "EventDetailView",
-    "EventEmailTemplateView",
     "EventLifecycleView",
     "EventListView",
     "EventOwnershipTransferView",
@@ -136,14 +131,12 @@ __all__ = [
     "EventSpareProvisionView",
     "EventStaffMemberView",
     "EventStaffView",
+    "EventSubmissionSearchView",
     "EventTasksView",
     "EventWebhooksView",
     "FileDownloadView",
     "ForceDeleteEventView",
     "HintDeleteView",
-    "NotificationCancelScheduleView",
-    "NotificationListView",
-    "NotificationSendView",
     "OrganizerScoreboardView",
     "ParticipantAwardsView",
     "ParticipantBanView",
@@ -153,7 +146,6 @@ __all__ = [
     "ParticipantImportView",
     "ParticipantListView",
     "ParticipantPasswordView",
-    "ParticipantRangeAccessView",
     "ParticipantRangeDestroyView",
     "ParticipantRangeProvisionView",
     "ParticipantRangeRecoverView",
@@ -162,20 +154,23 @@ __all__ = [
     "ParticipantRangeStatusView",
     "ParticipantRangeStopView",
     "ParticipantRequalifyView",
-    "ParticipantResendLoginInfoView",
     "ParticipantRoleView",
     "ParticipantUnbanView",
     "ParticipantUsernameView",
     "ParticipantVpnProfileView",
     "PrerequisiteDeleteView",
+    "PublicRegistrationDispositionView",
+    "PublicRegistrationRequestListView",
     "RateChallengeView",
     "RemoveFlagView",
     "ScenarioListView",
     "ScoreTimelineView",
-    "SendLoginInfoView",
-    "SubmissionListView",
     "SubmitFlagView",
     "TaskRunNowView",
+    "TeamCaptainView",
     "UseHintView",
     "WebhookDetailView",
 ]
+
+from ctf.api.organizer.teams import TeamCaptainView
+from ctf.api.organizer.vpn import ParticipantVpnProfileView

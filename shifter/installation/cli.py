@@ -32,6 +32,11 @@ name.
 artifact: ``contract export`` regenerates the committed artifact from the Pydantic contract
 and registry, and ``contract check`` runs the drift, breaking-change, and registry-
 conformance gates (also enforced in the ``installation`` test lane).
+
+``gcp-release-manifest`` (#2571) writes the validated ``bigrae.gcp-release.v1`` manifest
+to standard output. The release-driven GCP deploy command consumes it: one source
+revision and the exact image identity of each control-plane image. The command opens no
+output file. The caller selects the destination with a shell redirect.
 """
 
 from __future__ import annotations
@@ -43,8 +48,9 @@ from pathlib import Path
 
 from .cli_parser import build_parser
 from .doctor import CheckScope, CheckStatus, DoctorReport, run_doctor
-from .errors import InstallationConfigError
-from .loader import load_root_config
+from .errors import ConfigIssue, InstallationConfigError
+from .gcp_release import build_release_manifest, render_release_manifest
+from .loader import default_root_config_path, load_root_config
 from .publication import (
     ARTIFACT_PATH,
     build_contract_artifact,
@@ -53,10 +59,10 @@ from .publication import (
     version_snapshot_path,
 )
 from .render import (
+    render_capacity_projection,
     render_cloud_provider_tfvars,
+    render_gcp_range_telemetry_env,
     render_mission_control_lease_env,
-    render_model_access_catalog,
-    render_model_access_env,
     render_tfvars,
     render_warm_pool_env,
 )
@@ -65,6 +71,7 @@ from .scaffold import ScaffoldError, available_backends, scaffold_config
 
 
 def _cmd_validate(path_str: str) -> int:
+    """Validate the installation root config at ``path_str``; return the process exit code."""
     config_path = Path(path_str)
     try:
         config = load_root_config(config_path)
@@ -152,19 +159,32 @@ def _cmd_render_mission_control_lease_env(path_str: str, output: str | None) -> 
     )
 
 
-def _cmd_render_model_access(path_str: str, output: str | None, *, catalog: bool) -> int:
-    """Render the mounted model-access artifact or its bounded env references."""
+def _cmd_render_gcp_range_telemetry_env(path_str: str, output: str | None) -> int:
+    """Render the ``GCP_RANGE_TELEMETRY_POLICY_JSON`` runtime env line for ``path_str``."""
     config_path = Path(path_str)
     try:
         config = load_root_config(config_path)
+        rendered = render_gcp_range_telemetry_env(config)
     except InstallationConfigError as exc:
         print(f"{config_path}: invalid", file=sys.stderr)
         for issue in exc.issues:
             print(f"  - {issue.render()}", file=sys.stderr)
         return 1
-    rendered = render_model_access_catalog(config) if catalog else render_model_access_env(config)
-    what = "model-access catalog" if catalog else "model-access runtime env"
-    return _emit_rendered(rendered, output, config.backend, what=what)
+    return _emit_rendered(rendered, output, config.backend, what="GCP range telemetry runtime env")
+
+
+def _cmd_render_capacity(path_str: str, output: str | None, projection: str) -> int:
+    """Render a selected GCP capacity profile for one closed consumer."""
+    config_path = Path(path_str)
+    try:
+        config = load_root_config(config_path)
+        rendered = render_capacity_projection(config, projection)  # type: ignore[arg-type]
+    except InstallationConfigError as exc:
+        print(f"{config_path}: invalid", file=sys.stderr)
+        for issue in exc.issues:
+            print(f"  - {issue.render()}", file=sys.stderr)
+        return 1
+    return _emit_rendered(rendered, output, config.backend, what=f"capacity {projection} JSON")
 
 
 def _cmd_runtime_inventory(repo_root_str: str, *, check: bool) -> int:
@@ -291,6 +311,90 @@ def _cmd_contract(contract_command: str | None, output: str | None, parser: argp
     return 2
 
 
+def _release_images(items: list[str]) -> dict[str, str]:
+    """Return the ``--image NAME=IDENTITY`` values by name.
+
+    Raises ``InstallationConfigError`` for a malformed value or a repeated name.
+    """
+    images: dict[str, str] = {}
+    for item in items:
+        name, separator, identity = item.partition("=")
+        if not separator or not name or not identity:
+            issue = ConfigIssue("--image", "must be NAME=REPOSITORY@sha256:DIGEST")
+            raise InstallationConfigError([issue], subject="release manifest arguments")
+        if name in images:
+            issue = ConfigIssue(f"release.images.{name}", "is named more than once")
+            raise InstallationConfigError([issue], subject="release manifest arguments")
+        images[name] = identity
+    return images
+
+
+_RELEASE_MANIFEST_SUBJECT = "GCP release manifest"
+
+
+def _base_images(pairs: list[str]) -> dict[str, str]:
+    """Parse ``ROLE=IDENTITY`` base image arguments; a repeated role is an error."""
+    images: dict[str, str] = {}
+    for pair in pairs:
+        role, separator, identity = pair.partition("=")
+        if not separator or role in images:
+            raise InstallationConfigError(
+                [ConfigIssue("release.base_images", f"invalid or repeated --base-image {role!r}")],
+                subject=_RELEASE_MANIFEST_SUBJECT,
+            )
+        images[role] = identity
+    return images
+
+
+def _authorization_model(from_stdin: bool) -> dict[str, object] | None:
+    """Read the authorization model JSON from standard input, when requested.
+
+    Like the manifest output, the model input uses a shell redirect: the command
+    opens no caller-named file.
+    """
+    if not from_stdin:
+        return None
+    try:
+        model = json.loads(sys.stdin.read())
+    except (OSError, json.JSONDecodeError):
+        raise InstallationConfigError(
+            [ConfigIssue("release.authorization_model", "standard input is not authorization model JSON")],
+            subject=_RELEASE_MANIFEST_SUBJECT,
+        ) from None
+    if not isinstance(model, dict):
+        raise InstallationConfigError(
+            [ConfigIssue("release.authorization_model", "the authorization model must be a JSON object")],
+            subject=_RELEASE_MANIFEST_SUBJECT,
+        )
+    return model
+
+
+def _cmd_gcp_release_manifest(args: argparse.Namespace) -> int:
+    """Write one validated GCP release manifest from explicit image identities to stdout."""
+    try:
+        manifest = build_release_manifest(
+            version=args.version,
+            source_revision=args.source_revision,
+            chart_version=args.chart_version,
+            images=_release_images(args.image),
+            base_images=_base_images(args.base_image),
+            authorization_model=_authorization_model(args.authorization_model_stdin),
+        )
+    except InstallationConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    sys.stdout.write(render_release_manifest(manifest))
+    return 0
+
+
+def _default_config_path() -> str:
+    """Select the canonical default, rejecting conflicting compatibility input."""
+    selected = default_root_config_path()
+    if selected.name == "shifter.yaml":
+        print("shifter.yaml is deprecated; use bigrae.yaml", file=sys.stderr)
+    return str(selected)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the shifter-config command-line interface."""
 
@@ -299,6 +403,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
+    if hasattr(args, "path") and args.path is None:
+        try:
+            args.path = _default_config_path()
+        except InstallationConfigError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    return _dispatch(args, parser)
+
+
+def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Dispatch parsed input after default-path resolution has succeeded."""
     if args.command == "validate":
         exit_code = _cmd_validate(args.path)
     elif args.command == "render":
@@ -307,12 +422,12 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = _cmd_render_runtime(args.path, args.output)
     elif args.command == "render-warm-pool-env":
         exit_code = _cmd_render_warm_pool_env(args.path, args.output)
+    elif args.command == "render-gcp-range-telemetry-env":
+        exit_code = _cmd_render_gcp_range_telemetry_env(args.path, args.output)
     elif args.command == "render-mission-control-lease-env":
         exit_code = _cmd_render_mission_control_lease_env(args.path, args.output)
-    elif args.command == "render-model-access-catalog":
-        exit_code = _cmd_render_model_access(args.path, args.output, catalog=True)
-    elif args.command == "render-model-access-env":
-        exit_code = _cmd_render_model_access(args.path, args.output, catalog=False)
+    elif args.command == "render-capacity":
+        exit_code = _cmd_render_capacity(args.path, args.output, args.projection)
     elif args.command == "runtime-inventory":
         exit_code = _cmd_runtime_inventory(args.repo_root, check=args.check)
     elif args.command == "init":
@@ -321,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = _cmd_doctor(args.path, args.repo_root, args.checks, as_json=args.as_json)
     elif args.command == "contract":
         exit_code = _cmd_contract(args.contract_command, getattr(args, "output", None), parser)
+    elif args.command == "gcp-release-manifest":
+        exit_code = _cmd_gcp_release_manifest(args)
     else:
         parser.print_help(sys.stderr)  # pragma: no cover - argparse rejects unknown subcommands first
         exit_code = 2

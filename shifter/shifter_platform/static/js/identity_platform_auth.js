@@ -1,4 +1,4 @@
-// Identity Platform corporate sign-in / registration.
+// Identity Platform corporate sign-in.
 //
 // Uses the Firebase modular Web SDK (loaded from the version-pinned gstatic CDN)
 // rather than the compat build: the compat namespace ships PhoneMultiFactorGenerator
@@ -10,10 +10,9 @@ import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebase
 import {
     getAuth,
     setPersistence,
-    browserSessionPersistence,
+    inMemoryPersistence,
     onAuthStateChanged,
     signInWithEmailAndPassword,
-    createUserWithEmailAndPassword,
     signOut,
     reload,
     sendEmailVerification,
@@ -63,33 +62,30 @@ if (configScript) {
               projectId: config.projectId,
           });
     const auth = getAuth(app);
+    if (config.tenantId) auth.tenantId = config.tenantId;
 
     let handlingAuthState = false;
     let pendingTotpSecret = null;
     let pendingResolver = null;
     let pendingVerificationEmail = "";
-    // "signin" collects existing credentials; "register" provisions a new
-    // corporate account via createUserWithEmailAndPassword.
-    let authMode = "signin";
 
-    const sections = {
-        auth: document.getElementById("identity-auth-section"),
-        verifyEmail: document.getElementById("identity-verify-email-section"),
-        enrollTotp: document.getElementById("identity-totp-enrollment-section"),
-        signinTotp: document.getElementById("identity-totp-signin-section"),
-    };
+    const sections = new Map([
+        ["auth", document.getElementById("identity-auth-section")],
+        ["verifyEmail", document.getElementById("identity-verify-email-section")],
+        ["enrollTotp", document.getElementById("identity-totp-enrollment-section")],
+        ["signinTotp", document.getElementById("identity-totp-signin-section")],
+    ]);
     const banner = document.getElementById("auth-banner");
 
     const authForm = document.getElementById("identity-auth-form");
     const emailInput = document.getElementById("identity-email");
     const passwordInput = document.getElementById("identity-password");
     const submitButton = document.getElementById("identity-auth-submit");
-    const modeToggle = document.getElementById("identity-auth-mode-toggle");
     const formTitle = document.getElementById("identity-auth-title");
 
     function setVisibleSection(key) {
-        Object.values(sections).forEach((section) => section.classList.remove("visible"));
-        const targetSection = sections[key];
+        sections.forEach((section) => section.classList.remove("visible"));
+        const targetSection = sections.get(key);
         if (!targetSection) {
             throw new Error(`Unknown auth section: ${key}`);
         }
@@ -128,10 +124,6 @@ if (configScript) {
                 return "Incorrect email or password.";
             case "auth/user-disabled":
                 return "This account is disabled. Contact an administrator.";
-            case "auth/email-already-in-use":
-                return "An account already exists for this email. Switch to sign in.";
-            case "auth/weak-password":
-                return "Choose a stronger password (at least six characters).";
             case "auth/invalid-email":
                 return "Enter a valid email address.";
             case "auth/too-many-requests":
@@ -168,7 +160,14 @@ if (configScript) {
             }
             throw new Error("session_exchange_failed");
         }
-        globalThis.location.assign(resolveRedirectDestination(body.redirect_url, config.dashboardUrl));
+        // The portal session now carries this sign-in. End the provider session
+        // so that this tab cannot mint a new portal session later (for example
+        // after the idle timeout) without a fresh password and TOTP sign-in.
+        try {
+            await signOut(auth);
+        } finally {
+            globalThis.location.assign(resolveRedirectDestination(body.redirect_url, config.dashboardUrl));
+        }
     }
 
     async function sendVerification(user) {
@@ -304,23 +303,11 @@ if (configScript) {
         }
     }
 
-    function renderAuthMode() {
-        if (authMode === "register") {
-            formTitle.textContent = "Create your account";
-            submitButton.textContent = "Create account";
-            modeToggle.textContent = "Already have an account? Sign in";
-            passwordInput.setAttribute("autocomplete", "new-password");
-        } else {
-            formTitle.textContent = "Sign in";
-            submitButton.textContent = "Sign in";
-            modeToggle.textContent = "Need an account? Create one";
-            passwordInput.setAttribute("autocomplete", "current-password");
-        }
-    }
-
     function showAuthForm() {
         setVisibleSection("auth");
-        renderAuthMode();
+        formTitle.textContent = "Sign in";
+        submitButton.textContent = "Sign in";
+        passwordInput.setAttribute("autocomplete", "current-password");
     }
 
     async function submitCredentials() {
@@ -333,11 +320,7 @@ if (configScript) {
 
         submitButton.disabled = true;
         try {
-            if (authMode === "register") {
-                await createUserWithEmailAndPassword(auth, email, password);
-            } else {
-                await signInWithEmailAndPassword(auth, email, password);
-            }
+            await signInWithEmailAndPassword(auth, email, password);
             // Success drives onAuthStateChanged -> handleAuthenticatedUser, which
             // owns email-verification and MFA enrollment. A sign-in for an account
             // that already has a second factor rejects here with the resolver.
@@ -355,15 +338,17 @@ if (configScript) {
         }
     }
 
-    // Set session persistence BEFORE registering the auth-state observer so the
-    // first auth-state event already uses SESSION (not the default LOCAL)
-    // persistence -- a deliberate security choice. A named async setup function
+    // Set in-memory persistence BEFORE registering the auth-state observer so the
+    // first auth-state event already uses it (not the default LOCAL persistence)
+    // -- a deliberate security choice: no provider session survives a reload or
+    // navigation, so a stored session cannot silently start a new portal
+    // session after the portal session ends. A named async setup function
     // preserves that ordering without a module-level `await`: this
     // `<script type="module">` entry point is transpiled to CommonJS by the
     // jsdom test harness, which cannot represent top-level await, so S7785
     // (prefer top-level await) is unsatisfiable here without breaking the suite.
     async function initSessionPersistenceAndObserver() {
-        await setPersistence(auth, browserSessionPersistence);
+        await setPersistence(auth, inMemoryPersistence);
         onAuthStateChanged(auth, (user) => {
             if (user) {
                 void handleAuthenticatedUser(user, false);
@@ -376,12 +361,9 @@ if (configScript) {
         event.preventDefault();
         void submitCredentials();
     });
-    modeToggle.addEventListener("click", () => {
-        authMode = authMode === "register" ? "signin" : "register";
-        clearBanner();
-        renderAuthMode();
-        emailInput.focus();
-    });
+    // The template renders the button disabled so that the browser cannot
+    // submit the form natively before this handler exists.
+    submitButton.disabled = false;
     document.getElementById("identity-totp-enrollment-submit").addEventListener("click", () => {
         void completeTotpEnrollment();
     });

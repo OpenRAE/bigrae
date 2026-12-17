@@ -1,17 +1,16 @@
 import type { ReactNode } from "react";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ApiError } from "./errors";
 import { bootstrapKey, useBootstrap } from "./bootstrap";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 /** A wrapper whose client keeps default retry, so the hook's own retry:false is
  * what is under test (not a client-level override). */

@@ -6,8 +6,9 @@ import pytest
 from django.contrib.auth.models import Permission, User
 
 from engine.models import PreparationAttempt, PreparationOperation
-from engine.services import cancel_artifact_preparation, request_artifact_preparation
+from engine.services import cancel_artifact_preparation
 from shared.exceptions import ValidationError
+from tests.engine.services._preparation_fixtures import request_artifact_preparation
 from tests.engine.services.test_preparation_adapters import administrator, grant
 from tests.shared.raes.test_preparation_contract import manifest_payload, requirement_payload
 from tests.shared.raes.test_preparation_inputs import bound_input_fixture
@@ -19,15 +20,19 @@ __all__ = ["administrator", "grant"]
 @pytest.fixture
 def installed(administrator, grant):
     from engine.services import install_preparation_adapter
+    from tests.engine.services._preparation_fixtures import native_credential
 
-    return install_preparation_adapter(administrator, grant.pk, manifest_payload())
+    return install_preparation_adapter(native_credential(administrator), grant.pk, manifest_payload())
 
 
 @pytest.fixture
-def operator():
+def operator(monkeypatch):
+    from tests.engine.services._preparation_fixtures import native_credential, preparation_policy
+
+    preparation_policy(monkeypatch)
     actor = User.objects.create_user(username="preparation-operator")
     actor.user_permissions.add(Permission.objects.get(codename="prepare_artifacts"))
-    return actor
+    return native_credential(actor)
 
 
 def package_input():
@@ -40,17 +45,6 @@ def package_input():
         "specification_id": "example-image",
         "input_bindings": [bound_input_fixture().model_dump(mode="json")],
     }
-
-
-def test_admitted_output_is_reused_without_worker_or_foreign_operation_disclosure(operator, installed, monkeypatch):
-    from tests.shared.raes.test_prepared_inventory import inventory_fixture
-
-    requirement, owned = inventory_fixture()
-    raw = dict(package_input(), requirement=requirement.model_dump(mode="json"))
-    monkeypatch.setattr("engine.services._raes_image.list_backend_artifacts", lambda **_: [owned])
-    result = request_artifact_preparation(operator, installed.id, raw)
-    assert result.state == "available" and result.reused and result.id is None
-    assert not PreparationAttempt.objects.exists() and not PreparationOperation.objects.exists()
 
 
 def test_oversized_combined_input_is_rejected_before_queuing(operator, installed, grant):
@@ -81,6 +75,8 @@ def test_multi_input_package_is_rejected_before_queuing(operator, installed):
 
 
 def test_preparation_is_separate_from_ranges_and_retries_converge(operator, installed):
+    from shared.models import AuditLog
+
     first = request_artifact_preparation(operator, installed.id, package_input())
     retry = request_artifact_preparation(operator, installed.id, package_input())
     assert first.id == retry.id
@@ -91,6 +87,8 @@ def test_preparation_is_separate_from_ranges_and_retries_converge(operator, inst
     assert attempt.phase == "verify-inputs"
     assert attempt.input["adapter"]["worker_image"].endswith("b" * 64)
     assert attempt.input["package"]["package_digest"] == "sha256:" + "3" * 64
+    event = AuditLog.objects.filter(entity_type="artifact_preparation").latest("timestamp")
+    assert event.entity_ref == str(first.id)
 
 
 @pytest.mark.parametrize("failure", ["missing", "identity", "untrusted"])
@@ -116,8 +114,9 @@ def test_staff_cannot_request_without_explicit_preparation_permission(installed)
 
 def test_disabled_adapter_cannot_start_a_new_operation(operator, administrator, installed):
     from engine.services import set_preparation_adapter_state
+    from tests.engine.services._preparation_fixtures import native_credential
 
-    set_preparation_adapter_state(administrator, installed.id, "disabled")
+    set_preparation_adapter_state(native_credential(administrator), installed.id, "disabled")
     with pytest.raises(ValidationError):
         request_artifact_preparation(operator, installed.id, package_input())
     assert not PreparationAttempt.objects.exists()
@@ -148,7 +147,9 @@ def test_request_pins_manifest_and_grant_even_after_retirement(operator, adminis
     request = request_artifact_preparation(operator, installed.id, package_input())
     attempt = PreparationAttempt.objects.get(operation_id=request.id)
     immutable = attempt.input
-    set_preparation_adapter_state(administrator, installed.id, "retired")
+    from tests.engine.services._preparation_fixtures import native_credential
+
+    set_preparation_adapter_state(native_credential(administrator), installed.id, "retired")
     attempt.refresh_from_db()
     assert attempt.input == immutable
     assert attempt.input["manifest_digest"] == installed.manifest_digest
@@ -191,7 +192,9 @@ def test_grant_replacement_does_not_reset_scope_budget(operator, administrator, 
         active=True,
     )
     manifest = dict(manifest_payload(), version="2")
-    adapter = install_preparation_adapter(administrator, replacement.pk, manifest)
+    from tests.engine.services._preparation_fixtures import native_credential
+
+    adapter = install_preparation_adapter(native_credential(administrator), replacement.pk, manifest)
     with pytest.raises(ValidationError, match="capacity"):
         request_artifact_preparation(operator, adapter.id, package_input())
 
@@ -207,7 +210,7 @@ def test_mutated_adapter_record_cannot_authorize_new_work(operator, installed):
 
 
 def test_explicit_retry_waits_for_cleanup_and_fences_the_previous_attempt(operator, installed):
-    from engine.services._preparation_operations import retry_artifact_preparation
+    from engine.services._preparation.operations import retry_artifact_preparation
 
     requested = request_artifact_preparation(operator, installed.id, package_input())
     previous = PreparationAttempt.objects.get(operation_id=requested.id)

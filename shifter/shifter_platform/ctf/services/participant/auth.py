@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from django.contrib.auth import get_user_model
 
+from ctf.services.participant.queries import live_participant_for_user
 from management.services import is_temporary_ctf_account
 
 if TYPE_CHECKING:
@@ -41,8 +42,6 @@ def authenticate_ctf_participant(username: str | None, password: str | None) -> 
         user = None
     if user is None or not user.check_password(password):
         return None
-
-    from ctf.services.participant.accounts import live_participant_for_user
 
     is_live_ctf_participant = (
         user.is_active and is_temporary_ctf_account(user) and live_participant_for_user(user) is not None

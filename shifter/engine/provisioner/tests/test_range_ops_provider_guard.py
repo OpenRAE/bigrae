@@ -1,12 +1,14 @@
-"""Tests for provider-aware range lifecycle behavior in range_ops.py."""
+"""Tests for provider-aware range lifecycle behavior in the range_ops package."""
 
 import json
 from unittest.mock import patch
 
+import psycopg
 import pytest
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
-from range_ops import get_range_instance_ids, run_range_pause, run_range_resume
+from range_ops import run_range_pause, run_range_resume
+from range_ops._classify import get_range_instance_ids
 from range_ops._pause_resume import UnsupportedRangeLifecycleError
 
 _OPERATION_ID = "44444444-4444-4444-4444-444444444444"
@@ -14,7 +16,7 @@ _OPERATION_ID = "44444444-4444-4444-4444-444444444444"
 
 def _assert_terminal_failure_reported(
     mock_cursor, *, operation: str, reason_code: str = "cloud_operation_failed"
-) -> None:
+) -> dict:
     """Assert the operation reported a terminal failure to the result inbox.
 
     ADR-043 phase 4 (#1836): the applier is the authoritative writer, so a failed
@@ -35,6 +37,41 @@ def _assert_terminal_failure_reported(
     assert params[6] == ResultStep.RANGE_TERMINAL_FAILED
     payload = json.loads(params[9])["payload"]
     assert payload["reason_code"] == reason_code
+    return payload
+
+
+class TestResumeNgfwStartFailure:
+    """A failed NGFW start reports authored text, never the raw exception text (ADR-043-R5)."""
+
+    def test_driver_error_text_stays_out_of_the_terminal_diagnostic(self, mock_psycopg_connect, monkeypatch):
+        for key, value in {
+            "DB_HOST": "127.0.0.1",
+            "DB_USER": "shifter_app",
+            "DB_NAME": "shifter",
+            "DB_PASSWORD": "local-dev-password",
+            "CLOUD_REGION": "us-east-2",
+        }.items():
+            monkeypatch.setenv(key, value)
+        _connect, _conn, cursor = mock_psycopg_connect
+        request_id = "88888888-8888-4888-8888-888888888888"
+        vm_state = {
+            "cloud_provider": "gcp",
+            "asset_type": "vm_runtime_vm",
+            "instance_id": "range-42-vm-123",
+            "provider_metadata": {"gcp": {"namespace": "range-42", "vm_name": "range-42-vm-123"}},
+        }
+        # Range row, then the NGFW lookup fails at the database driver.
+        cursor.fetchone.side_effect = [
+            (request_id, 42, 7, {}, None, "paused", "gdc", "live_fire", None, ""),
+            psycopg.OperationalError("synthetic-driver-detail"),
+        ]
+        cursor.fetchall.return_value = [("vm-instance-uuid-123", vm_state, "victim", "win-target")]
+
+        with pytest.raises(RuntimeError, match=r"^NGFW start failed \(OperationalError\)$"):
+            run_range_resume(request_id, operation_id=_OPERATION_ID)
+
+        payload = _assert_terminal_failure_reported(cursor, operation="resume")
+        assert payload["diagnostic"] == "NGFW start failed (OperationalError)"
 
 
 class TestRangeInstanceClassification:
@@ -66,7 +103,7 @@ class TestRangeInstanceClassification:
             ),
         ]
 
-        with patch("range_ops.get_db_connection") as mock_get_db_connection:
+        with patch("range_ops._classify.get_db_connection") as mock_get_db_connection:
             conn = mock_get_db_connection.return_value.__enter__.return_value
             cursor = conn.cursor.return_value.__enter__.return_value
             cursor.fetchall.return_value = rows
@@ -108,7 +145,7 @@ class TestRangeInstanceClassification:
             )
         ]
 
-        with patch("range_ops.get_db_connection") as mock_get_db_connection:
+        with patch("range_ops._classify.get_db_connection") as mock_get_db_connection:
             conn = mock_get_db_connection.return_value.__enter__.return_value
             cursor = conn.cursor.return_value.__enter__.return_value
             cursor.fetchall.return_value = rows
@@ -120,11 +157,11 @@ class TestRangeInstanceClassification:
 class TestGcpRangeLifecycle:
     """A range whose mix is not losslessly pausable (pod-backed) fails closed (#614)."""
 
-    @patch("range_ops.update_range_status")
-    @patch("range_ops.pause_ngfw_for_range")
-    @patch("range_ops._update_instance_statuses")
-    @patch("range_ops.get_range_instance_ids")
-    @patch("range_ops.get_range_data_by_request_id")
+    @patch("db.core.update_range_status")
+    @patch("range_ops._pause_resume.pause_ngfw_for_range")
+    @patch("range_ops._pause_resume._update_instance_statuses")
+    @patch("range_ops._pause_resume.get_range_instance_ids")
+    @patch("range_ops._pause_resume.get_range_data_by_request_id")
     def test_run_range_pause_fails_for_gcp_assets(
         self,
         mock_range_data,
@@ -136,7 +173,7 @@ class TestGcpRangeLifecycle:
         monkeypatch,
     ):
         for key, value in {
-            "DB_HOST": "test-db",
+            "DB_HOST": "127.0.0.1",
             "DB_USER": "shifter_app",
             "DB_NAME": "shifter",
             "DB_PASSWORD": "local-dev-password",
@@ -199,11 +236,11 @@ class TestGcpRangeLifecycle:
         mock_update_range.assert_not_called()
         _assert_terminal_failure_reported(_cursor, operation="pause", reason_code="unsupported_capability")
 
-    @patch("range_ops.update_range_status")
-    @patch("range_ops.ensure_ngfw_running")
-    @patch("range_ops._update_instance_statuses")
-    @patch("range_ops.get_range_instance_ids")
-    @patch("range_ops.get_range_data_by_request_id")
+    @patch("db.core.update_range_status")
+    @patch("range_ops._pause_resume.ensure_ngfw_running")
+    @patch("range_ops._pause_resume._update_instance_statuses")
+    @patch("range_ops._pause_resume.get_range_instance_ids")
+    @patch("range_ops._pause_resume.get_range_data_by_request_id")
     def test_run_range_resume_fails_for_gcp_assets(
         self,
         mock_range_data,
@@ -215,7 +252,7 @@ class TestGcpRangeLifecycle:
         monkeypatch,
     ):
         for key, value in {
-            "DB_HOST": "test-db",
+            "DB_HOST": "127.0.0.1",
             "DB_USER": "shifter_app",
             "DB_NAME": "shifter",
             "DB_PASSWORD": "local-dev-password",

@@ -3,42 +3,91 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import TYPE_CHECKING, cast
 
+from django.conf import settings
+from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import PasswordChangeForm
+from django.core.cache import caches
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
+from ctf.services import authenticate_ctf_participant
+from ctf.services.participant.credentials import participant_password_is_reused
+from management.services import is_temporary_ctf_account, set_ctf_password_change_required
+from shared.audit import get_client_ip
 from shared.rate_limit import consume_fixed_window
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from django.http import HttpRequest
 
+logger = logging.getLogger(__name__)
+
 _CTF_LOGIN_TEMPLATE = "ctf/participant/login.html"
 _CTF_CHANGE_CREDENTIAL_TEMPLATE = "ctf/participant/change_password.html"
 
 
-def _ctf_login_rate_limited(request: HttpRequest, username: str) -> tuple[bool, int]:
-    """Charge account/source login budgets without retaining raw identifiers."""
-    from django.conf import settings
-    from django.core.cache import caches
-
-    from shared.audit import get_client_ip
-
+def _ctf_login_budgets(request: HttpRequest, username: str) -> tuple[tuple[tuple[str, int], ...], int]:
+    """Return the account and source budget keys with their maxima, without raw identifiers."""
     window = int(getattr(settings, "CTF_LOGIN_RATE_LIMIT_WINDOW_SECONDS", 300))
     account_maximum = int(getattr(settings, "CTF_LOGIN_RATE_LIMIT_MAX", 5))
     source_maximum = int(getattr(settings, "CTF_LOGIN_SOURCE_RATE_LIMIT_MAX", 100))
     account_key = hashlib.sha256(username.strip().lower().encode()).hexdigest()[:24]
     source = str(get_client_ip(request) or "unknown")
     source_key = hashlib.sha256(source.encode()).hexdigest()[:24]
+    budgets = (
+        (f"ctf-login:account:{account_key}", account_maximum),
+        (f"ctf-login:source:{source_key}", source_maximum),
+    )
+    return budgets, window
+
+
+def _ctf_login_rate_limited(request: HttpRequest, username: str) -> tuple[bool, int]:
+    """Return whether a failed-attempt budget is exhausted. Reading charges nothing.
+
+    Only failed attempts consume a budget (see ``_charge_failed_ctf_login``), so
+    participants who share one venue address can all sign in (#2973).
+    """
+    budgets, window = _ctf_login_budgets(request, username)
     cache = caches["launch_rate_limit"]
-    account_count = consume_fixed_window(cache, f"ctf-login:account:{account_key}", window)
-    source_count = consume_fixed_window(cache, f"ctf-login:source:{source_key}", window)
-    return account_count > account_maximum or source_count > source_maximum, window
+    return any(int(cache.get(key) or 0) >= maximum for key, maximum in budgets), window
+
+
+def _charge_failed_ctf_login(request: HttpRequest, username: str) -> None:
+    """Charge one failed attempt to the account and source budgets."""
+    budgets, window = _ctf_login_budgets(request, username)
+    cache = caches["launch_rate_limit"]
+    for key, _maximum in budgets:
+        consume_fixed_window(cache, key, window)
+
+
+def _limiter_unavailable_response(request: HttpRequest) -> HttpResponse:
+    """Return the fail-closed response for an unavailable login limiter."""
+    response = render(
+        request,
+        _CTF_LOGIN_TEMPLATE,
+        {"error": "Login is temporarily unavailable. Please retry shortly."},
+        status=503,
+    )
+    response["Retry-After"] = "60"
+    return response
+
+
+def _record_failed_ctf_login(request: HttpRequest, username: str) -> HttpResponse | None:
+    """Charge a failed attempt; an unavailable limiter fails closed."""
+    try:
+        _charge_failed_ctf_login(request, username)
+    except Exception:
+        logger.exception("CTF login rate limiter unavailable")
+        return _limiter_unavailable_response(request)
+    return None
 
 
 def _login_throttle_response(request: HttpRequest, username: str) -> HttpResponse | None:
@@ -47,13 +96,8 @@ def _login_throttle_response(request: HttpRequest, username: str) -> HttpRespons
     try:
         limited, window = _ctf_login_rate_limited(request, username)
     except Exception:
-        response = render(
-            request,
-            _CTF_LOGIN_TEMPLATE,
-            {"error": "Login is temporarily unavailable. Please retry shortly."},
-            status=503,
-        )
-        response["Retry-After"] = "60"
+        logger.exception("CTF login rate limiter unavailable")
+        response = _limiter_unavailable_response(request)
     else:
         if limited:
             response = render(
@@ -71,11 +115,6 @@ def _login_throttle_response(request: HttpRequest, username: str) -> HttpRespons
 @require_http_methods(["GET", "POST"])
 def ctf_login(request: HttpRequest) -> HttpResponse:
     """Authenticate only durably marked accounts with live participation."""
-    from django.contrib.auth import login
-    from django.urls import reverse
-
-    from ctf.services import authenticate_ctf_participant
-
     response = None
     error = None
     if request.method == "POST":
@@ -85,6 +124,7 @@ def ctf_login(request: HttpRequest) -> HttpResponse:
         if response is None:
             user = authenticate_ctf_participant(username=username, password=password)
             if user is None:
+                response = _record_failed_ctf_login(request, username)
                 error = "Invalid username or password."
             else:
                 login(request, user, backend="config.auth.CTFParticipantBackend")
@@ -107,8 +147,6 @@ def _bootstrap_credential_reused(request: HttpRequest, new_password: str) -> boo
     password to differ from the current one). The explicit event-shared value is
     the only additional known credential that must be rejected.
     """
-    from ctf.services.participant.credentials import participant_password_is_reused
-
     if not request.user.is_authenticated:
         return False
     return participant_password_is_reused(cast("User", request.user), new_password)
@@ -120,11 +158,6 @@ def _bootstrap_credential_reused(request: HttpRequest, new_password: str) -> boo
 @require_http_methods(["GET", "POST"])
 def ctf_change_password(request: HttpRequest) -> HttpResponse:
     """Change a temporary account password and clear the first-login gate."""
-    from django.contrib.auth import update_session_auth_hash
-    from django.contrib.auth.forms import PasswordChangeForm
-
-    from management.services import is_temporary_ctf_account, set_ctf_password_change_required
-
     if not is_temporary_ctf_account(request.user):
         response = HttpResponse("Forbidden", status=403)
     else:

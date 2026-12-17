@@ -11,15 +11,81 @@ neutral boundary.
 from __future__ import annotations
 
 import ipaddress
+import re
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
+from uuid import UUID
 
 from django.conf import settings
 
+from shared.audit.events import RequestAudit
+from shared.audit.integrity import MAX_REQUEST_ID_LENGTH
 from shared.audit.vocabulary import AuditActorType
+from shared.credentials import CredentialContext
+from shared.identity_scope import PrincipalRef
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
+
+
+# Accepted shape of a client-supplied ``X-Request-ID``: a bounded correlation
+# token. The audit writer rejects a longer request id, so an unbounded header
+# would let a client suppress the audit row of its own request.
+_REQUEST_ID_PATTERN = re.compile(rf"[A-Za-z0-9._:-]{{1,{MAX_REQUEST_ID_LENGTH}}}")
+
+
+def accepted_request_id(value: object) -> str | None:
+    """Return ``value`` when it is an acceptable correlation id, else ``None``."""
+    if isinstance(value, str) and _REQUEST_ID_PATTERN.fullmatch(value):
+        return value
+    return None
+
+
+class PrincipalActorFields(TypedDict):
+    """Keyword fields that identify a principal actor on an audit event."""
+
+    actor_type: str
+    actor_id: int | None
+    actor_principal_uuid: UUID
+
+
+def principal_actor_fields(principal: PrincipalRef) -> PrincipalActorFields:
+    """Canonical attribution for an already-authorized neutral principal."""
+    if not isinstance(principal, PrincipalRef):
+        raise ValueError("Invalid audit principal")
+    return {"actor_type": AuditActorType.PRINCIPAL, "actor_id": None, "actor_principal_uuid": principal.uuid}
+
+
+def request_audit(request: HttpRequest, *, credential: CredentialContext | None = None) -> RequestAudit:
+    """Capture trusted identity and HTTP metadata, never caller-supplied actor fields.
+
+    Preserve legacy user/token attribution when available and supplement it with
+    the durable principal. Native services have no integer actor and use the
+    principal form exclusively.
+    """
+    if credential is None:
+        candidate = getattr(request, "credential_context", None)
+        if isinstance(candidate, CredentialContext):
+            credential = candidate
+    request_auth = getattr(request, "auth", None)
+    if credential is None and isinstance(request_auth, CredentialContext):
+        credential = request_auth
+    actor_type, actor_id = get_actor_from_request(request)
+    principal_uuid = None
+    if credential is not None:
+        if not isinstance(credential, CredentialContext):
+            raise ValueError("Invalid audit credential")
+        principal_uuid = credential.principal.uuid
+        if credential.kind == "service" or actor_type == AuditActorType.SYSTEM:
+            actor_type, actor_id = AuditActorType.PRINCIPAL, None
+    return RequestAudit(
+        actor_type=actor_type,
+        actor_id=actor_id,
+        actor_principal_uuid=principal_uuid,
+        source_ip=get_client_ip(request),
+        user_agent=request.META.get("HTTP_USER_AGENT", "")[:500],
+        request_id=get_request_id(request)[:64],
+    )
 
 
 def _valid_ip(value: str | None) -> str | None:
@@ -91,13 +157,14 @@ def get_request_id(request: HttpRequest) -> str:
     Returns:
         Request ID string
     """
-    # Check for existing request ID from header or middleware
-    request_id = getattr(request, "request_id", None)
+    # Check for existing request ID from middleware, then the X-Request-ID
+    # header. Both pass the same bound so a client-supplied value can never
+    # exceed what the audit writer accepts.
+    request_id = accepted_request_id(getattr(request, "request_id", None))
     if request_id:
         return request_id
 
-    # Check X-Request-ID header
-    request_id = request.META.get("HTTP_X_REQUEST_ID")
+    request_id = accepted_request_id(request.META.get("HTTP_X_REQUEST_ID"))
     if request_id:
         return request_id
 

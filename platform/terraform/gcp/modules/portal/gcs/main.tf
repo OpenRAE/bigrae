@@ -1,3 +1,15 @@
+# One key for each bucket role, in the bucket location (#2564). Each bucket reads
+# its key from module.cmek, so Terraform grants the Storage service agent first.
+module "cmek" {
+  source = "../../gcs-cmek"
+
+  project_id    = var.project_id
+  location      = var.region
+  key_ring_name = "${var.name_prefix}-gcs"
+  key_names     = ["assets", "audit-logs"]
+  labels        = var.common_labels
+}
+
 resource "google_storage_bucket" "audit_logs" {
   # checkov:skip=CKV_GCP_62:This is the access-log sink for the assets bucket; making it log to itself creates recursive log objects, while a second sink would only move the same terminal-sink exception. See ADR-004-R11 exception (#2084).
   name                        = lower("${var.project_id}-${replace(var.environment, "_", "-")}-audit-logs")
@@ -5,8 +17,12 @@ resource "google_storage_bucket" "audit_logs" {
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  force_destroy               = false
+  force_destroy               = var.force_destroy
   labels                      = var.common_labels
+
+  encryption {
+    default_kms_key_name = module.cmek.key_ids["audit-logs"]
+  }
 
   versioning {
     enabled = true
@@ -27,6 +43,10 @@ resource "google_storage_bucket" "audit_logs" {
 # uses uniform bucket-level access, so the required WRITE permission is granted
 # with the narrow objectCreator IAM role rather than a bucket ACL.
 resource "google_storage_bucket_iam_member" "audit_log_writer" {
+  # Gated for Domain Restricted Sharing orgs: the google.com group is rejected by
+  # iam.allowedPolicyMemberDomains (Error 412) where the policy does not permit the
+  # Google customer. Cloud Audit Logs are unaffected (google_project_iam_audit_config).
+  count  = var.enable_gcs_usage_log_delivery ? 1 : 0
   bucket = google_storage_bucket.audit_logs.name
   role   = "roles/storage.objectCreator"
   member = "group:cloud-storage-analytics@google.com"
@@ -38,8 +58,12 @@ resource "google_storage_bucket" "assets" {
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  force_destroy               = false
+  force_destroy               = var.force_destroy
   labels                      = var.common_labels
+
+  encryption {
+    default_kms_key_name = module.cmek.key_ids["assets"]
+  }
 
   versioning {
     enabled = true

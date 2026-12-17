@@ -6,16 +6,71 @@ from django.urls import path
 
 from cms.api import (
     artifact_preparation,
+    content_scopes,
+    gcp_range_projects,
     preparation_adapters,
     preparation_workers,
     raes_image_registry,
-    range_scope,
+    runtime_plugin_packs,
+    runtime_plugins,
+    tenant_packs,
     views,
+    vpn_control,
 )
 
 app_name = "cms"
 
 urlpatterns = [
+    path(
+        "gcp-range-projects/<uuid:registration_id>/retry/",
+        gcp_range_projects.GcpRangeProjectRetryView.as_view(),
+        name="gcp-range-project-retry",
+    ),
+    path("gcp-range-projects/", gcp_range_projects.GcpRangeProjectListCreateView.as_view(), name="gcp-range-projects"),
+    path(
+        "gcp-range-projects/<uuid:registration_id>/disable/",
+        gcp_range_projects.GcpRangeProjectDisableView.as_view(),
+        name="gcp-range-project-disable",
+    ),
+    path(
+        "organizations/<uuid:organization_uuid>/packs/",
+        tenant_packs.TenantPackUploadView.as_view(),
+        name="tenant-pack-upload",
+    ),
+    path(
+        "organizations/<uuid:organization_uuid>/packs/<slug:pack_id>/removal/",
+        tenant_packs.TenantPackRemovalView.as_view(),
+        name="tenant-pack-removal",
+    ),
+    path(
+        "organizations/<uuid:organization_uuid>/plugin-packs/",
+        runtime_plugin_packs.RuntimePluginPackListView.as_view(),
+        name="runtime-plugin-packs",
+    ),
+    path(
+        "organizations/<uuid:organization_uuid>/plugin-packs/<slug:pack_id>/",
+        runtime_plugin_packs.RuntimePluginPackDetailView.as_view(),
+        name="runtime-plugin-pack-detail",
+    ),
+    path(
+        "organizations/<uuid:organization_uuid>/plugins/",
+        runtime_plugins.RuntimePluginListCreateView.as_view(),
+        name="runtime-plugins",
+    ),
+    path(
+        "organizations/<uuid:organization_uuid>/plugins/<uuid:plugin_id>/actions/",
+        runtime_plugins.RuntimePluginActionView.as_view(),
+        name="runtime-plugin-action",
+    ),
+    path(
+        "preparation-adapter-grants/",
+        preparation_adapters.PreparationAdapterGrantListView.as_view(),
+        name="preparation-adapter-grants",
+    ),
+    path("vpn-control/sessions/", vpn_control.VpnSessionAuthorizeView.as_view(), name="vpn-control-authorize"),
+    path("vpn-control/crl/", vpn_control.VpnCrlView.as_view(), name="vpn-control-crl"),
+    path("vpn-control/heartbeat/", vpn_control.VpnSessionHeartbeatView.as_view(), name="vpn-control-heartbeat"),
+    path("vpn-control/sessions/end/", vpn_control.VpnSessionEndView.as_view(), name="vpn-control-end"),
     path(
         "artifact-preparation/workers/<uuid:operation_id>/",
         preparation_workers.PreparationWorkerView.as_view(),
@@ -48,19 +103,7 @@ urlpatterns = [
         name="preparation-adapter-state",
     ),
     path("catalog/", views.CatalogListView.as_view(), name="catalog-list"),
-    # Range-to-workspace scope administration (PLAT-237, #1944): list ranges
-    # scoped to a workspace, and reassign a range's workspace scope. Staff-session
-    # + workspace owner/admin authority; public UUIDs only.
-    path(
-        "workspaces/<uuid:workspace_uuid>/range-scoping/",
-        range_scope.WorkspaceRangeScopeListView.as_view(),
-        name="workspace-range-scope-list",
-    ),
-    path(
-        "ranges/<uuid:request_id>/workspace/",
-        range_scope.RangeWorkspaceRebindView.as_view(),
-        name="range-workspace-rebind",
-    ),
+    path("content-scopes/", content_scopes.ContentScopeOptionsView.as_view(), name="content-scopes"),
     # Must precede the ``catalog/<slug:scenario_id>/`` detail route: "packs" is a
     # valid slug and the detail route would otherwise shadow this collection.
     path("catalog/packs/", views.PackRegisterView.as_view(), name="catalog-pack-register"),

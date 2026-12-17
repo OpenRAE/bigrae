@@ -3,14 +3,14 @@
 Drives the *real* path end to end -- ``cancel_range_by_request`` records the
 interrupt, ``drain_due_interrupts`` verifies + stops the task through the real
 GCP task runner, and the canonical destroy is enqueued through the real
-launch-intent path. Only the external ``kubernetes`` library is mocked (via
-``sys.modules``), per ADR-019-R1; every assertion is on observable database
-state.
+launch-intent path. Only the external ``kubernetes`` library is mocked (its
+``client`` and ``config`` modules), per ADR-019-R1; every assertion is on
+observable database state.
 """
 
 from __future__ import annotations
 
-import sys
+from contextlib import contextmanager
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -20,10 +20,11 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from engine import cancel_range_by_request
-from engine.launch_intents import command_from_payload, enqueue_provisioner_launch
-from engine.launch_interrupt import drain_due_interrupts
+from engine.launch_commands import command_from_payload
 from engine.models import InterruptState, ProvisionerLaunchIntent, ProvisionerLaunchStatus, Range, Request
+from engine.services import cancel_range_by_request
+from engine.services._launch.intents import enqueue_provisioner_launch
+from engine.services._launch.interrupt_convergence import drain_due_interrupts
 from tests.shared.cloud.test_gcp_task_runner import _ApiException, _make_fake_k8s_client, _observed_job
 
 _WORKSPACE_ID = 1
@@ -123,12 +124,40 @@ def _patch_k8s(*, observed="absent", pods=0):
     else:
         batch.read_namespaced_job.return_value = observed
     core.list_namespaced_pod.return_value = SimpleNamespace(items=[SimpleNamespace() for _ in range(pods)])
-    patcher = patch.dict(sys.modules, {"kubernetes": _fake_kubernetes(batch, core)})
-    return patcher, batch
+    return _kubernetes_replaced(_fake_kubernetes(batch, core)), batch
+
+
+@contextmanager
+def _kubernetes_replaced(fake):
+    """Replace the external library's ``client`` and ``config`` modules for one test."""
+    with patch("kubernetes.client", fake.client), patch("kubernetes.config", fake.config):
+        yield
 
 
 def _range_op(rid):
     return Range.objects.get(request__request_id=rid).provisioner_operation
+
+
+@pytest.mark.parametrize("service_account", ["", _SA])
+def test_recorded_workload_interrupt_matches_the_native_job_profile(gcp_engine, service_account):
+    from engine.ecs import interrupt_provisioner_task
+    from engine.ecs._workload import provisioner_workload
+    from shared.cloud.types import TaskInterruptDisposition
+
+    gcp_engine.ENGINE_TASK_SERVICE_ACCOUNT_NAME = service_account
+    identity = str(uuid4())
+    command = ["raes-range", "provision", "--request-id", str(uuid4()), "--operation-id", str(uuid4())]
+    workload = provisioner_workload(command, identity)
+    observed = _observed_job(
+        task_identity=identity, image=_IMAGE, command=command, service_account_name=service_account
+    )
+    patcher, batch = _patch_k8s(observed=observed, pods=0)
+    with patcher:
+        disposition = interrupt_provisioner_task(
+            f"{workload['namespace']}/{workload['job_name']}", command, identity, expected_workload=workload
+        )
+    assert disposition == TaskInterruptDisposition.TERMINAL_ABSENT
+    batch.delete_namespaced_job.assert_called_once()
 
 
 class TestInterruptConvergence:

@@ -2,8 +2,8 @@
 
 Split out of :mod:`installation.registry` for GCP symmetry (its GCP counterpart
 lives in :mod:`installation.settings_gcp`). This is the operator-authored AWS
-intent carried under ``RootConfig.settings`` when ``backend: aws`` — only the
-deployment region today. It is the ``settings_model`` the ``aws`` bundle
+intent carried under ``RootConfig.settings`` when ``backend: aws``: the
+deployment region and OpenFGA configuration. It is the ``settings_model`` the ``aws`` bundle
 registers, so :meth:`installation.contract.BackendBundle.validate_settings`
 validates an AWS ``shifter.yaml``'s backend-specific ``settings`` against it
 before any Terraform, Helm, or cluster mutation.
@@ -24,7 +24,11 @@ separately for every backend.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from installation.settings_gcp_deploy import GcpReleaseTrustSettings
 
 # A plausible AWS region token: two letters, one or more lowercase words, then a trailing
 # number — ``us-east-2``, ``us-gov-east-1``, ``ap-southeast-4``. Deliberately permissive:
@@ -52,6 +56,45 @@ AWS_REFERENCE_GRAMMAR = (
 )
 
 
+# An exact Secrets Manager secret ARN in one account and region, without a version.
+AWS_SECRETS_MANAGER_ARN_PATTERN = r"^arn:aws:secretsmanager:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+AwsSecretArn = Annotated[
+    str,
+    Field(pattern=AWS_SECRETS_MANAGER_ARN_PATTERN, description="Exact Secrets Manager secret ARN without a version."),
+]
+
+
+class AwsOpenFgaSettings(BaseModel):
+    """Operator references for the private released policy service on AWS; no payloads (#2313).
+
+    The runtime and admin bundles each hold ``server-preshared-keys``, ``api-token``,
+    ``tls.crt`` and ``tls.key``; the CA bundle holds only ``ca.crt``. Datastore logins
+    are not operator settings: Terraform creates and rotates them.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    store_id: str = Field(default="", pattern=r"^$|^[0-9A-HJKMNP-TV-Z]{26}$")
+    model_id: str = Field(default="", pattern=r"^$|^[0-9A-HJKMNP-TV-Z]{26}$")
+    runtime_secret_ref: AwsSecretArn | None = None
+    admin_secret_ref: AwsSecretArn | None = None
+    ca_secret_ref: AwsSecretArn | None = None
+
+    @model_validator(mode="after")
+    def validate_enabled_boundary(self) -> AwsOpenFgaSettings:
+        """Require three distinct secret references and paired store and model IDs when enabled."""
+        if self.enabled and (
+            not all((self.runtime_secret_ref, self.admin_secret_ref, self.ca_secret_ref))
+            or bool(self.store_id) != bool(self.model_id)
+            or self.runtime_secret_ref == self.admin_secret_ref
+            or self.ca_secret_ref in {self.runtime_secret_ref, self.admin_secret_ref}
+        ):
+            raise ValueError(
+                "OpenFGA requires distinct runtime, admin and CA references and either both store/model IDs or neither"
+            )
+        return self
+
+
 class AwsSettings(BaseModel):
     """Closed operator-intent settings for the AWS backend (PLAT-2006, GH #728).
 
@@ -70,3 +113,8 @@ class AwsSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     region: str = Field(pattern=AWS_REGION_PATTERN)
+    openfga: AwsOpenFgaSettings = Field(default_factory=AwsOpenFgaSettings)
+    release_trust: GcpReleaseTrustSettings | None = Field(
+        default=None,
+        description="Repository identity that signs release provenance. The aws-deploy command requires it (#2573).",
+    )

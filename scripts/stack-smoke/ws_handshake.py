@@ -5,12 +5,12 @@ Proves that the *built portal image*, booted under its real ``entrypoint.sh``,
 serves websockets through the production ASGI stack:
 ``AllowedHostsOriginValidator`` -> ``AuthMiddlewareStack`` -> ``URLRouter`` -> a
 real routed consumer. Routed consumers require authentication to accept, so the
-caller creates a throwaway Django session in the smoke database and passes its
-``sessionid`` cookie here. A completed OPEN handshake (HTTP 101 + the consumer
+caller supplies the session established by the real OIDC callback and passes
+its ``sessionid`` cookie here. A completed OPEN handshake (HTTP 101 + the consumer
 calling ``accept()``) plus a live ping/pong is the success signal; an
 unauthenticated rejection, a missing route, or a dead channel layer all fail.
 
-Run via ``uv run --with 'websockets==12.0' python ws_handshake.py ...`` so the
+Run via ``uv run --no-project --with 'websockets==12.0' python ws_handshake.py ...`` so the
 hosted runner needs no pre-installed websocket client. No secret value is
 printed or passed on argv: the session key is read from a file whose path (not
 value) is the argument (#988), and never echoed.
@@ -24,10 +24,12 @@ import sys
 from pathlib import Path
 
 import websockets
+from websockets.exceptions import WebSocketException
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # No abbreviations: "--session <value>" must not resolve to --session-file.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--url", required=True, help="ws:// URL of the routed consumer")
     # The session value is read from a file (its path is the argument) rather
     # than passed on argv, so the key never appears in process listings (#988).
@@ -64,7 +66,8 @@ def main() -> int:
     args = _parse_args()
     try:
         asyncio.run(asyncio.wait_for(_handshake(args), timeout=args.timeout * 2))
-    except Exception as exc:  # noqa: BLE001 - any failure is a smoke failure
+    # connect() and ping() fail with OSError (including TimeoutError) or a websockets protocol error.
+    except (OSError, WebSocketException) as exc:
         print(f"ws-handshake: FAILED {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     return 0

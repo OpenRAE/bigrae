@@ -122,7 +122,7 @@ def test_production_settings_reject_unsupported_cloud_provider() -> None:
 def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -> None:
     """The rendered EKS environment reaches the deployed Django composition root."""
     monkeypatch.syspath_prepend(str(BOOTSTRAP_DIR))
-    aws_eks = importlib.import_module("aws_eks")
+    aws_rollout = importlib.import_module("aws_rollout")
 
     runtime_env = {
         "AWS_REGION": "us-east-2",
@@ -144,15 +144,36 @@ def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -
     }
     outputs = {
         "cluster_name": {"value": "shifter-dev-eks"},
+        "cluster_access_role_arn": {"value": "arn:aws:iam::123456789012:role/shifter-dev-cluster-access"},
         "runtime_env": {"value": runtime_env},
         "workload_role_arns": {
             "value": {
                 "ctfScheduler": "arn:aws:iam::123456789012:role/shifter-dev-ctf-scheduler",
+                "migrator": "arn:aws:iam::123456789012:role/shifter-dev-migrator",
                 "ingress": "arn:aws:iam::123456789012:role/shifter-dev-ingress",
                 "portal": "arn:aws:iam::123456789012:role/shifter-dev-portal",
                 "workers": "arn:aws:iam::123456789012:role/shifter-dev-workers",
                 "provisionerLauncher": "arn:aws:iam::123456789012:role/shifter-dev-provisioner-launcher",
                 "provisioner": "arn:aws:iam::123456789012:role/shifter-dev-provisioner",
+                "guacamoleClient": "arn:aws:iam::123456789012:role/shifter-dev-guacamole-client",
+                "policyCredentialRefresh": "arn:aws:iam::123456789012:role/shifter-dev-policy-credential-refresh",
+            }
+        },
+        "aws_account_id": {"value": "123456789012"},
+        "service_token_issuer": {"value": "https://11111111-2222-3333-4444-555555555555.tokens.sts.global.api.aws"},
+        "gateway_control_audience": {"value": "https://shifter.example.test/guacamole-control"},
+        "database_iam_users": {
+            "value": {
+                "portal": "portal_web",
+                "workers": "portal_workers",
+                "ctfScheduler": "ctf_scheduler",
+                "provisionerLauncher": "provisioner_launcher",
+            }
+        },
+        "openfga_datastore_secret_arns": {
+            "value": {
+                duty: f"arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/openfga-{duty}-datastore"
+                for duty in ("runtime", "admin", "migrator")
             }
         },
         "certificate_arn": {"value": "arn:aws:acm:us-east-2:123456789012:certificate/example"},
@@ -160,8 +181,25 @@ def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -
         "edge_client_cidrs": {"value": ["203.0.113.0/24"]},
         "ingress_source_cidrs": {"value": ["10.42.0.0/16"]},
         "provider_api_cidrs": {"value": ["10.42.0.0/16"]},
+        "provider_api_egress_except": {"value": ["172.20.0.0/16"]},
         "private_service_cidrs": {"value": ["10.42.0.0/16"]},
         "kubernetes_api_cidrs": {"value": ["172.20.0.0/16"]},
+        "bundle_outputs": {
+            "value": {
+                "secret_arns": {
+                    "database": "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/database-ab",
+                    "django": "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/django-cd",
+                    "cognito": "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/cognito-gh",
+                    "guacamole-db": "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/guac-db-ij",
+                    "guacamole-json-auth": (
+                        "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/guac-json-auth-kl"
+                    ),
+                },
+                "portal_db_address": "dev-portal-db.abcdef.us-east-2.rds.amazonaws.com",
+                "portal_db_port": 5432,
+                "portal_vpc_cidr": "10.0.0.0/16",
+            }
+        },
     }
     config = SimpleNamespace(
         backend="aws",
@@ -184,7 +222,8 @@ def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -
         "provisioner": f"example.invalid/shifter/engine-provisioner@sha256:{digest}",
     }
 
-    values = aws_eks.render_aws_values(config, outputs, images)
+    synthetic_ca = b"-----BEGIN CERTIFICATE-----\nU3ludGhldGlj\n-----END CERTIFICATE-----\n"
+    values = aws_rollout.render_aws_values(config, outputs, images, rds_ca_bundle=synthetic_ca)
     result = _run_settings_import(
         _settings_import_env(**{key: str(value) for key, value in values["runtimeEnv"].items()})
     )
@@ -277,7 +316,7 @@ def test_platform_drf_convention_defaults(monkeypatch) -> None:
     # envelope into the contract (#1329).
     assert settings_module.REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] == "shared.api.schema.PlatformAutoSchema"
     assert settings_module.REST_FRAMEWORK["DEFAULT_VERSIONING_CLASS"] == "rest_framework.versioning.NamespaceVersioning"
-    assert settings_module.REST_FRAMEWORK["ALLOWED_VERSIONS"] == ["v1"]
+    assert settings_module.REST_FRAMEWORK["ALLOWED_VERSIONS"] == ["v1", "v2"]
     assert settings_module.REST_FRAMEWORK["DEFAULT_VERSION"] == "v1"
     assert settings_module.REST_FRAMEWORK["DEFAULT_FILTER_BACKENDS"] == [
         "rest_framework.filters.SearchFilter",
@@ -285,8 +324,8 @@ def test_platform_drf_convention_defaults(monkeypatch) -> None:
     ]
 
     spectacular = settings_module.SPECTACULAR_SETTINGS
-    assert spectacular["TITLE"] == "Shifter Platform API"
-    assert spectacular["VERSION"] == "v1"
+    assert spectacular["TITLE"] == "BigRAE Platform API"
+    assert spectacular["VERSION"] is None
     assert spectacular["SCHEMA_PATH_PREFIX"] == r"/api/v[0-9]+"
     assert spectacular["SERVE_INCLUDE_SCHEMA"] is False
     assert spectacular["SERVE_PERMISSIONS"] == ["shared.api.permissions.IsAuthenticatedSessionOrApiToken"]

@@ -15,11 +15,11 @@ function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
   };
 }
 
-const STAFF_ENTRY: NavEntry = {
+const PLATFORM_ENTRY: NavEntry = {
   surface: "Users",
   audience: "organizer",
   routeName: "administer:users",
-  permissionPolicy: "staff",
+  permissionPolicy: "platform_admin",
   ownerApp: "management",
   purpose: "users",
   mode: "operator",
@@ -42,7 +42,8 @@ describe("permissionAllows", () => {
     expect(permissionAllows("threat_research", bs)).toBe(false);
     expect(permissionAllows("ctf_organizer", bs)).toBe(true);
     expect(permissionAllows("ctf_participant", bs)).toBe(false);
-    expect(permissionAllows("staff", bs)).toBe(true);
+    expect(permissionAllows("platform_admin", bs)).toBe(true);
+    expect(permissionAllows("account_admin", bs)).toBe(true);
   });
 
   it("admits the ctf_admin surface for an organizer or platform administrator", () => {
@@ -67,9 +68,9 @@ describe("permissionAllows", () => {
 describe("isNavEntryVisible", () => {
   it("hides an entry when its advisory permission is denied", () => {
     const bs = bootstrap({
-      principal: { ...STAFF_BOOTSTRAP.principal, is_staff: false },
+      permissions: { ...STAFF_BOOTSTRAP.permissions, can_administer_platform: false },
     });
-    expect(isNavEntryVisible(STAFF_ENTRY, bs)).toBe(false);
+    expect(isNavEntryVisible(PLATFORM_ENTRY, bs)).toBe(false);
   });
 });
 
@@ -111,7 +112,7 @@ describe("visibleNavGroups", () => {
     const bs = bootstrap();
     const operate = visibleNavGroups("operator", bs).find((g) => g.group === "Operate");
     const assets = operate?.entries.find((e) => e.surface === "Assets");
-    expect(assets?.children?.map((c) => c.surface)).toEqual(["Agents", "NGFW", "Credentials"]);
+    expect(assets?.children?.map((c) => c.surface)).toEqual(["Agents", "Files", "NGFW", "Credentials"]);
   });
 
   it("exposes CTF participant entries as internal SPA routes (#1372)", () => {
@@ -124,11 +125,11 @@ describe("visibleNavGroups", () => {
     expect(participate.entries.every((e) => !e.external)).toBe(true);
   });
 
-  it("shows the Organization console entry for staff (#1938)", () => {
+  it("shows the account console from its action-derived decision", () => {
     const administer = visibleNavGroups("operator", bootstrap()).find((g) => g.group === "Administer");
-    const org = administer?.entries.find((e) => e.surface === "Organization");
-    expect(org?.routePath).toBe("/administer/organization");
-    expect(org?.permissionPolicy).toBe("staff");
+    const org = administer?.entries.find((e) => e.surface === "Accounts");
+    expect(org?.routePath).toBe("/administer/accounts");
+    expect(org?.permissionPolicy).toBe("account_admin");
     expect(org?.external).toBeFalsy();
   });
 
@@ -139,14 +140,51 @@ describe("visibleNavGroups", () => {
     expect(djangoAdmin?.routePath).toBe("/admin/");
   });
 
-  it("keeps Platform Settings as a single staff-owned Administer surface", () => {
+  it("shows Django Admin only to principals the admin site admits (#3040)", () => {
+    const surfaces = (canInspect: boolean) =>
+      visibleNavGroups(
+        "operator",
+        bootstrap({
+          permissions: { ...STAFF_BOOTSTRAP.permissions, can_read_audit: true, can_inspect_operations: canInspect },
+        }),
+      )
+        .find((g) => g.group === "Administer")
+        ?.entries.map((entry) => entry.surface) ?? [];
+
+    expect(surfaces(true)).toContain("Django Admin");
+    expect(surfaces(false)).not.toContain("Django Admin");
+    expect(surfaces(false)).toContain("Platform");
+  });
+
+  it("keeps Platform Settings as a single policy-gated Administer surface", () => {
     const operate = NAV_GROUPS.find((group) => group.group === "Operate");
     const administer = NAV_GROUPS.find((group) => group.group === "Administer");
 
     expect(operate?.entries.some((entry) => entry.routeName === "mission_control:settings")).toBe(false);
     const settingsEntries = administer?.entries.filter((entry) => entry.routeName === "administer:settings") ?? [];
     expect(settingsEntries).toHaveLength(1);
-    expect(settingsEntries[0]).toMatchObject({ permissionPolicy: "staff", routePath: "/administer/settings" });
+    expect(settingsEntries[0]).toMatchObject({ permissionPolicy: "lease_admin", routePath: "/administer/settings" });
     expect(settingsEntries[0].external).toBeFalsy();
+  });
+});
+
+describe("event-mode scoreboard entries (#2968)", () => {
+  const participant = bootstrap({ permissions: { ...STAFF_BOOTSTRAP.permissions, is_ctf_participant: true } });
+  const entries = (context?: { teamMode: boolean }) =>
+    visibleNavGroups("participant", participant, context)[0].entries.map((entry) => [entry.surface, entry.routePath]);
+
+  it("shows an individual and a team scoreboard entry in a team-mode event", () => {
+    const visible = entries({ teamMode: true });
+    expect(visible).toContainEqual(["Individual scoreboard", "/ctf/individual-scoreboard/"]);
+    expect(visible).toContainEqual(["Team scoreboard", "/ctf/team-scoreboard/"]);
+    expect(visible.map(([surface]) => surface)).not.toContain("Scoreboard");
+  });
+
+  it("shows the single scoreboard entry in a solo event or without event context", () => {
+    for (const visible of [entries({ teamMode: false }), entries()]) {
+      expect(visible).toContainEqual(["Scoreboard", "/ctf/scoreboard/"]);
+      expect(visible.map(([surface]) => surface)).not.toContain("Individual scoreboard");
+      expect(visible.map(([surface]) => surface)).not.toContain("Team scoreboard");
+    }
   });
 });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -74,7 +75,7 @@ def _storage(raw: bytes) -> Mock:
 def test_resolver_binds_identity_digest_and_bundle(monkeypatch) -> None:
     raw = _raw_bundle()
     storage = _storage(raw)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with override_settings(
         CTF_CONTENT_BUCKET="private-content",
         CTF_CONTENT_MAX_BYTES=1024 * 1024,
@@ -91,7 +92,7 @@ def test_resolver_binds_identity_digest_and_bundle(monkeypatch) -> None:
 @pytest.mark.django_db
 def test_digest_mismatch_fails_before_parse(monkeypatch) -> None:
     raw = _raw_bundle()
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: _storage(raw))
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: _storage(raw))
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -111,28 +112,36 @@ def test_digest_mismatch_fails_before_parse(monkeypatch) -> None:
         (CloudStorageError("unavailable"), "CTF_CONTENT_RESOLUTION_FAILED"),
     ],
 )
-def test_storage_failures_are_safely_classified(monkeypatch, storage_error, expected_code) -> None:
+def test_storage_failures_are_safely_classified(monkeypatch, caplog, storage_error, expected_code) -> None:
     raw = _raw_bundle()
     storage = _storage(raw)
     storage.download_object.side_effect = storage_error
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
+    resolver_logger = logging.getLogger("ctf.services.content_resolution")
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
             CTF_CONTENT_MAX_BYTES=1024 * 1024,
             CTF_CONTENT_REFERENCES=_references(raw),
         ),
+        caplog.at_level(logging.ERROR, logger=resolver_logger.name),
         pytest.raises(CTFValidationError) as error,
     ):
         resolve_scenario_ctf_content("scenario-one")
     assert error.value.code == expected_code
+    [record] = [record for record in caplog.records if record.levelno == logging.ERROR]
+    message = record.getMessage()
+    assert f"code={expected_code}" in message
+    assert f"cause_type={type(storage_error).__name__}" in message
+    assert str(storage_error) not in message
+    assert not record.exc_info
 
 
 def test_declared_oversized_object_is_rejected_before_download(monkeypatch) -> None:
     raw = _raw_bundle()
     storage = _storage(raw)
     storage.head_object.return_value = {"content_length": len(raw) + 1}
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -150,7 +159,7 @@ def test_download_larger_than_declared_is_rejected(monkeypatch) -> None:
     raw = _raw_bundle()
     storage = _storage(raw)
     storage.head_object.return_value = {"content_length": 1}
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -165,7 +174,7 @@ def test_download_larger_than_declared_is_rejected(monkeypatch) -> None:
 
 def test_bundle_scenario_must_match_selected_reference(monkeypatch) -> None:
     raw = _raw_bundle()
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: _storage(raw))
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: _storage(raw))
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -180,7 +189,7 @@ def test_bundle_scenario_must_match_selected_reference(monkeypatch) -> None:
 
 def test_unconfigured_scenario_performs_no_storage_call(monkeypatch) -> None:
     storage = Mock()
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with override_settings(
         CTF_CONTENT_REFERENCES=load_ctf_content_references_json(
             "",

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
@@ -7,13 +7,12 @@ import type { CurrentRangeResponse, RangeHistory, RangeHistoryResponse, RangePre
 import { FakeWebSocket, installFakeWebSocket, latestSocket } from "@/test/fake-websocket";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { RangeDetailPage } from "./RangeDetailPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 let restoreWebSocket: () => void;
 
@@ -45,7 +44,6 @@ const CURRENT_RANGE: CurrentRangeResponse = {
   range: activeRange(),
   connection_urls: [],
   raes_projection: null,
-  raes_participant_runtime: null,
   lifecycle: {
     expires_at: "2026-08-18T12:00:00Z",
     maximum_expires_at: "2027-07-19T12:00:00Z",
@@ -53,6 +51,7 @@ const CURRENT_RANGE: CurrentRangeResponse = {
     can_extend: true,
   },
   vpn_profile_available: true,
+  scenario_name: "basic-pack",
 };
 
 const EMPTY_CURRENT_RANGE: CurrentRangeResponse = {
@@ -60,9 +59,9 @@ const EMPTY_CURRENT_RANGE: CurrentRangeResponse = {
   range: null,
   connection_urls: [],
   raes_projection: null,
-  raes_participant_runtime: null,
   lifecycle: null,
   vpn_profile_available: false,
+  scenario_name: null,
 };
 
 function historyEntry(overrides: Partial<RangeHistory> = {}): RangeHistory {

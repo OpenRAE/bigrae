@@ -6,6 +6,7 @@ HTTP flag verification, and mixed flag type scenarios.
 
 from __future__ import annotations
 
+import http.client
 import socket
 from unittest.mock import MagicMock, patch
 
@@ -13,7 +14,7 @@ import pytest
 
 from ctf.enums import ChallengeCategory, ChallengeDifficulty
 from ctf.models import CTFChallenge, CTFFlag
-from ctf.services.challenge import verify_flag
+from ctf.services.challenge._flag_verify import verify_flag
 from ctf.validators import (
     _VALIDATORS,
     _BlockedDestinationError,
@@ -28,10 +29,7 @@ def _fake_addrinfo(*ips: str):
     """Build a getaddrinfo-shaped response from a list of IP strings."""
     out = []
     for ip in ips:
-        try:
-            family = socket.AF_INET6 if ":" in ip else socket.AF_INET
-        except Exception:
-            family = socket.AF_INET
+        family = socket.AF_INET6 if ":" in ip else socket.AF_INET
         sockaddr = (ip, 443, 0, 0) if family == socket.AF_INET6 else (ip, 443)
         out.append((family, socket.SOCK_STREAM, 0, "", sockaddr))
     return out
@@ -43,7 +41,7 @@ def _patch_dns(*ips: str):
 
 
 def _patch_http_response(*, status: int = 200, body: bytes = b'{"valid": true}'):
-    """Patch the pinned-connection factory to return a deterministic response.
+    """Patch the stdlib HTTPS transport to return a deterministic response.
 
     Returns the patcher; entering its context yields a MagicMock for the
     connection object so individual tests can inspect call_args.
@@ -53,7 +51,10 @@ def _patch_http_response(*, status: int = 200, body: bytes = b'{"valid": true}')
     mock_resp.status = status
     mock_resp.read.return_value = body
     mock_conn.getresponse.return_value = mock_resp
-    return patch("ctf.validators._build_https_connection", return_value=mock_conn), mock_conn
+    transport = patch.multiple(
+        http.client.HTTPSConnection, request=mock_conn.request, getresponse=mock_conn.getresponse
+    )
+    return transport, mock_conn
 
 
 # ---------------------------------------------------------------------------
@@ -108,18 +109,17 @@ class TestMixedFlagTypes:
 
     def test_static_plus_programmable(self, draft_challenge):
         """Challenge with static + programmable flags: either match succeeds."""
-        from ctf.services.challenge import hash_flag
 
         CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash=hash_flag("FLAG{static}"),
+            value="FLAG{static}",
             flag_type="static",
             case_sensitive=True,
             order=0,
         )
         CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="programmable",
+            value="programmable",
             flag_type="programmable",
             case_sensitive=True,
             order=1,
@@ -135,14 +135,14 @@ class TestMixedFlagTypes:
         """Challenge with regex + http flags: either match succeeds."""
         CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash=r"FLAG\{[0-9]+\}",
+            value=r"FLAG\{[0-9]+\}",
             flag_type="regex",
             case_sensitive=True,
             order=0,
         )
         CTFFlag.objects.create(
             challenge=draft_challenge,
-            flag_hash="http",
+            value="http",
             flag_type="http",
             case_sensitive=True,
             order=1,
@@ -223,6 +223,19 @@ class TestDNSRebindingProtection:
         ):
             _resolve_and_validate("mixed.example.com", 443)
 
+    @pytest.mark.parametrize("answer", ["100.64.0.10", "100.127.255.254", "192.0.0.8"])
+    def test_resolve_and_validate_rejects_non_global_special_ranges(self, answer):
+        """Shared address space and other non-global ranges are blocked, not only RFC 1918 (#2617)."""
+        with (
+            patch(
+                "ctf.validators.socket.getaddrinfo",
+                return_value=_fake_addrinfo(answer),
+            ),
+            pytest.raises(_BlockedDestinationError),
+        ):
+            _resolve_and_validate("cgnat.example.com", 443)
+        assert is_blocked_url(f"https://{answer}/validate") is True
+
     def test_resolve_and_validate_rejects_multicast(self):
         with (
             patch(
@@ -234,7 +247,7 @@ class TestDNSRebindingProtection:
             _resolve_and_validate("multi.example.com", 443)
 
     def test_resolve_and_validate_rejects_unspecified(self):
-        unspecified = "0.0.0.0"  # noqa: S104 - DNS answer literal, not a bind target
+        unspecified = "0.0.0.0"  # noqa: S104  # DNS answer literal, not a bind target
         with (
             patch(
                 "ctf.validators.socket.getaddrinfo",
@@ -290,17 +303,22 @@ class TestDNSRebindingProtection:
         assert mock_dns.call_count == 1
 
     def test_validate_http_pins_socket_to_validated_ip(self):
-        """The socket factory is called with the validated IP, not the hostname."""
-        patcher, _ = _patch_http_response()
-        with _patch_dns("8.8.8.8"), patcher as mock_factory:
+        """The connection keeps the hostname for TLS and Host, and targets the validated IP."""
+        response = MagicMock(status=200)
+        response.read.return_value = b'{"valid": true}'
+        with (
+            _patch_dns("8.8.8.8"),
+            patch.object(http.client.HTTPSConnection, "request", autospec=True) as request,
+            patch.object(http.client.HTTPSConnection, "getresponse", return_value=response),
+        ):
             validate_http(
                 "flag",
                 {"url": "https://ok.example.com/check"},
                 "c-1",
             )
-        call_args = mock_factory.call_args
-        assert call_args.kwargs.get("hostname") == "ok.example.com"
-        assert call_args.kwargs.get("pinned_ip") == "8.8.8.8"
+        connection = request.call_args.args[0]
+        assert connection.host == "ok.example.com"
+        assert connection._pinned_ip == "8.8.8.8"
 
     def test_validate_http_blocks_when_dns_fails(self):
         with patch(
@@ -388,20 +406,20 @@ class TestReviewFindings:
 
     def test_falls_back_to_next_address_on_transport_failure(self):
         """When the first pinned IP fails at the transport layer, try the next one."""
-        good_conn = MagicMock()
         good_resp = MagicMock()
         good_resp.status = 200
         good_resp.read.return_value = b'{"valid": true}'
-        good_conn.getresponse.return_value = good_resp
 
-        # First call raises (simulating a connection error on IP #1),
-        # second call returns a working connection (IP #2 succeeds).
+        # The request on IP #1 fails at the transport; IP #2 succeeds.
         with (
             _patch_dns("8.8.8.8", "1.1.1.1"),
-            patch(
-                "ctf.validators._build_https_connection",
-                side_effect=[OSError("first ip unreachable"), good_conn],
-            ) as factory,
+            patch.object(
+                http.client.HTTPSConnection,
+                "request",
+                autospec=True,
+                side_effect=[OSError("first ip unreachable"), None],
+            ) as request,
+            patch.object(http.client.HTTPSConnection, "getresponse", return_value=good_resp),
         ):
             result = validate_http(
                 "flag",
@@ -409,20 +427,14 @@ class TestReviewFindings:
                 "c-1",
             )
         assert result is True
-        # The factory was invoked twice — once per pinned address.
-        assert factory.call_count == 2
-        # First with the first IP, second with the fallback.
-        assert factory.call_args_list[0].kwargs.get("pinned_ip") == "8.8.8.8"
-        assert factory.call_args_list[1].kwargs.get("pinned_ip") == "1.1.1.1"
+        # One request per pinned address: first the first IP, then the fallback.
+        assert [call.args[0]._pinned_ip for call in request.call_args_list] == ["8.8.8.8", "1.1.1.1"]
 
     def test_returns_false_when_every_pinned_address_fails(self):
         """If every pinned IP fails at the transport layer, return False (not raise)."""
         with (
             _patch_dns("8.8.8.8", "1.1.1.1"),
-            patch(
-                "ctf.validators._build_https_connection",
-                side_effect=OSError("connection refused"),
-            ) as factory,
+            patch.object(http.client.HTTPSConnection, "request", side_effect=OSError("connection refused")) as request,
         ):
             result = validate_http(
                 "flag",
@@ -431,7 +443,7 @@ class TestReviewFindings:
             )
         assert result is False
         # Every pinned address was tried before giving up.
-        assert factory.call_count == 2
+        assert request.call_count == 2
 
     def test_organizer_cannot_override_host_header(self):
         """Damaged persisted Host configuration fails closed before transport."""
@@ -516,18 +528,14 @@ class TestReviewFindings:
 
     def test_response_status_short_circuits_address_loop(self):
         """A non-success HTTP response on the first IP terminates the loop."""
-        bad_conn = MagicMock()
         bad_resp = MagicMock()
         bad_resp.status = 500
         bad_resp.read.return_value = b""
-        bad_conn.getresponse.return_value = bad_resp
 
         with (
             _patch_dns("8.8.8.8", "1.1.1.1"),
-            patch(
-                "ctf.validators._build_https_connection",
-                return_value=bad_conn,
-            ) as factory,
+            patch.object(http.client.HTTPSConnection, "request") as request,
+            patch.object(http.client.HTTPSConnection, "getresponse", return_value=bad_resp),
         ):
             result = validate_http(
                 "flag",
@@ -536,7 +544,7 @@ class TestReviewFindings:
             )
         assert result is False
         # We got a response on the first attempt; don't keep trying.
-        assert factory.call_count == 1
+        assert request.call_count == 1
 
 
 class TestPinnedHTTPSConnection:

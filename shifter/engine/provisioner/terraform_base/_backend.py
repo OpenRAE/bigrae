@@ -10,7 +10,9 @@ import os
 import re
 from dataclasses import dataclass
 
+from cloud import get_object_storage
 from cloud.exceptions import CloudProviderNotImplementedError
+from cloud.provider import resolve_cloud_provider
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +37,8 @@ class TerraformBackendConfig:
 
 
 def _get_provider() -> str:
-    """Resolve the active cloud provider name (late-bound for test patchability)."""
-    # Late-bound call to ``terraform_base.resolve_cloud_provider`` so a test
-    # patch applied at the package level (``monkeypatch.setattr(terraform_base,
-    # "resolve_cloud_provider", ...)``) takes effect here.
-    import terraform_base as _tb
-
-    return _tb.resolve_cloud_provider()
+    """Resolve the active cloud provider name."""
+    return resolve_cloud_provider()
 
 
 def _parse_backend_url(bucket_url: str) -> tuple[str, str]:
@@ -172,12 +169,7 @@ def has_terraform_state(state_key_prefix: str, request_uuid: str) -> bool:
     except ValueError:
         return False
 
-    # Late-bound call to ``terraform_base.get_object_storage`` so a test patch
-    # applied at the package level (``@patch("terraform_base.get_object_storage")``)
-    # takes effect here.
-    import terraform_base as _tb
-
-    storage = _tb.get_object_storage()
+    storage = get_object_storage()
     result = storage.object_exists(bucket=backend.bucket, key=backend.state_object_key)
     logger.debug("Terraform state %s for request %s", "exists" if result else "not found", request_uuid)
     return result

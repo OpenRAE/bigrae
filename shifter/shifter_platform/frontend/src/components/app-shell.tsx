@@ -9,6 +9,7 @@ import {
   Flag,
   HelpCircle,
   Home,
+  Inbox,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -27,6 +28,7 @@ import {
 import { useBootstrapContext } from "@/app/bootstrap-context";
 import { useMode } from "@/app/mode";
 import { visibleNavGroups, type NavEntry, type NavIconKey, type UxMode } from "@/app/nav";
+import { useCtfCurrentEvent } from "@/api/ctf";
 import { getCsrfToken } from "@/api/csrf";
 import { ShifterMark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -41,6 +43,7 @@ const ICONS: Record<NavIconKey, ComponentType<{ className?: string }>> = {
   trophy: Trophy,
   users: Users,
   "help-circle": HelpCircle,
+  inbox: Inbox,
   boxes: Boxes,
   bot: Bot,
   shield: Shield,
@@ -162,7 +165,10 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
   const { mode } = useMode();
   const location = useLocation();
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
-  const groups = visibleNavGroups(mode, bootstrap);
+  // Advisory event context for event-mode nav entries (#2968). Shares the CTF
+  // workspace's current-event query; operator mode reads no CTF event.
+  const ctfEvent = useCtfCurrentEvent(mode === "participant" && bootstrap.permissions.is_ctf_participant);
+  const groups = visibleNavGroups(mode, bootstrap, { teamMode: Boolean(ctfEvent.data?.event.team_mode) });
 
   // Route-change focus management (AA): move focus to the main region on
   // navigation so keyboard and screen-reader users land in the new content,
@@ -194,7 +200,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
             <div className="flex size-7 items-center justify-center rounded-md border border-white/10 bg-white/[0.05]">
               <ShifterMark className="size-5" />
             </div>
-            <span className="text-sm font-semibold tracking-tight">Shifter</span>
+            <span className="text-sm font-semibold tracking-tight">BigRAE</span>
           </div>
           <nav className="flex flex-col gap-6" aria-label="Primary">
             {groups.map((group) => (
@@ -212,7 +218,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/10 bg-background/70 px-4 backdrop-blur-xl md:px-8">
-            <span className="text-sm font-semibold md:hidden">Shifter</span>
+            <span className="text-sm font-semibold md:hidden">BigRAE</span>
             <ModeSwitch />
             <div className="flex-1" />
             <span className="hidden text-sm text-muted-foreground sm:inline">

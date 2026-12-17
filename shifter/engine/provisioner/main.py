@@ -10,9 +10,9 @@ It handles:
 import logging
 import os
 
-from ngfw_runtime_ops import run_ngfw_operation
-from ngfw_terraform import run_ngfw_terraform
-from terraform_ops import run_range_terraform
+from ngfw.provisioning import run_ngfw_terraform
+from ngfw.runtime_ops import run_ngfw_operation
+from range_terraform import run_range_terraform
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ _ENVIRONMENT_LOG = "Environment: %s"
 
 
 if __name__ == "__main__":
-    from logging_config import configure_logging
+    from utils.logging_config import configure_logging
 
     configure_logging()
 
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     # --operation-id is optional and carries the ADR-043 canonical operation
     # generation (#1834). The engine appends it as a trailing
     # `--operation-id <uuid>` pair only on the remote/drainer dispatch path
-    # (engine.launch_intents.command_from_payload); local-dev runs never carry
+    # (engine.launch_commands.command_from_payload); local-dev runs never carry
     # it, so it must never be required here.
     _operation_id_help = "ADR-043 canonical operation generation UUID (absent on local-dev runs)"
 
@@ -40,7 +40,7 @@ if __name__ == "__main__":
     range_parser.add_argument(
         "operation",
         choices=["provision", "destroy", "pause", "resume"],
-        help="Operation to perform: provision (create), destroy (teardown), pause, or resume",
+        help="Operation to perform: provision, destroy, pause, or resume",
     )
     range_parser.add_argument(
         "--request-id",
@@ -109,14 +109,46 @@ if __name__ == "__main__":
         help=_operation_id_help,
     )
 
+    project_parser = subparsers.add_parser("range-project", help="Register dedicated range projects")
+    project_parser.add_argument("operation", choices=["register", "verify"])
+    project_parser.add_argument("--request-id", required=True)
+    project_parser.add_argument("--operation-id", required=True)
+
+    trial_parser = subparsers.add_parser("worker-trial", help="Run or collect one disposable worker trial")
+    trial_parser.add_argument("operation", choices=["run", "collect"])
+    trial_parser.add_argument("--request-id", required=True)
+    trial_parser.add_argument("--trial-id", required=True)
+    trial_parser.add_argument("--operation-id", required=True)
+    rotation_parser = subparsers.add_parser("range-credentials", help="Rotate one range's access credentials")
+    rotation_parser.add_argument("operation", choices=["rotate"])
+    rotation_parser.add_argument("--request-id", required=True)
+    rotation_parser.add_argument("--rotation-id", required=True)
+    rotation_parser.add_argument("--operation-id", required=True)
+    vpn_parser = subparsers.add_parser("vpn-profile", help="Individual OpenVPN certificate lifecycle")
+    vpn_parser.add_argument("operation", choices=["issue", "revoke", "refresh-crl", "purge"])
+    vpn_parser.add_argument("--request-id", required=True)
+    vpn_parser.add_argument("--profile-id", required=True)
+    vpn_parser.add_argument("--operation-id", required=True)
     args = parser.parse_args()
 
-    if args.resource == "raes-range":
-        from raes_range_ops import (
-            run_raes_range_activate,
-            run_raes_range_destroy,
-            run_raes_range_provision,
-        )
+    if args.resource == "range-project":
+        from gcp.project import run_project_registration
+
+        run_project_registration(args.request_id, args.operation_id, operation=args.operation)
+    elif args.resource == "worker-trial":
+        from worker_trial import run_worker_trial_operation
+
+        run_worker_trial_operation(args.request_id, args.trial_id, args.operation, args.operation_id)
+    elif args.resource == "range-credentials":
+        from range_credentials import run_range_credentials_operation
+
+        run_range_credentials_operation(args.request_id, args.rotation_id, args.operation, args.operation_id)
+    elif args.resource == "vpn-profile":
+        from vpn import run_vpn_profile_operation
+
+        run_vpn_profile_operation(args.request_id, args.profile_id, args.operation, args.operation_id)
+    elif args.resource == "raes-range":
+        from realization.range import run_raes_range_activate, run_raes_range_destroy, run_raes_range_provision
 
         logger.info("Starting RAES range %s for request_id=%s", args.operation, args.request_id)
         logger.info(_ENVIRONMENT_LOG, os.environ.get("ENVIRONMENT", "unknown"))

@@ -38,3 +38,9 @@ variable "enable_identity_blocking_function" {
     the allowlist fail-closed at login.
   EOT
 }
+
+variable "deploy_service_account_email" {
+  type        = string
+  default     = ""
+  description = "Email of the CI deploy service account that runs terraform apply for this stack. Granted actAs on the function build service account only. Empty disables the binding, for example when an operator identity with broad actAs applies the stack."
+}

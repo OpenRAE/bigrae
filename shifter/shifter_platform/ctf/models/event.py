@@ -1,13 +1,9 @@
-"""CTFEvent — competition events.
-
-Split from monolithic ctf/models.py (PR #856) to satisfy python:S104
-(file too large). Public symbols are re-exported by ctf/models/__init__.py
-so ``from ctf.models import X`` keeps working unchanged.
-"""
+"""Competition event persistence and derived lifecycle properties."""
 
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from django.conf import settings
@@ -19,15 +15,18 @@ from django.utils import timezone
 from ctf.enums import (
     EVENT_TERMINAL_STATUSES,
     AttemptLimitMode,
-    EventStaffRole,
     EventStatus,
     RatingVisibility,
     ScoreboardVisibility,
     ScoringMode,
 )
+from ctf.extensions import registered_scoring_modes
 from shared.field_encryption import EncryptedStringField
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel, ImmutableFieldsMixin
+from ._event_defaults import default_reminder_hours
+from ._live_notifications import LiveNotificationsMixin
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -42,12 +41,10 @@ def _default_visible_os_types() -> list[str]:
 
 def _scoring_mode_choices() -> list[tuple[str, str]]:
     """Built-in scoring modes plus extension-registered ones (CTF-1401)."""
-    from ctf.extensions import registered_scoring_modes
-
     return ScoringMode.choices() + [(mode, mode.title()) for mode in sorted(registered_scoring_modes())]
 
 
-class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
+class CTFEvent(ImmutableFieldsMixin, LiveNotificationsMixin, CTFBaseModel):
     """CTF competition event.
 
     Represents a single CTF competition with its configuration,
@@ -66,7 +63,7 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
         cleanup_delay_hours: Hours after event end before cleanup.
         max_participants: Optional limit on participant count.
         team_mode: Whether this is a team-based competition.
-        team_size_limit: Max members per team (if team_mode).
+        team_size_limit: Max members per team (if team_mode); 0 or None is unlimited.
         range_spinup_minutes: Minutes before event to start provisioning.
         range_config: Range configuration (agents_by_os, ngfw_enabled, etc.).
     """
@@ -107,12 +104,31 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
         default="",
         help_text="Detailed event description (supports Markdown)",
     )
+    public_registration_enabled = models.BooleanField(
+        default=False,
+        help_text="Whether the event's unauthenticated registration page is explicitly published",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="ctf_events_created",
-        help_text="User who created this event",
+        help_text="Optional legacy human creator projection; never application authority",
     )
+    creator_principal_uuid = models.UUIDField(db_index=True, editable=False)
+    owner_principal_uuid = models.UUIDField(db_index=True, editable=False)
+    authorization_publication_state = models.CharField(
+        max_length=16,
+        choices=(("requested", "Requested"), ("confirmed", "Confirmed"), ("unresolved", "Unresolved")),
+        default="confirmed",
+        db_index=True,
+        editable=False,
+    )
+    authorization_provider_store_id = models.CharField(max_length=64, blank=True, default="", editable=False)
+    authorization_model_id = models.CharField(max_length=64, blank=True, default="", editable=False)
+    authorization_publication_reason = models.CharField(max_length=64, blank=True, default="", editable=False)
+    initialization_intent = models.JSONField(null=True, default=None, editable=False)
     workspace_id = models.IntegerField(
         null=True,
         blank=True,
@@ -125,6 +141,24 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
             "campaign boundary; an event without a scope simply cannot be targeted by a campaign."
         ),
     )
+    scope_kind = models.CharField(
+        max_length=16, blank=True, default="", choices=(("installation", "Installation"), ("account", "Account"))
+    )
+    account_id = models.PositiveBigIntegerField(null=True, blank=True, db_index=True)
+    organization_id = models.PositiveBigIntegerField(null=True, blank=True)
+
+    def save(self, *args: object, **kwargs: object) -> None:
+        """Populate legacy human attribution as principal facts on new rows only."""
+        if self._state.adding and self.created_by_id is not None:
+            creator = self.created_by
+            if creator is None:
+                raise ValueError("Human attribution unavailable")
+
+            principal_uuid = principal_for_user(creator).uuid
+            self.creator_principal_uuid = self.creator_principal_uuid or principal_uuid
+            self.owner_principal_uuid = self.owner_principal_uuid or principal_uuid
+        super().save(*args, **kwargs)
+
     status = models.CharField(
         max_length=20,
         choices=EventStatus.choices(),
@@ -176,8 +210,7 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
     team_size_limit = models.PositiveIntegerField(
         null=True,
         blank=True,
-        validators=[MinValueValidator(2), MaxValueValidator(10)],
-        help_text="Maximum team members (2-10, only for team mode)",
+        help_text="Maximum team members (1 or more; 0 or empty means unlimited; only for team mode)",
     )
     range_spinup_minutes = models.PositiveIntegerField(
         default=30,
@@ -211,6 +244,18 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
         default=RatingVisibility.PUBLIC.value,
         help_text="Challenge rating visibility: public, organizer-only, or disabled",
     )
+    participant_challenge_stats_visible = models.BooleanField(
+        default=False,
+        help_text=(
+            "Whether participants see per-challenge statistics (solve count, solve rate, "
+            "attempts, and the first solver's display name). Organizers always see them. "
+            "Defaults to off (CTF-407)."
+        ),
+    )
+    submission_history_visible = models.BooleanField(
+        default=True,
+        help_text="Whether participants can view their own submission history (CTF-1305)",
+    )
     scoring_mode = models.CharField(
         max_length=20,
         choices=_scoring_mode_choices,
@@ -234,7 +279,7 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
         help_text="Freeze scoreboard at this time. Solves after this time are hidden from participants.",
     )
     reminder_hours = models.JSONField(
-        default=list,
+        default=default_reminder_hours,
         blank=True,
         help_text="Hours before event start to send reminders (e.g. [24, 1]). Empty list disables reminders.",
     )
@@ -259,11 +304,37 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
             models.Index(fields=["status", "event_start"]),
             models.Index(fields=["created_by", "status"]),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(scope_kind="", account_id__isnull=True, organization_id__isnull=True)
+                    | models.Q(
+                        scope_kind="installation",
+                        account_id__isnull=True,
+                        organization_id__isnull=True,
+                        workspace_id__isnull=True,
+                    )
+                    | (
+                        models.Q(scope_kind="account", account_id__isnull=False)
+                        & (models.Q(workspace_id__isnull=True) | models.Q(organization_id__isnull=False))
+                    )
+                ),
+                name="ctf_event_resource_scope_shape",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(public_registration_enabled=False)
+                    | models.Q(workspace_id__isnull=False)
+                    | models.Q(scope_kind="account", account_id__isnull=False)
+                ),
+                name="ctf_event_public_registration_scoped",
+            ),
+        ]
 
     # The workspace scope is the event's tenancy boundary (ADR-051): rebinding it
     # would silently move the event, its participants, and every scoped
     # communication into a different tenant, so it is frozen once set.
-    IMMUTABLE_FIELDS = ("workspace_id",)
+    IMMUTABLE_FIELDS = ("workspace_id", "scope_kind", "account_id", "organization_id")
 
     def __str__(self) -> str:
         """Return event name."""
@@ -276,6 +347,7 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
         self._validate_registration_deadline(errors)
         self._validate_team_settings(errors)
         self._validate_scoreboard_freeze_time(errors)
+        self._validate_public_registration(errors)
         self.validate_immutable(errors)
         if errors:
             raise ValidationError(errors)
@@ -289,8 +361,6 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
             errors.setdefault("registration_deadline", []).append("Registration deadline must be before event start.")
 
     def _validate_team_settings(self, errors: dict[str, list[str]]) -> None:
-        if self.team_mode and not self.team_size_limit:
-            errors.setdefault("team_size_limit", []).append("Team size limit is required when team mode is enabled.")
         if not self.team_mode and self.team_size_limit:
             errors.setdefault("team_size_limit", []).append(
                 "Team size limit should only be set when team mode is enabled."
@@ -304,20 +374,21 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
         if self.event_end and self.scoreboard_freeze_at >= self.event_end:
             errors.setdefault("scoreboard_freeze_at", []).append("Scoreboard freeze time must be before event end.")
 
+    def _validate_public_registration(self, errors: dict[str, list[str]]) -> None:
+        """Fail closed when publication is enabled without a tenant scope."""
+        if (
+            self.public_registration_enabled
+            and self.workspace_id is None
+            and not (self.scope_kind == "account" and self.account_id is not None)
+        ):
+            errors.setdefault("public_registration_enabled", []).append(
+                "Public registration requires an event customer scope."
+            )
+
     @property
     def is_active(self) -> bool:
         """Return True if event is currently active."""
         return self.status == EventStatus.ACTIVE.value
-
-    @property
-    def is_upcoming(self) -> bool:
-        """Return True if event is in registration but not started."""
-        return self.status == EventStatus.REGISTRATION.value and self.event_start > timezone.now()
-
-    @property
-    def is_paused(self) -> bool:
-        """Return True if event is currently paused."""
-        return self.status == EventStatus.PAUSED.value
 
     @property
     def scoreboard_visible(self) -> bool:
@@ -353,11 +424,7 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
 
     @property
     def is_content_modifiable(self) -> bool:
-        """Return True if event content (challenges, etc.) can be modified.
-
-        Content is only modifiable in DRAFT and REGISTRATION states.
-        Active events should not have their challenges changed.
-        """
+        """Permit content changes only in draft and registration states."""
         try:
             return EventStatus(self.status) in {EventStatus.DRAFT, EventStatus.REGISTRATION}
         except ValueError:
@@ -399,92 +466,14 @@ class CTFEvent(ImmutableFieldsMixin, CTFBaseModel):
 
     def get_cleanup_time(self) -> datetime:
         """Calculate when range cleanup should occur."""
-        from datetime import timedelta
-
         return self.event_end + timedelta(hours=self.cleanup_delay_hours)
 
     def get_spinup_time(self) -> datetime:
         """Calculate when range provisioning should start."""
-        from datetime import timedelta
-
         return self.event_start - timedelta(minutes=self.range_spinup_minutes)
 
 
-class CTFEventStaff(CTFBaseModel):
-    """A delegated staff assignment on one event (CTF-607, #1922).
-
-    Grants a second organizer-tier user a role-scoped slice of event
-    management: moderators handle participants and announcements, judges
-    handle submissions review and awards, and co-organizers hold every
-    operational capability the owner has (configuration, challenges,
-    participants, lifecycle, deletion, ...). The owning organizer
-    (``CTFEvent.created_by``) is the single canonical owner, always retains
-    every capability, and holds no staff row of their own. Authority-topology
-    operations (staff management and ownership transfer) are never delegated —
-    they remain owner-only.
-    """
-
-    event = models.ForeignKey(
-        CTFEvent,
-        on_delete=models.CASCADE,
-        related_name="staff",
-        help_text="Event this staff assignment is scoped to",
-    )
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="ctf_staff_roles",
-        help_text="Platform user holding the staff role",
-    )
-    role = models.CharField(
-        max_length=16,
-        choices=EventStaffRole.choices(),
-        help_text=(
-            "Delegated role: moderator (participants, announcements), judge "
-            "(submissions, awards), or co_organizer (all operational capabilities)"
-        ),
-    )
-
-    class Meta:
-        """Django model metadata."""
-
-        db_table = "ctf_event_staff"
-        ordering = ["created_at"]
-        verbose_name = "CTF Event Staff"
-        verbose_name_plural = "CTF Event Staff"
-        constraints = [
-            models.UniqueConstraint(
-                fields=["event", "user"],
-                condition=models.Q(deleted_at__isnull=True),
-                name="unique_active_ctf_event_staff_user",
-            ),
-            # Authorization-data boundary: the persisted role must be one of the
-            # closed EventStaffRole values (#1922). Model choices / serializer /
-            # full_clean are useful layers but not the final gate.
-            models.CheckConstraint(
-                condition=models.Q(role__in=[role.value for role in EventStaffRole]),
-                name="ctf_event_staff_role_valid",
-            ),
-        ]
-
-    def __str__(self) -> str:
-        """Return the assignment as user@event with role."""
-        return f"{self.user_id}@{self.event_id}: {self.role}"
-
-
-# Reserved event-page slug carrying the per-event participant briefing (#1854).
-# Defined once so views, services, and serializers key behaviour on the slug
-# constant rather than the mutable display title; the existing conditional
-# ``(event, slug)`` uniqueness constraint makes it a per-event singleton.
+# Public page limits remain available here for existing callers.
 RESERVED_BRIEFING_SLUG = "briefing"
-
-# Organizer-authored page source is untrusted input rendered to other
-# participants, so bound the stored source (characters) and the number of pages
-# an event may carry. This keeps request, database, and render work bounded
-# regardless of the render allowlist (#1854).
 MAX_EVENT_PAGE_BODY_CHARS = 20_000
 MAX_EVENT_PAGES_PER_EVENT = 50
-
-# ``CTFEventPage`` lives in ``ctf.models.event_page`` (python:S104 file-size
-# budget); the constants above stay here because other layers import them from
-# ``ctf.models.event``. Both are re-exported from ``ctf.models``.

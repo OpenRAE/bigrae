@@ -1,6 +1,6 @@
 """Warm-pool activation orchestration tests (#28).
 
-Pins the security-critical control flow of ``raes_gcp_activate.activate_raes_range_cell``
+Pins the security-critical control flow of ``realization.gcp.activation.activate.activate_raes_range_cell``
 with a fake :class:`ActivationOps`: scrub happens before realize, realized members
 are returned on success, and a failed negative verification fails closed (the
 generation is never handed over). The concrete GCE leaf composition is exercised
@@ -12,15 +12,16 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from shared.raes.operation_input import RaesInputBindings, build_raes_operation_input
-from shared.warm_pool.activation_input import (
+from shared.contracts.identity_scope import PrincipalRef, ResourceScope
+from shared.contracts.raes.operation_input import RaesInputBindings, RaesRangeIdentity, build_raes_operation_input
+from shared.contracts.warm_pool.activation_input import (
     ActivationClaimant,
     ActivationGeneration,
     build_activation_input,
     parse_activation_input,
 )
 
-from raes_gcp_activate import ActivationError, ActivationResult, activate_raes_range_cell
+from realization.gcp.activation.activate import ActivationError, ActivationResult, activate_raes_range_cell
 
 
 def _activation():
@@ -30,10 +31,13 @@ def _activation():
         image_candidates={},
         range_backend="gce",
         instantiation_purpose="live_fire",
-        legacy_range_id=1001,
+        identity=RaesRangeIdentity(1001, None),
     )
     payload = build_activation_input(
-        claimant=ActivationClaimant(user_id=42, username="claimant@example.com", workspace_id=7),
+        claimant=ActivationClaimant(
+            PrincipalRef(uuid4(), "human"),
+            ResourceScope("account", uuid4(), uuid4(), uuid4()),
+        ),
         generation=ActivationGeneration(
             range_source="mission-control",
             instantiation_purpose="live_fire",

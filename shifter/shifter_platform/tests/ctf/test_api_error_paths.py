@@ -7,25 +7,28 @@ mapped HTTP status. DB fixtures from ``conftest.py``; services mocked at source.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.test import Client as DjangoClient
 from django.urls import reverse
+from django.utils import timezone
 
+from ctf.enums import EventStatus
 from ctf.exceptions import (
     CTFNotFoundError,
     CTFPermissionError,
-    CTFRangeError,
     CTFRateLimitError,
     CTFStateError,
     CTFValidationError,
 )
-from ctf.models import CTFFlag, CTFHint
+from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFHint
 from tests.ctf._api_flow_helpers import call_json as _json
-from tests.ctf.factories import create_challenge_data
+from tests.ctf.factories import create_challenge_data, create_challenge_model_data
 
 if TYPE_CHECKING:
     from django.test import Client
@@ -33,6 +36,19 @@ if TYPE_CHECKING:
     from ctf.models import CTFChallenge, CTFEvent, CTFParticipant
 
 pytestmark = pytest.mark.django_db
+
+
+def _flag_error_case(case: str, organizer_client: Client, other_organizer, challenge: CTFChallenge):
+    """Return (client, challenge id, expected status) for a real challenge-content error."""
+    if case == "other_organizer":
+        other_client = DjangoClient()
+        other_client.force_login(other_organizer)
+        return other_client, challenge.id, 403
+    if case == "ended_event":
+        CTFEvent.objects.filter(pk=challenge.event_id).update(status=EventStatus.ENDED.value)
+        return organizer_client, challenge.id, 400
+    missing = uuid4() if case == "missing_challenge" else challenge.id
+    return organizer_client, missing, 404
 
 
 class TestApiErrorPaths:
@@ -112,30 +128,33 @@ class TestApiErrorPaths:
             )
         assert resp.status_code == status
 
-    @pytest.mark.parametrize(
-        ("exc", "status"),
-        [(CTFPermissionError("p"), 403), (CTFNotFoundError("n"), 404), (CTFStateError("s"), 400)],
-    )
-    def test_add_flag_errors(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge, exc, status):
-        with patch("ctf.services.challenge.add_flag", side_effect=exc):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_add_flag",
-                kwargs={"challenge_id": ctf_challenge.id},
-                body={"flag": "FLAG{x}", "flag_type": "static"},
-            )
-        assert resp.status_code == status
+    @pytest.mark.parametrize("case", ["other_organizer", "missing_challenge", "ended_event"])
+    def test_add_flag_errors(
+        self, authenticated_organizer_client: Client, second_organizer_user, ctf_challenge: CTFChallenge, case
+    ):
+        client, challenge_id, expected = _flag_error_case(
+            case, authenticated_organizer_client, second_organizer_user, ctf_challenge
+        )
+        resp = _json(
+            client,
+            "post",
+            "api_add_flag",
+            kwargs={"challenge_id": challenge_id},
+            body={"flag": "FLAG{x}", "flag_type": "static"},
+        )
+        assert resp.status_code == expected
 
-    @pytest.mark.parametrize(
-        ("exc", "status"),
-        [(CTFPermissionError("p"), 403), (CTFNotFoundError("n"), 404), (CTFStateError("s"), 400)],
-    )
-    def test_remove_flag_errors(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge, exc, status):
-        flag = CTFFlag.objects.create(challenge=ctf_challenge, flag_hash="$2b$12$y", flag_type="static", order=0)
-        with patch("ctf.services.challenge.remove_flag", side_effect=exc):
-            resp = _json(authenticated_organizer_client, "post", "api_remove_flag", kwargs={"flag_id": flag.id})
-        assert resp.status_code == status
+    @pytest.mark.parametrize("case", ["other_organizer", "missing_flag", "ended_event"])
+    def test_remove_flag_errors(
+        self, authenticated_organizer_client: Client, second_organizer_user, ctf_challenge: CTFChallenge, case
+    ):
+        flag = CTFFlag.objects.create(challenge=ctf_challenge, value="$2b$12$y", flag_type="static", order=0)
+        client, _challenge_id, expected = _flag_error_case(
+            case, authenticated_organizer_client, second_organizer_user, ctf_challenge
+        )
+        flag_id = uuid4() if case == "missing_flag" else flag.id
+        resp = _json(client, "post", "api_remove_flag", kwargs={"flag_id": flag_id})
+        assert resp.status_code == expected
 
     @pytest.mark.parametrize(
         ("exc", "status"),
@@ -276,34 +295,37 @@ class TestApiErrorPaths:
         assert resp.status_code == 200
 
     def test_add_prerequisite_success(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
-        prereq = MagicMock(id=uuid4(), required_challenge_id=uuid4())
-        prereq.required_challenge.name = "Req"
-        with patch("ctf.services.challenge.add_prerequisite", return_value=prereq):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_challenge_prerequisites",
-                kwargs={"challenge_id": ctf_challenge.id},
-                body={"required_challenge_id": str(uuid4())},
-            )
+        required = CTFChallenge.objects.create(
+            **create_challenge_model_data(event=ctf_challenge.event, name="Required")
+        )
+        resp = _json(
+            authenticated_organizer_client,
+            "post",
+            "api_challenge_prerequisites",
+            kwargs={"challenge_id": ctf_challenge.id},
+            body={"required_challenge_id": str(required.id)},
+        )
         assert resp.status_code == 201
 
-    @pytest.mark.parametrize(
-        ("exc", "status"),
-        [(CTFPermissionError("p"), 403), (CTFNotFoundError("n"), 404), (CTFStateError("s"), 400)],
-    )
+    @pytest.mark.parametrize("case", ["other_organizer", "missing_required", "ended_event"])
     def test_add_prerequisite_errors(
-        self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge, exc, status
+        self, authenticated_organizer_client: Client, second_organizer_user, ctf_challenge: CTFChallenge, case
     ):
-        with patch("ctf.services.challenge.add_prerequisite", side_effect=exc):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_challenge_prerequisites",
-                kwargs={"challenge_id": ctf_challenge.id},
-                body={"required_challenge_id": str(uuid4())},
-            )
-        assert resp.status_code == status
+        required = CTFChallenge.objects.create(
+            **create_challenge_model_data(event=ctf_challenge.event, name="Required")
+        )
+        client, _challenge_id, expected = _flag_error_case(
+            case, authenticated_organizer_client, second_organizer_user, ctf_challenge
+        )
+        required_id = uuid4() if case == "missing_required" else required.id
+        resp = _json(
+            client,
+            "post",
+            "api_challenge_prerequisites",
+            kwargs={"challenge_id": ctf_challenge.id},
+            body={"required_challenge_id": str(required_id)},
+        )
+        assert resp.status_code == expected
 
 
 class TestApiParticipantErrorPaths:
@@ -312,20 +334,11 @@ class TestApiParticipantErrorPaths:
     def test_resend_invite_no_account_error(
         self, authenticated_organizer_client: Client, ctf_participant_no_account: CTFParticipant
     ):
-        """Resend fails closed for a participant with no isolated account.
-
-        ADR-019-R1: no first-party service patch. ``ctf_participant_no_account``
-        has ``user=None``, so the real ``reset_participant_credentials`` raises
-        ``CTFValidationError`` (``CTF_ACCOUNT_REQUIRED``); the resend endpoint
-        maps that (and ``CTFStateError``) to a controlled 400.
-        """
-        resp = _json(
-            authenticated_organizer_client,
-            "post",
-            "api_participant_resend_invite",
-            kwargs={"participant_id": ctf_participant_no_account.id},
+        """The retired resend route returns 404 for a participant without an account."""
+        resp = authenticated_organizer_client.post(
+            f"/api/v1/ctf/participants/{ctf_participant_no_account.id}/resend-invite/"
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 404
 
     def test_invite_participant_validation_error(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
         """A duplicate delivery email is rejected by the real invite service (400).
@@ -357,13 +370,15 @@ class TestApiParticipantErrorPaths:
         assert resp.status_code == 400
 
     def test_range_action_range_error(self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant):
-        with patch("ctf.services.range.provision_participant_range", side_effect=CTFRangeError("r")):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_provision_participant_range",
-                kwargs={"participant_id": ctf_participant.id},
-            )
+        # A participant that already has a range cannot claim another one (CTFRangeError).
+        ctf_participant.range_instance_id = 42
+        ctf_participant.save(update_fields=["range_instance_id", "updated_at"])
+        resp = _json(
+            authenticated_organizer_client,
+            "post",
+            "api_provision_participant_range",
+            kwargs={"participant_id": ctf_participant.id},
+        )
         assert resp.status_code == 400
 
     def test_challenge_file_delete_success(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
@@ -383,7 +398,10 @@ class TestApiParticipantErrorPaths:
             resp = _json(authenticated_organizer_client, "post", "api_challenge_file_delete", kwargs={"file_id": cf.id})
         assert resp.status_code == 200
 
-    def test_challenge_file_upload_success(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
+    @pytest.mark.parametrize("route", ["v1:ctf:api_challenge_files", "v2:ctf:api_challenge_file_upload"])
+    def test_challenge_file_upload_success(
+        self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge, route: str
+    ):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
         cfile = MagicMock()
@@ -394,9 +412,15 @@ class TestApiParticipantErrorPaths:
         cfile.file_size_display = "4 B"
         upload = SimpleUploadedFile("c.txt", b"data", content_type="text/plain")
         with patch("ctf.services.attachment.add_challenge_file", return_value=cfile):
-            url = reverse("v1:ctf:api_challenge_files", kwargs={"challenge_id": ctf_challenge.id})
+            url = reverse(route, kwargs={"challenge_id": ctf_challenge.id})
             resp = authenticated_organizer_client.post(url, data={"file": upload, "display_name": "c"})
         assert resp.status_code == 201
+
+    def test_v2_challenge_files_route_only_uploads(
+        self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge
+    ):
+        url = reverse("v2:ctf:api_challenge_file_upload", kwargs={"challenge_id": ctf_challenge.id})
+        assert authenticated_organizer_client.get(url).status_code == 405
 
     def test_file_download_owner(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
         from ctf.models import CTFChallengeFile
@@ -474,6 +498,31 @@ class TestApiParticipantErrorPaths:
         # unavailable even to a registered participant.
         assert resp.status_code == 403
 
+    def test_file_download_live_policy_participation_denial_is_forbidden(
+        self, authenticated_organizer_client, ctf_challenge, monkeypatch
+    ):
+        from types import SimpleNamespace
+
+        from ctf.models import CTFChallengeFile
+        from shared.authorization import AuthorizationDecision, DecisionKind, port
+
+        monkeypatch.setattr(
+            port,
+            "_provider_factory",
+            lambda: SimpleNamespace(check=lambda request: AuthorizationDecision(DecisionKind.DENIED, "policy_denied")),
+        )
+        attachment = CTFChallengeFile.objects.create(
+            challenge=ctf_challenge,
+            filename="synthetic.txt",
+            file_size_bytes=4,
+            content_type="text/plain",
+            s3_key="synthetic-key",
+            sha256_hash="h",
+            order=0,
+        )
+        response = _json(authenticated_organizer_client, "get", "api_file_download", kwargs={"file_id": attachment.pk})
+        assert response.status_code == 403
+
     def test_participant_detail_not_found(self, authenticated_organizer_client: Client):
         resp = _json(
             authenticated_organizer_client, "get", "api_participant_detail", kwargs={"participant_id": uuid4()}
@@ -486,9 +535,33 @@ class TestApiParticipantErrorPaths:
         assert resp.status_code == 403
 
     def test_timeline_self(self, authenticated_participant_client: Client, ctf_participant: CTFParticipant):
+        ctf_participant.event.status = "active"
+        ctf_participant.event.event_start = timezone.now() - timedelta(minutes=1)
+        ctf_participant.event.event_end = timezone.now() + timedelta(hours=1)
+        ctf_participant.event.save(update_fields=["status", "event_start", "event_end"])
         resp = _json(
             authenticated_participant_client, "get", "api_score_timeline", kwargs={"participant_id": ctf_participant.id}
         )
+        assert resp.status_code == 200
+
+    def test_temporary_participant_reads_own_timeline(
+        self,
+        client: Client,
+        participant_user,
+        ctf_participant: CTFParticipant,
+    ):
+        from management.temporary_accounts import configure_temporary_ctf_account, set_ctf_password_change_required
+
+        ctf_participant.event.status = "active"
+        ctf_participant.event.event_start = timezone.now() - timedelta(minutes=1)
+        ctf_participant.event.event_end = timezone.now() + timedelta(hours=1)
+        ctf_participant.event.save(update_fields=["status", "event_start", "event_end"])
+        configure_temporary_ctf_account(participant_user, ctf_participant.event_id)
+        set_ctf_password_change_required(participant_user, False)
+        client.force_login(participant_user)
+
+        resp = _json(client, "get", "api_score_timeline", kwargs={"participant_id": ctf_participant.id})
+
         assert resp.status_code == 200
 
     def test_timeline_forbidden_other(

@@ -2,32 +2,58 @@
 
 from __future__ import annotations
 
-from django.contrib.auth.models import User
+import logging
+from typing import TYPE_CHECKING
+from uuid import UUID
+
 from django.http import HttpResponse
 from django.utils.cache import patch_vary_headers
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from cms.services import get_mission_control_openvpn_profile
-from mission_control.api._base import MissionControlAPIView, _vpn_profile_read_permission
-from mission_control.api.permissions import HasMissionControlActor
+from cms.services import (
+    OpenVpnProfileConflict,
+    OpenVpnProfileNotFound,
+    OpenVpnProfilePending,
+    OpenVpnProfileUnavailable,
+    get_mission_control_openvpn_profile,
+)
+from mission_control.api._base import MissionControlAPIView
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
+from shared.api.principals import authenticated_credential
 from shared.api.schema import ApiErrorSerializer
+from shared.credential_delivery import (
+    audit_openvpn_profile_download,
+    credential_delivery_allowed,
+    credential_delivery_available,
+)
+from shared.credentials import CredentialContext
 from shared.remote_access import OPENVPN_PROFILE_MEDIA_TYPE, OpenVpnProfile
 
-_VPN_PROFILE_FILENAME = "shifter-range.ovpn"
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from shared.credentials import CredentialContext
 
 
-def _credential_delivery_error(view: MissionControlAPIView, actor: User) -> Response | None:
-    """Return a fail-closed delivery response, or None when delivery may proceed."""
-    from shared.credential_delivery import credential_delivery_allowed
+logger = logging.getLogger(__name__)
 
+_VPN_PROFILE_FILENAME = "bigrae-range.ovpn"
+
+
+def _credential_delivery_error(
+    view: MissionControlAPIView, actor: CredentialContext, *, consume: bool
+) -> Response | None:
+    """Return a fail-closed delivery response, consuming only for a ready profile."""
+    actor_key = actor.principal.uuid
     try:
-        allowed = credential_delivery_allowed(actor.pk)
+        allowed = credential_delivery_allowed(actor_key) if consume else credential_delivery_available(actor_key)
     except Exception:
+        # Fail closed: an unavailable delivery-budget backend blocks profile delivery.
+        logger.exception("VPN profile delivery budget check failed: actor=%s", actor_key)
         response = view.error_response(
             code="vpn_profile_unavailable",
             message="VPN profile is unavailable.",
@@ -47,14 +73,20 @@ def _credential_delivery_error(view: MissionControlAPIView, actor: User) -> Resp
 
 def _mission_control_profile_result(
     view: MissionControlAPIView,
-    actor: User,
+    actor: CredentialContext,
+    request_id: UUID | None = None,
 ) -> tuple[OpenVpnProfile, int] | Response:
     """Resolve a profile or translate the CMS failure into its API response."""
-    from cms.services import OpenVpnProfileConflict, OpenVpnProfileNotFound, OpenVpnProfileUnavailable
-
     result: tuple[OpenVpnProfile, int] | Response
     try:
-        result = get_mission_control_openvpn_profile(actor)
+        result = (
+            get_mission_control_openvpn_profile(actor, request_id=request_id)
+            if request_id is not None
+            else get_mission_control_openvpn_profile(actor)
+        )
+    except OpenVpnProfilePending:
+        result = view.error_response(code="vpn_preparing", message="Preparing your VPN profile.", status_code=202)
+        result["Retry-After"] = "5"
     except OpenVpnProfileNotFound:
         result = view.not_found("VPN profile is not available.")
     except OpenVpnProfileConflict:
@@ -72,12 +104,13 @@ def _mission_control_profile_result(
     return result
 
 
-def _vpn_profile_download_response(actor: User, profile: OpenVpnProfile, range_instance_id: int) -> HttpResponse:
+def _vpn_profile_download_response(
+    actor: CredentialContext, profile: OpenVpnProfile, range_instance_id: int
+) -> HttpResponse:
     """Audit and build the non-cacheable OpenVPN credential response."""
-    from shared.credential_delivery import audit_openvpn_profile_download
-
     audit_openvpn_profile_download(
-        actor_id=actor.pk,
+        actor_id=None,
+        principal=actor.principal,
         range_instance_id=range_instance_id,
         generation=profile.generation,
         profile_version=profile.profile_version,
@@ -94,16 +127,16 @@ def _vpn_profile_download_response(actor: User, profile: OpenVpnProfile, range_i
 class MissionControlVpnProfileView(MissionControlAPIView):
     """Deliver the current Mission Control range's generation-bound OpenVPN profile."""
 
-    permission_classes = [
-        IsAuthenticatedSessionOrApiToken,
-        HasMissionControlActor,
-        _vpn_profile_read_permission(),
-    ]
+    required_actions = ("range.access",)
+
+    permission_classes = [IsAuthenticatedSessionOrApiToken]
 
     @extend_schema(
         request=None,
+        parameters=[OpenApiParameter("request_id", type=OpenApiTypes.UUID, required=False)],
         responses={
             (200, OPENVPN_PROFILE_MEDIA_TYPE): OpenApiTypes.BINARY,
+            202: ApiErrorSerializer,
             400: ApiErrorSerializer,
             404: ApiErrorSerializer,
             409: ApiErrorSerializer,
@@ -112,22 +145,32 @@ class MissionControlVpnProfileView(MissionControlAPIView):
         },
     )
     def post(self, request: Request) -> HttpResponse | Response:
-        if request.body or request.query_params:
-            response: HttpResponse | Response = self.error_response(
-                code="invalid",
-                message="VPN profile requests must not include a body or query parameters.",
-                status_code=status.HTTP_400_BAD_REQUEST,
+        return self._principal_profile(request)
+
+    def _principal_profile(self, request: Request) -> HttpResponse | Response:
+        """Validate the selected principal range before rate admission and private profile delivery."""
+        try:
+            credential = (
+                request.auth if isinstance(request.auth, CredentialContext) else authenticated_credential(request)
             )
-        else:
-            actor = self.actor_user()
-            delivery_error = _credential_delivery_error(self, actor)
+            if request.body or set(request.query_params) - {"request_id"}:
+                raise ValueError("Invalid profile request")
+            request_id = UUID(request.query_params["request_id"]) if "request_id" in request.query_params else None
+            delivery_error = _credential_delivery_error(self, credential, consume=False)
             if delivery_error is not None:
                 response = delivery_error
             else:
-                profile_result = _mission_control_profile_result(self, actor)
-                if isinstance(profile_result, Response):
-                    response = profile_result
+                result = _mission_control_profile_result(self, credential, request_id=request_id)
+                if isinstance(result, Response):
+                    response = result
                 else:
-                    profile, range_instance_id = profile_result
-                    response = _vpn_profile_download_response(actor, profile, range_instance_id)
-        return response
+                    profile, range_instance_id = result
+                    delivery_error = _credential_delivery_error(self, credential, consume=True)
+                    response = (
+                        delivery_error
+                        if delivery_error is not None
+                        else _vpn_profile_download_response(credential, profile, range_instance_id)
+                    )
+            return response
+        except ValueError:
+            return self.error_response(code="invalid", message="VPN profile request is invalid.", status_code=400)

@@ -1,132 +1,65 @@
 /**
- * TanStack Query hooks for the Administer user-administration API (#1373). All
+ * TanStack Query hooks for the retained lease-policy administration API. All
  * caching, invalidation, and retry policy live here; components call these hooks
  * and never fetch directly. Every call goes to the canonical `/api/v1/administer/`
  * DRF surface — the authoritative permission and audit boundary.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
-import type {
-  AccountLifecycleAction,
-  AdminUserDetail,
-  OrganizerGrantResult,
-  PaginatedAdminUserListItemList,
-  TransferOwnershipRequest,
-  TransferOwnershipResult,
-} from "./types";
+import { api } from "./client";
+import type { ReplaceMissionControlLeasePolicyRequest, ResetMissionControlLeasePolicyRequest } from "./types";
 
-export interface AdminUserFilters {
-  search?: string;
-  userType?: string;
-  isActive?: boolean;
-  accountOrigin?: string;
-  includeDeleted?: boolean;
-  page?: number;
-}
-
-export const administerKeys = {
-  all: ["administer", "users"] as const,
-  list: (filters: AdminUserFilters) => ["administer", "users", "list", filters] as const,
-  detail: (id: number) => ["administer", "users", "detail", id] as const,
+export const missionControlLeasePolicyKeys = {
+  all: ["administer", "mission-control-lease-policy"] as const,
+  settings: () => ["administer", "mission-control-lease-policy", "settings"] as const,
 };
 
-function invalidateUsers(queryClient: ReturnType<typeof useQueryClient>, id?: number) {
-  queryClient.invalidateQueries({ queryKey: administerKeys.all });
-  if (id !== undefined) {
-    queryClient.invalidateQueries({ queryKey: administerKeys.detail(id) });
-  }
+function invalidateMissionControlLeasePolicy(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: missionControlLeasePolicyKeys.all });
 }
-
-export function useAdminUsers(filters: AdminUserFilters) {
+export function useMissionControlLeasePolicySettings() {
   return useQuery({
-    queryKey: administerKeys.list(filters),
+    queryKey: missionControlLeasePolicyKeys.settings(),
     queryFn: ({ signal }) =>
-      apiFetch<PaginatedAdminUserListItemList>("/administer/users/", {
-        signal,
-        query: {
-          search: filters.search || undefined,
-          user_type: filters.userType || undefined,
-          is_active: filters.isActive,
-          account_origin: filters.accountOrigin || undefined,
-          include_deleted: filters.includeDeleted ? true : undefined,
-          page: filters.page,
-        },
-      }),
+      api.get("/api/v1/administer/mission-control/lease-policy/", { signal }),
   });
 }
-
-export function useAdminUser(id: number, enabled = true) {
-  return useQuery({
-    queryKey: administerKeys.detail(id),
-    enabled,
-    queryFn: ({ signal }) => apiFetch<AdminUserDetail>(`/administer/users/${id}/`, { signal }),
-  });
-}
-
-export function useSetUserActive(id: number) {
+export function useReplaceTenantLeasePolicy() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (isActive: boolean) =>
-      apiFetch<AdminUserDetail>(`/administer/users/${id}/set-active/`, {
-        method: "POST",
-        body: { is_active: isActive },
-      }),
-    onSuccess: () => invalidateUsers(queryClient, id),
+    mutationFn: (body: ReplaceMissionControlLeasePolicyRequest) =>
+      api.put("/api/v1/administer/mission-control/lease-policy/tenant/", { body }),
+    retry: false,
+    onSuccess: () => invalidateMissionControlLeasePolicy(queryClient),
   });
 }
 
-export function useSoftDeleteUser(id: number) {
+export function useResetTenantLeasePolicy() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => apiFetch<AdminUserDetail>(`/administer/users/${id}/delete/`, { method: "POST" }),
-    onSuccess: () => invalidateUsers(queryClient, id),
+    mutationFn: (body: ResetMissionControlLeasePolicyRequest) =>
+      api.post("/api/v1/administer/mission-control/lease-policy/tenant/reset/", { body }),
+    retry: false,
+    onSuccess: () => invalidateMissionControlLeasePolicy(queryClient),
   });
 }
 
-export function useGrantOrganizer(id: number) {
+export function useReplaceGroupLeasePolicy(groupId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => apiFetch<OrganizerGrantResult>(`/administer/users/${id}/grant-organizer/`, { method: "POST" }),
-    onSuccess: () => invalidateUsers(queryClient, id),
+    mutationFn: (body: ReplaceMissionControlLeasePolicyRequest) =>
+      api.put("/api/v1/administer/mission-control/lease-policy/groups/{group_id}/", { params: { path: { group_id: groupId } }, body }),
+    retry: false,
+    onSuccess: () => invalidateMissionControlLeasePolicy(queryClient),
   });
 }
 
-/**
- * Account lifecycle transition (activate / deactivate / suspend). The server
- * derives the allowed actions and reauthorizes every transition; the SPA never
- * reconstructs the transition policy.
- */
-export function useAccountLifecycle(id: number) {
+export function useResetGroupLeasePolicy(groupId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (action: AccountLifecycleAction) =>
-      apiFetch<AdminUserDetail>(`/administer/users/${id}/lifecycle/`, {
-        method: "POST",
-        body: { action },
-      }),
-    onSuccess: () => invalidateUsers(queryClient, id),
-  });
-}
-
-/** Trigger a Django password-reset email for an eligible local, non-CTF account. */
-export function useResetUserPassword(id: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => apiFetch<AdminUserDetail>(`/administer/users/${id}/reset-password/`, { method: "POST" }),
-    onSuccess: () => invalidateUsers(queryClient, id),
-  });
-}
-
-/** Transfer a departing user's owned ranges and/or workspaces to a replacement. */
-export function useTransferOwnership(id: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: TransferOwnershipRequest) =>
-      apiFetch<TransferOwnershipResult>(`/administer/users/${id}/transfer-ownership/`, {
-        method: "POST",
-        body,
-      }),
-    onSuccess: () => invalidateUsers(queryClient, id),
+    mutationFn: (body: ResetMissionControlLeasePolicyRequest) =>
+      api.post("/api/v1/administer/mission-control/lease-policy/groups/{group_id}/reset/", { params: { path: { group_id: groupId } }, body }),
+    retry: false,
+    onSuccess: () => invalidateMissionControlLeasePolicy(queryClient),
   });
 }

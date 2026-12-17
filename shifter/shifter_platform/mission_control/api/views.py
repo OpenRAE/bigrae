@@ -14,11 +14,9 @@ from mission_control.api.raes import (
     RaesOperationReceiptListView,
     RaesOperationStatusListView,
     RaesRuntimeSnapshotListView,
+    RangeCleanupOutcomeView,
 )
-from mission_control.api.raes_participant import (
-    RaesParticipantImplementationListView,
-    RaesParticipantRuntimeListView,
-)
+from mission_control.api.range_history import RangeHistoryView
 from mission_control.api.ranges import (
     AgentListView,
     CancelRangeView,
@@ -26,8 +24,8 @@ from mission_control.api.ranges import (
     DestroyRangeView,
     ExtendRangeLeaseView,
     LaunchRangeView,
+    LaunchWorkspaceListView,
     PauseRangeView,
-    RangeHistoryView,
     ResumeRangeView,
     ScenarioListView,
 )
@@ -81,6 +79,7 @@ __all__ = (
     "GuacamoleRDPURLView",
     "GuacamoleRangeSSHURLView",
     "LaunchRangeView",
+    "LaunchWorkspaceListView",
     "MissionControlVpnProfileView",
     "NGFWCreateView",
     "NGFWDestroyView",
@@ -88,9 +87,8 @@ __all__ = (
     "PauseRangeView",
     "RaesOperationReceiptListView",
     "RaesOperationStatusListView",
-    "RaesParticipantImplementationListView",
-    "RaesParticipantRuntimeListView",
     "RaesRuntimeSnapshotListView",
+    "RangeCleanupOutcomeView",
     "RangeHistoryView",
     "ResumeRangeView",
     "ScenarioListView",

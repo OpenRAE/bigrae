@@ -204,7 +204,11 @@ def _owned_path_results(bundle: BackendBundle, repo_root: Path) -> list[DoctorCh
 
 
 def _validation_check_results(
-    bundle: BackendBundle, repo_root: Path, tool_probe: ToolProbe, command_runner: CommandRunner
+    bundle: BackendBundle,
+    repo_root: Path,
+    tool_probe: ToolProbe,
+    command_runner: CommandRunner,
+    root_config_path: Path | None = None,
 ) -> list[DoctorCheckResult]:
     """Run the backend's declared (credential-free, non-mutating) validation checks."""
     results: list[DoctorCheckResult] = []
@@ -221,8 +225,11 @@ def _validation_check_results(
                 )
             )
             continue
-        outcome = command_runner(check.command.argv, repo_root)
-        results.append(_validation_outcome_result(name, check.description, check.blocking, check.command.argv, outcome))
+        argv = check.command.argv
+        if check.name == "root-config" and root_config_path is not None:
+            argv = (*argv[:-1], str(root_config_path))
+        outcome = command_runner(argv, repo_root)
+        results.append(_validation_outcome_result(name, check.description, check.blocking, argv, outcome))
     return results
 
 
@@ -316,6 +323,7 @@ def check_backend(
     scope: CheckScope,
     repo_root: Path,
     probes: DoctorProbes = DEFAULT_PROBES,
+    root_config_path: Path | None = None,
 ) -> list[DoctorCheckResult]:
     """Run every declared check for ``bundle``, returning tier-labelled results.
 
@@ -323,13 +331,22 @@ def check_backend(
     is the root config's reference mapping (checked for presence/grammar, never resolved to a
     value). ``probes`` bundles the execution seams (tool lookup, command runner, health probe),
     defaulting to the real implementations and injected as fakes in tests.
+    ``root_config_path`` binds the declared root-config check to the file already validated.
     """
     results: list[DoctorCheckResult] = []
     results.extend(_tool_results(bundle, probes.tool_probe))
     results.append(_secret_results(bundle, secrets))
     results.append(_generated_env_result(bundle))
     results.extend(_owned_path_results(bundle, repo_root))
-    results.extend(_validation_check_results(bundle, repo_root, probes.tool_probe, probes.command_runner))
+    results.extend(
+        _validation_check_results(
+            bundle,
+            repo_root,
+            probes.tool_probe,
+            probes.command_runner,
+            root_config_path,
+        )
+    )
     results.extend(_health_results(bundle, domain=domain, scope=scope, health_probe=probes.health_probe))
     results.append(_mutating_note())
     return results
@@ -403,6 +420,7 @@ def run_doctor(
             scope=scope,
             repo_root=root,
             probes=probes,
+            root_config_path=Path(config_path).resolve(),
         )
     )
     return DoctorReport(backend=config.backend, profile=config.deployment.profile, results=results)

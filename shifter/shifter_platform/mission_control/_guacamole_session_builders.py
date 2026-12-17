@@ -10,7 +10,7 @@ thread (#929); the session module keeps the HTTP-neutral entry point, the
 closed access-kind dispatch, and the enqueue glue.
 
 All resolution/generation failures are raised as
-:class:`~mission_control.guacamole_bootstrap.BootstrapFailure` (a safe message +
+:class:`~mission_control._guacamole_bootstrap_failure.BootstrapFailure` (a safe message +
 HTTP status code); the bootstrap worker persists them and the status endpoint
 surfaces them. There is no presentation coupling here — no ``JsonResponse``, no
 response-body re-parsing, and only the ADR-001-R4 allowlisted ``engine.services``
@@ -21,14 +21,19 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any, Protocol
+from uuid import UUID
 
-from mission_control.guacamole_bootstrap import BootstrapFailure
+from django.conf import settings
+
+from cms.services import get_range_rdp_connection_info, get_range_ssh_connection_info
+from engine.services import connect_ngfw_terminal
+from mission_control._guacamole_bootstrap_failure import BootstrapFailure
+from mission_control.guacamole import GuacRDPUrlRequest, GuacSSHUrlRequest
+from shared.credentials import CredentialContext
 from shared.errors import classify_user_message
 from shared.log_sanitize import safe_log_fingerprint, safe_log_value
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from mission_control.guacamole import GuacamoleClient
 
 logger = logging.getLogger(__name__)
@@ -54,17 +59,14 @@ class _SSHConn(Protocol):
 # ---------------------------------------------------------------------------
 
 
-def guacamole_identity(user: User) -> str:
-    """Return the Guacamole JSON-auth session identity for ``user``.
+def guacamole_identity(user: CredentialContext) -> str:
+    """Return the Guacamole JSON-auth session identity for ``user``."""
+    return f"principal-{user.principal.uuid}"
 
-    The Guacamole session username is an identity label, not an email. Platform
-    (OIDC) users carry an email and use it, but isolated temporary CTF accounts
-    (issue #1206) are created with a blank ``email`` and a unique ``range-<hex>``
-    username. Passing the blank email to Guacamole is rejected with
-    ``400 "The username must not be blank."``, so fall back to the account's
-    unique username, which is also a correct per-user-isolated session identity.
-    """
-    return user.email or user.get_username()
+
+def _actor_log_ref(user: CredentialContext) -> object:
+    """Return a non-secret actor reference for logs: a principal fingerprint."""
+    return safe_log_fingerprint(user.principal.uuid)
 
 
 # ---------------------------------------------------------------------------
@@ -90,16 +92,14 @@ def guacamole_identity(user: User) -> str:
 _RDP_SECURITY_MODE = "any"
 
 
-def _resolve_rdp_conn(user: User, instance_uuid: str) -> dict[str, Any]:
+def _resolve_rdp_conn(user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None) -> dict[str, Any]:
     """Resolve the RDP connection info or raise ``BootstrapFailure``."""
-    from cms.services import get_range_rdp_connection_info
-
     try:
-        return get_range_rdp_connection_info(user, instance_uuid)
+        return get_range_rdp_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))
     except (PermissionError, ValueError) as e:
         logger.warning(
             "RDP connection lookup failed: user=%s instance_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+            _actor_log_ref(user),
             safe_log_value(instance_uuid),
             safe_log_fingerprint(e),
         )
@@ -115,8 +115,6 @@ def _generate_rdp_url(
     guac_client: GuacamoleClient,
 ) -> str:
     """Generate the Guacamole RDP URL or raise ``BootstrapFailure``."""
-    from mission_control.guacamole import GuacRDPUrlRequest
-
     # The SFTP root is realized per-image metadata resolved by the engine (#375);
     # Mission Control consumes it and never derives it from ``os_type``. SFTP
     # requires a pinned root: when the realized instance carries none (an older
@@ -131,7 +129,7 @@ def _generate_rdp_url(
                 username=username,
                 connection_name=conn_info["connection_name"],
                 hostname=conn_info["private_ip"],
-                expires_minutes=5,
+                expires_minutes=settings.GUACAMOLE_SESSION_TTL_MINUTES,
                 rdp_username=conn_info.get("rdp_username"),
                 rdp_password=conn_info.get("rdp_password"),
                 sftp_root_directory=sftp_root_directory,
@@ -145,30 +143,41 @@ def _generate_rdp_url(
         raise BootstrapFailure("Failed to generate RDP URL", status_code=500) from e
 
 
-def _build_rdp_url(*, user: User, instance_uuid: str, guac_client: GuacamoleClient) -> str:
+def _build_rdp_url(
+    *,
+    user: CredentialContext,
+    instance_uuid: str,
+    guac_client: GuacamoleClient,
+    session_identity: str | None = None,
+    range_uuid: UUID | None = None,
+) -> str:
     """Resolve RDP credentials and build the signed URL — runs in the worker.
 
     Credential resolution (the Secrets Manager fetch) happens here, inside the
     bootstrap worker, not on the request thread (#929).
     """
-    conn_info = _resolve_rdp_conn(user, instance_uuid)
+    conn_info = (
+        _resolve_rdp_conn(user, instance_uuid)
+        if range_uuid is None
+        else _resolve_rdp_conn(user, instance_uuid, range_uuid=range_uuid)
+    )
     # ``conn_info`` carries RDP credentials, so only non-secret metadata is
     # logged. ``os_type`` is read from the credential-bearing dict, so CodeQL
     # taints it regardless of naming; it goes through ``safe_log_fingerprint``
     # (a true ``py/clear-text-logging-sensitive-data`` taint-break). The
-    # user identities are fingerprinted; the instance correlation ID goes
-    # through ``safe_log_value``.
+    # actor is logged by user id; the instance correlation ID goes through
+    # ``safe_log_value``.
     rdp_os = str(conn_info.get("os_type") or "unknown")
     file_transfer_available = "yes" if conn_info.get("sftp_enabled") is not False else "no"
     logger.info(
         "Guac RDP request: user=%s instance_uuid=%s os=%s file_transfer_available=%s",
-        safe_log_fingerprint(user.email),
+        _actor_log_ref(user),
         safe_log_value(instance_uuid),
         safe_log_fingerprint(rdp_os),
         file_transfer_available,
     )
     return _generate_rdp_url(
-        username=guacamole_identity(user),
+        username=session_identity or guacamole_identity(user),
         conn_info=conn_info,
         guac_client=guac_client,
     )
@@ -179,16 +188,14 @@ def _build_rdp_url(*, user: User, instance_uuid: str, guac_client: GuacamoleClie
 # ---------------------------------------------------------------------------
 
 
-def _resolve_ngfw_ssh(user: User, app_id: str) -> _SSHConn:
+def _resolve_ngfw_ssh(user: CredentialContext, app_id: str) -> _SSHConn:
     """Look up the NGFW SSH connection details or raise ``BootstrapFailure``."""
-    from engine.services import connect_ngfw_terminal
-
     try:
         return connect_ngfw_terminal(user, app_id)
     except ValueError as e:
         logger.warning(
             "NGFW SSH access denied: user=%s ngfw_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+            _actor_log_ref(user),
             safe_log_value(app_id),
             safe_log_fingerprint(e),
         )
@@ -196,19 +203,20 @@ def _resolve_ngfw_ssh(user: User, app_id: str) -> _SSHConn:
     except PermissionError as e:
         logger.warning(
             "NGFW SSH access denied: user=%s ngfw_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+            _actor_log_ref(user),
             safe_log_value(app_id),
             safe_log_fingerprint(e),
         )
         raise BootstrapFailure("Permission denied", status_code=400) from e
     except Exception as e:
-        logger.exception(
-            "Unexpected error getting NGFW SSH connection: user=%s ngfw_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+        # Type and fingerprint only: upstream connection failures can carry
+        # credential-bearing values, so no exception text or traceback.
+        logger.error(
+            "Unexpected error getting NGFW SSH connection: user=%s ngfw_uuid=%s exc_type=%s reason=%s",
+            _actor_log_ref(user),
             safe_log_value(app_id),
+            type(e).__name__,
             safe_log_fingerprint(e),
-            # Never append the original exception text; upstream connection
-            # failures can carry credential-bearing values.
             exc_info=False,
         )
         raise BootstrapFailure(_INTERNAL_SERVER_ERROR, status_code=500) from e
@@ -222,8 +230,6 @@ def _generate_ngfw_ssh_url(
     guac_client: GuacamoleClient,
 ) -> str:
     """Generate the Guacamole NGFW SSH URL or raise ``BootstrapFailure``."""
-    from mission_control.guacamole import GuacSSHUrlRequest
-
     try:
         return guac_client.create_ssh_url(
             GuacSSHUrlRequest(
@@ -233,7 +239,7 @@ def _generate_ngfw_ssh_url(
                 port=ssh_conn.port,
                 ssh_username=ssh_conn.username,
                 ssh_private_key=ssh_conn.private_key,
-                expires_minutes=5,
+                expires_minutes=settings.GUACAMOLE_SESSION_TTL_MINUTES,
             )
         )
     except ValueError as e:
@@ -244,16 +250,20 @@ def _generate_ngfw_ssh_url(
         )
         raise BootstrapFailure("Failed to generate SSH URL", status_code=500) from e
     except Exception as e:
-        logger.exception(
-            "Unexpected error generating NGFW SSH URL: ngfw_uuid=%s reason=%s",
+        # Type and fingerprint only: the request carries the SSH private key.
+        logger.error(
+            "Unexpected error generating NGFW SSH URL: ngfw_uuid=%s exc_type=%s reason=%s",
             safe_log_value(app_id),
+            type(e).__name__,
             safe_log_fingerprint(e),
             exc_info=False,
         )
         raise BootstrapFailure(_INTERNAL_SERVER_ERROR, status_code=500) from e
 
 
-def _build_ngfw_ssh_url(*, user: User, app_id: str, guac_client: GuacamoleClient) -> str:
+def _build_ngfw_ssh_url(
+    *, user: CredentialContext, app_id: str, guac_client: GuacamoleClient, session_identity: str | None = None
+) -> str:
     """Resolve NGFW SSH credentials and build the signed URL — runs in the worker.
 
     The ownership check and Secrets Manager fetch happen here, off the request
@@ -261,7 +271,7 @@ def _build_ngfw_ssh_url(*, user: User, app_id: str, guac_client: GuacamoleClient
     """
     ssh_conn = _resolve_ngfw_ssh(user, app_id)
     return _generate_ngfw_ssh_url(
-        username=guacamole_identity(user),
+        username=session_identity or guacamole_identity(user),
         app_id=app_id,
         ssh_conn=ssh_conn,
         guac_client=guac_client,
@@ -273,16 +283,16 @@ def _build_ngfw_ssh_url(*, user: User, app_id: str, guac_client: GuacamoleClient
 # ---------------------------------------------------------------------------
 
 
-def _resolve_range_ssh(user: User, instance_uuid: str) -> dict[str, Any]:
+def _resolve_range_ssh(
+    user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+) -> dict[str, Any]:
     """Look up the range SSH connection info or raise ``BootstrapFailure``."""
-    from cms.services import get_range_ssh_connection_info
-
     try:
-        return get_range_ssh_connection_info(user, instance_uuid)
+        return get_range_ssh_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))
     except ValueError as e:
         logger.warning(
             "Range SSH access denied: user=%s instance_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+            _actor_log_ref(user),
             safe_log_value(instance_uuid),
             safe_log_fingerprint(e),
         )
@@ -290,19 +300,20 @@ def _resolve_range_ssh(user: User, instance_uuid: str) -> dict[str, Any]:
     except PermissionError as e:
         logger.warning(
             "Range SSH access denied: user=%s instance_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+            _actor_log_ref(user),
             safe_log_value(instance_uuid),
             safe_log_fingerprint(e),
         )
         raise BootstrapFailure("Permission denied", status_code=400) from e
     except Exception as e:
-        logger.exception(
-            "Unexpected error getting range SSH connection: user=%s instance_uuid=%s reason=%s",
-            safe_log_fingerprint(user.email),
+        # Type and fingerprint only: range connection data may contain private
+        # keys or passwords, so no exception text or traceback.
+        logger.error(
+            "Unexpected error getting range SSH connection: user=%s instance_uuid=%s exc_type=%s reason=%s",
+            _actor_log_ref(user),
             safe_log_value(instance_uuid),
+            type(e).__name__,
             safe_log_fingerprint(e),
-            # Never append the original exception text; range connection data
-            # may contain private keys or passwords.
             exc_info=False,
         )
         raise BootstrapFailure(_INTERNAL_SERVER_ERROR, status_code=500) from e
@@ -316,8 +327,6 @@ def _generate_range_ssh_url(
     guac_client: GuacamoleClient,
 ) -> str:
     """Generate the Guacamole range SSH URL or raise ``BootstrapFailure``."""
-    from mission_control.guacamole import GuacSSHUrlRequest
-
     try:
         return guac_client.create_ssh_url(
             GuacSSHUrlRequest(
@@ -327,7 +336,7 @@ def _generate_range_ssh_url(
                 port=ssh_info["port"],
                 ssh_username=ssh_info["username"],
                 ssh_private_key=ssh_info["private_key"],
-                expires_minutes=5,
+                expires_minutes=settings.GUACAMOLE_SESSION_TTL_MINUTES,
             )
         )
     except ValueError as e:
@@ -338,37 +347,50 @@ def _generate_range_ssh_url(
         )
         raise BootstrapFailure("Failed to generate SSH URL", status_code=500) from e
     except Exception as e:
-        logger.exception(
-            "Unexpected error generating range SSH URL: instance_uuid=%s reason=%s",
+        # Type and fingerprint only: the request carries the SSH private key.
+        logger.error(
+            "Unexpected error generating range SSH URL: instance_uuid=%s exc_type=%s reason=%s",
             safe_log_value(instance_uuid),
+            type(e).__name__,
             safe_log_fingerprint(e),
             exc_info=False,
         )
         raise BootstrapFailure(_INTERNAL_SERVER_ERROR, status_code=500) from e
 
 
-def _build_range_ssh_url(*, user: User, instance_uuid: str, guac_client: GuacamoleClient) -> str:
+def _build_range_ssh_url(
+    *,
+    user: CredentialContext,
+    instance_uuid: str,
+    guac_client: GuacamoleClient,
+    session_identity: str | None = None,
+    range_uuid: UUID | None = None,
+) -> str:
     """Resolve range SSH credentials and build the signed URL — runs in the worker.
 
     Credential resolution (the Secrets Manager fetch) happens here, off the
     request thread (#929).
     """
-    ssh_info = _resolve_range_ssh(user, instance_uuid)
+    ssh_info = (
+        _resolve_range_ssh(user, instance_uuid)
+        if range_uuid is None
+        else _resolve_range_ssh(user, instance_uuid, range_uuid=range_uuid)
+    )
     # ``ssh_info`` carries the SSH private key. Only non-secret metadata is
     # logged: the host IP and cloud provider name. Both are read from the
     # credential-bearing dict, so CodeQL taints them regardless of naming; they
     # go through ``safe_log_fingerprint`` (a true taint-break) and stay
-    # correlatable across log lines within the process. User identity is
-    # fingerprinted; the instance correlation ID goes through ``safe_log_value``.
+    # correlatable across log lines within the process. The actor is logged by
+    # user id; the instance correlation ID goes through ``safe_log_value``.
     logger.info(
         "Guacamole SSH bootstrap queued for range instance: user=%s instance_uuid=%s host=%s provider=%s",
-        safe_log_fingerprint(user.email),
+        _actor_log_ref(user),
         safe_log_value(instance_uuid),
         safe_log_fingerprint(ssh_info["host"]),
         safe_log_fingerprint(ssh_info.get("cloud_provider") or "unknown"),
     )
     return _generate_range_ssh_url(
-        username=guacamole_identity(user),
+        username=session_identity or guacamole_identity(user),
         instance_uuid=instance_uuid,
         ssh_info=ssh_info,
         guac_client=guac_client,

@@ -101,6 +101,12 @@ class CTFRateLimitError(CTFError):
     default_code: str = "CTF_RATE_LIMIT_EXCEEDED"
 
 
+class CTFVpnProfilePending(CTFStateError):
+    """The individually bound profile is preparing in the existing provisioner."""
+
+    default_code = "vpn_preparing"
+
+
 class CTFRangeError(CTFError):
     """Range provisioning/management error.
 
@@ -108,15 +114,6 @@ class CTFRangeError(CTFError):
     """
 
     default_code: str = "CTF_RANGE_ERROR"
-
-
-class CTFNotificationError(CTFError):
-    """Notification sending error.
-
-    Raised when email/notification sending fails.
-    """
-
-    default_code: str = "CTF_NOTIFICATION_ERROR"
 
 
 class CTFCommunicationError(CTFError):

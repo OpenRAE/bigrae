@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django.conf import settings
-from django.core.exceptions import ValidationError as DjangoValidationError
 
-from engine.secrets import SecretsError
-from shared.enums import ResourceStatus
-from shared.log_sanitize import safe_log_value
-
-from ._common import (
+from engine._range_state import find_instance_by_uuid
+from engine.models import Instance, Range
+from engine.secrets import SecretsError, get_ssh_key
+from engine.services._common import (
     _first_connection_value,
     _resolve_instance_connection_name,
     _resolve_instance_host,
@@ -22,8 +21,21 @@ from ._common import (
     _resolve_ngfw_management_ip,
     _resolve_ngfw_ssh_key_secret_ref,
     _resolve_rdp_credentials,
-    find_instance_by_uuid,
 )
+from engine.services._device_authority import admit_native_device_access
+from engine.services._queries import _owned_legacy_instance_request_ref
+from engine.services._range.authority import authorized_instance_range
+from engine.ssh import SSHConnection, build_ssh_connection
+from shared.credentials import CredentialContext
+from shared.log_sanitize import safe_log_value
+from shared.remote_access import PrincipalCredentialRequired
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import User
+
+    from shared.remote_access import TerminalConnection, TerminalConnectionFactory
+
+_INSTANCE_UNAVAILABLE = "Instance unavailable"
 
 
 def _get_ssh_key(secret_ref: str) -> str:
@@ -34,16 +46,9 @@ def _get_ssh_key(secret_ref: str) -> str:
     affect every submodule call site — the canonical patch-at-source
     pattern.
     """
-    from engine.secrets import get_ssh_key
 
     return get_ssh_key(secret_ref)
 
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
-    from engine.ssh import SSHConnection
-    from shared.remote_access import TerminalConnection, TerminalConnectionFactory
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +101,11 @@ def _fetch_sftp_ssh_key(instance: dict[str, Any], os_type: str) -> str | None:
     try:
         result = _get_ssh_key(ssh_key_ref)
     except SecretsError as e:
-        logger.warning("Failed to get SSH key for SFTP: %s", e)
+        logger.warning(
+            "Failed to get SSH key for SFTP; continuing without SFTP instance_uuid=%s exc_type=%s",
+            safe_log_value(instance.get("uuid")),
+            type(e).__name__,
+        )
         result = None
     return result
 
@@ -118,7 +127,20 @@ def _require_declared_participant_channel(instance: dict[str, Any], channel: str
         raise ValueError(f"{channel} access is not a declared participant endpoint for this instance")
 
 
-def get_owned_instance_request_ref(user: User, instance_uuid: str) -> str | None:
+def _require_rdp_endpoint(instance: dict[str, Any], os_type: str) -> None:
+    """Require a supported desktop OS and any closed participant RDP binding."""
+    # RAES records an OS family rather than a distribution. A Linux guest may
+    # offer a desktop, but only an explicit RDP endpoint may authorize it.
+    if os_type not in ("kali", "ubuntu", "windows", "linux"):
+        raise ValueError(f"RDP not available for {os_type} instances (no GUI)")
+    _require_declared_participant_channel(instance, "rdp")
+    if os_type == "linux" and instance.get("participant_access_channels") is None:
+        raise ValueError("RDP not available for linux instances without a declared participant endpoint")
+
+
+def get_owned_instance_request_ref(
+    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+) -> str | None:
     """Return the provisioning request ref owning ``instance_uuid``, or ``None``.
 
     The ref is the request's ``request_id`` UUID -- the correlation key shared
@@ -127,58 +149,40 @@ def get_owned_instance_request_ref(user: User, instance_uuid: str) -> str | None
     whose ids only happen to run in step, so joining on pk would silently
     resolve the wrong row once they diverge.
 
-    Realized range instances live in ``engine.models.Instance``; the CMS-side
-    ``cms.models.Instance`` table is written only by NGFW provisioning. Callers
-    outside ``engine`` therefore cannot resolve a range instance from their own
-    models and reach this through ``engine.services`` (ADR-001: layers cross only
-    at the public service facade, never at another layer's models).
+    RAES-native realized members live in ``Range.provisioned_instances`` while
+    legacy interpreted range instances live in ``engine.models.Instance``; the
+    CMS-side ``cms.models.Instance`` table is written only by NGFW provisioning.
+    Callers outside ``engine`` therefore cannot resolve a range instance from
+    their own models and reach this through ``engine.services`` (ADR-001: layers
+    cross only at the public service facade, never at another layer's models).
 
     Ownership is enforced here so the caller receives an id only for an instance
     the user actually owns; the caller remains responsible for any further
     authorization (for example the workspace binding recorded on its own request
     row) before granting access.
     """
-    from engine.models import Instance
 
-    user_id = getattr(user, "id", None)
-    if user_id is None or not instance_uuid:
-        return None
-    try:
-        instance = (
-            Instance.objects.select_related("request").filter(uuid=instance_uuid, request__user_id=user_id).first()
-        )
-    except (DjangoValidationError, ValueError):
-        instance = None
-    # ``request`` is nullable on the model, so an instance whose request row was
-    # detached resolves to no ref rather than raising. A malformed uuid (caught
-    # above) lands here as ``instance = None`` and resolves to no ref too.
-    if instance is None or instance.request is None:
-        return None
-    return str(instance.request.request_id)
+    if isinstance(user, CredentialContext):
+        runtime = authorized_instance_range(user, instance_uuid, range_uuid=range_uuid)
+        if runtime.request is None:
+            raise ValueError("Range unavailable")
+        return str(runtime.request.request_id)
+    return _owned_legacy_instance_request_ref(user, instance_uuid)
 
 
-def get_rdp_connection_info(user: User, instance_uuid: str) -> dict[str, Any]:
+def get_rdp_connection_info(
+    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+) -> dict[str, Any]:
     """Get connection info for RDP access to a range instance."""
-    from engine.models import Range
 
     if user is None:
         raise ValueError(_USER_REQUIRED_MSG)
     if not instance_uuid:
         raise ValueError("instance_uuid is required")
 
-    logger.debug("get_rdp_connection_info: user=%s instance_uuid=%s", user.id, safe_log_value(instance_uuid))
-
-    range_obj = Range.resolve_active_for_instance(user, instance_uuid)
+    range_obj = _connection_range(user, instance_uuid, range_uuid=range_uuid)
     if range_obj is None:
-        # No active range contains the instance. Fall back to the user's active
-        # range so the pre-existing error semantics are preserved now that a user
-        # may hold multiple simultaneous active ranges (#450): no range at all ->
-        # "No active range found"; a not-yet-ready range (whose instance list may
-        # be empty) -> "not ready"; otherwise the UUID is genuinely absent ->
-        # "not found in range".
-        range_obj = Range.get_active_for_user(user)
-        if range_obj is None:
-            raise ValueError("No active range found")
+        range_obj = _rdp_fallback_range(user)
     if range_obj.status != Range.Status.READY:
         raise ValueError(f"Range is not ready (status: {range_obj.status})")
 
@@ -187,10 +191,7 @@ def get_rdp_connection_info(user: User, instance_uuid: str) -> dict[str, Any]:
         raise ValueError(f"Instance {instance_uuid} not found in range")
 
     os_type = _first_connection_value(instance.get("os_type"), instance.get("os")).lower()
-    if os_type not in ("kali", "ubuntu", "windows"):
-        raise ValueError(f"RDP not available for {os_type} instances (no GUI)")
-
-    _require_declared_participant_channel(instance, "rdp")
+    _require_rdp_endpoint(instance, os_type)
 
     host = _resolve_instance_host(instance)
     if not host:
@@ -216,22 +217,40 @@ def get_rdp_connection_info(user: User, instance_uuid: str) -> dict[str, Any]:
     }
 
 
-def get_ssh_connection_info(user: User, instance_uuid: str) -> dict[str, Any]:
+def _rdp_fallback_range(user: User | CredentialContext) -> Range:
+    """Retain incumbent range error semantics without widening principal access."""
+
+    # No active range contains the instance. Fall back to the user's active
+    # range so the pre-existing error semantics are preserved now that a user
+    # may hold multiple simultaneous active ranges (#450): no range at all ->
+    # "No active range found"; a not-yet-ready range (whose instance list may
+    # be empty) -> "not ready"; otherwise the UUID is genuinely absent ->
+    # "not found in range".
+    if isinstance(user, CredentialContext):
+        raise PermissionError(_INSTANCE_UNAVAILABLE)
+    range_obj = Range.get_active_for_user(user)
+    if range_obj is None:
+        raise ValueError("No active range found")
+    if range_obj.owner_principal_uuid is not None:
+        raise PrincipalCredentialRequired(_INSTANCE_UNAVAILABLE)
+    return range_obj
+
+
+def get_ssh_connection_info(
+    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+) -> dict[str, Any]:
     """Get SSH connection details for a range instance."""
-    from engine.models import Range
 
     if user is None:
         raise ValueError(_USER_REQUIRED_MSG)
     if not instance_uuid:
         raise ValueError("instance_uuid is required")
 
-    logger.debug("connect_terminal: user_id=%s instance_uuid=%s", user.id, safe_log_value(instance_uuid))
-
     # Resolve the active range by iterating the user's active ranges and finding
     # the one that contains instance_uuid. This is portable (pure-Python, no
     # provider-specific JSON DB lookup) and correct when a user holds multiple
     # simultaneous active ranges (e.g. one Mission Control + one CTF range, #450).
-    range_obj = Range.resolve_active_for_instance(user, instance_uuid)
+    range_obj = _connection_range(user, instance_uuid, range_uuid=range_uuid)
     if range_obj is None:
         # No active range contains the instance. Fall back to the user's active
         # range so the pre-existing error semantics are preserved now that a user
@@ -239,34 +258,36 @@ def get_ssh_connection_info(user: User, instance_uuid: str) -> dict[str, Any]:
         # "No active range found"; a not-yet-ready range (whose instance list may
         # be empty) -> "not ready"; otherwise the UUID is genuinely absent ->
         # "not found in range".
+        if isinstance(user, CredentialContext):
+            raise PermissionError(_INSTANCE_UNAVAILABLE)
         range_obj = Range.get_active_for_user(user)
         if range_obj is None:
-            logger.error(
+            logger.warning(
                 "No active range for user: user_id=%s instance_uuid=%s", user.id, safe_log_value(instance_uuid)
             )
             raise ValueError("No active range found")
 
     if range_obj.status != Range.Status.READY:
-        logger.error("Range not ready: range_id=%s status=%s", range_obj.id, range_obj.status)
+        logger.warning("Range not ready: range_id=%s status=%s", range_obj.id, range_obj.status)
         raise ValueError(f"Range is not ready (status: {range_obj.status})")
 
     instance = find_instance_by_uuid(range_obj.provisioned_instances, instance_uuid)
     if instance is None:
-        logger.error("Instance not found: range_id=%s instance_uuid=%s", range_obj.id, safe_log_value(instance_uuid))
+        logger.warning("Instance not found: range_id=%s instance_uuid=%s", range_obj.id, safe_log_value(instance_uuid))
         raise ValueError(f"Instance {instance_uuid} not found in range")
 
     _require_declared_participant_channel(instance, "ssh")
 
     ssh_key_ref = _resolve_instance_ssh_key_secret_ref(instance)
     if not ssh_key_ref:
-        logger.error("No SSH key reference for instance: %s", safe_log_value(instance_uuid))
+        logger.error("No SSH key reference for instance: instance_uuid=%s", safe_log_value(instance_uuid))
         raise ValueError(f"Instance {instance_uuid} has no SSH key configured")
 
     ssh_key = _get_ssh_key(ssh_key_ref)
 
     host = _resolve_instance_host(instance)
     if not host:
-        logger.error("No IP address for instance: %s", safe_log_value(instance_uuid))
+        logger.error("No IP address for instance: instance_uuid=%s", safe_log_value(instance_uuid))
         raise ValueError(f"Instance {instance_uuid} has no IP address")
 
     os_type = _first_connection_value(instance.get("os_type"), instance.get("os")).lower()
@@ -296,21 +317,23 @@ def get_active_range_provisioned_instances(user: User) -> list[dict[str, Any]]:
     :func:`get_ssh_connection_info`'s active-range resolution, and returns an
     empty list when the user holds no active range.
     """
-    from engine.models import Range
 
     if user is None:
         raise ValueError(_USER_REQUIRED_MSG)
     range_obj = Range.get_active_for_user(user)
     if range_obj is None:
         return []
+    if range_obj.owner_principal_uuid is not None:
+        raise PrincipalCredentialRequired("Range unavailable")
     return list(range_obj.provisioned_instances or [])
 
 
 def connect_terminal(
-    user: User,
+    user: User | CredentialContext,
     instance_uuid: str,
     *,
     connection_factory: TerminalConnectionFactory | None = None,
+    range_uuid: UUID | None = None,
 ) -> TerminalConnection:
     """Get a terminal connection to an instance.
 
@@ -321,10 +344,10 @@ def connect_terminal(
     keyword-only signature to drive tests without a live connection or a
     library patch (issue #993).
     """
-    from engine.ssh import build_ssh_connection
 
+    logger.debug("connect_terminal: instance_uuid=%s", safe_log_value(instance_uuid))
     factory = connection_factory or build_ssh_connection
-    ssh_info = get_ssh_connection_info(user, instance_uuid)
+    ssh_info = get_ssh_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))
     # Windows doesn't have tmux, so skip session_id for Windows
     session_id = None if ssh_info["os_type"] == "windows" else instance_uuid
 
@@ -338,76 +361,37 @@ def connect_terminal(
     )
 
 
-def connect_ngfw_terminal(user: User, ngfw_uuid: str) -> SSHConnection:
+def _connection_range(
+    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+) -> Range | None:
+    """Resolve the active range for legacy User or principal callers."""
+
+    if isinstance(user, CredentialContext):
+        return authorized_instance_range(user, instance_uuid, range_uuid=range_uuid)
+    row = Range.resolve_active_for_instance(user, instance_uuid)
+    if row is not None and row.owner_principal_uuid is not None:
+        raise PrincipalCredentialRequired(_INSTANCE_UNAVAILABLE)
+    return row
+
+
+def connect_ngfw_terminal(user: CredentialContext, ngfw_uuid: str) -> SSHConnection:
     """Get SSH connection to NGFW management interface."""
-    from engine.models import Instance
-    from engine.ssh import SSHConnection
 
-    if user is None:
+    if not isinstance(user, CredentialContext):
         raise ValueError(_USER_REQUIRED_MSG)
-    if not ngfw_uuid:
-        raise ValueError("ngfw_uuid is required")
+    return connect_principal_device_terminal(user, ngfw_uuid)
 
-    logger.debug("connect_ngfw_terminal: user_id=%s ngfw_uuid=%s", user.id, safe_log_value(ngfw_uuid))
 
-    try:
-        ngfw_instance = Instance.objects.select_related("request").get(
-            uuid=ngfw_uuid,
-            role=Instance.Role.NGFW,
-        )
-    except Instance.DoesNotExist:
-        logger.error("NGFW instance not found: user_id=%s ngfw_uuid=%s", user.id, safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW instance {ngfw_uuid} not found") from None
+def connect_principal_device_terminal(credential: CredentialContext, identifier: UUID | str) -> SSHConnection:
+    """Authorize the native device before loading SSH connection material."""
 
-    if ngfw_instance.request is None:
-        logger.error("NGFW instance has no associated request: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW instance {ngfw_uuid} has no associated request")
-
-    if ngfw_instance.request.user != user:
-        logger.error(
-            "Permission denied: user_id=%s does not own ngfw_uuid=%s (owner=%s)",
-            user.id,
-            safe_log_value(ngfw_uuid),
-            ngfw_instance.request.user.id,
-        )
-        raise PermissionError(f"You do not have permission to access NGFW {ngfw_uuid}")
-
-    if ngfw_instance.status != ResourceStatus.READY.value:
-        logger.error(
-            "NGFW not accessible: ngfw_uuid=%s status=%s (expected ready)",
-            safe_log_value(ngfw_uuid),
-            ngfw_instance.status,
-        )
-        raise ValueError(f"NGFW is not accessible (status: {ngfw_instance.status}). NGFW must be in ready state.")
-
-    if not ngfw_instance.state:
-        logger.error("NGFW has no state: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW {ngfw_uuid} has no infrastructure state")
-
-    management_ip = _resolve_ngfw_management_ip(ngfw_instance.state)
-    if not management_ip:
-        logger.error("No management IP in NGFW state: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW {ngfw_uuid} has no management IP configured")
-
-    ssh_key_ref = _resolve_ngfw_ssh_key_secret_ref(ngfw_instance.state)
-    if not ssh_key_ref:
-        logger.error("No SSH key ARN in NGFW state: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW {ngfw_uuid} has no SSH key configured")
-
-    ssh_key = _get_ssh_key(ssh_key_ref)
-
-    logger.info(
-        "Creating SSH connection for NGFW: user_id=%s ngfw_uuid=%s management_ip=%s",
-        user.id,
-        safe_log_value(ngfw_uuid),
-        management_ip,
-    )
-
-    return SSHConnection(
-        host=management_ip,
-        username="admin",
-        private_key=ssh_key,
-        port=22,
-        # PAN-OS doesn't support tmux
-        session_id=None,
-    )
+    fields = admit_native_device_access(credential, identifier)
+    runtime = Instance.objects.get(uuid=fields["authority_resource_uuid"], status="ready")
+    host = _resolve_ngfw_management_ip(runtime.state or {})
+    reference = _resolve_ngfw_ssh_key_secret_ref(runtime.state or {})
+    if not host or not reference:
+        raise ValueError("Device connection unavailable")
+    key = _get_ssh_key(reference)
+    if fields != admit_native_device_access(credential, identifier):
+        raise PermissionError("Device connection changed")
+    return SSHConnection(host=host, username="admin", private_key=key, port=22, session_id=None)

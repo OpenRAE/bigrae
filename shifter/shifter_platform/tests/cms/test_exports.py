@@ -1,56 +1,38 @@
-"""Tests for cms module public API exports."""
+"""Tests for the cms package import boundary (ADR-001, ADR-001-R6)."""
+
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
 
 import cms
 
+_PLATFORM_ROOT = Path(__file__).resolve().parents[2]
+
 
 class TestCMSExports:
-    """Verify cms module exports the expected public API."""
+    """The root package exports nothing; ``cms.services`` is the public interface."""
 
-    def test_all_exports_match_declared(self):
-        """__all__ should contain all expected public API symbols."""
-        expected = {
-            "CMSError",
-            "cancel_range",
-            "cancel_upload",
-            "complete_upload",
-            "create_agent",
-            "create_credential",
-            "create_ngfw",
-            "create_range",
-            "delete_agent",
-            "delete_credential",
-            "destroy_range",
-            "get_active_range",
-            "get_agent",
-            "get_allowed_extensions",
-            "get_credential",
-            "get_ngfw",
-            "get_range",
-            "get_range_by_request_id",
-            "get_scenario",
-            "get_storage_used",
-            "initiate_upload",
-            "list_agents",
-            "list_credentials",
-            "list_ngfws",
-            "list_ranges",
-            "list_scenarios",
-            "pause_range",
-            "resume_range",
-            "validate_scenario_requirements",
+    def test_cms_error_is_exported_by_services(self):
+        from cms.exceptions import CMSError as OwnedError
+        from cms.services import CMSError
+
+        assert CMSError is OwnedError
+
+    def test_root_package_exports_no_names(self):
+        public = {
+            name for name, value in vars(cms).items() if not name.startswith("_") and not isinstance(value, ModuleType)
         }
-        assert set(cms.__all__) == expected
 
-    def test_all_exports_are_callable_or_exception(self):
-        """All exports should be callable functions or exception classes."""
-        for name in cms.__all__:
-            obj = getattr(cms, name)
-            if name == "CMSError":
-                assert issubclass(obj, Exception), f"{name} should be an Exception"
-            else:
-                assert callable(obj), f"{name} should be callable"
+        assert public == set()
+        assert not hasattr(cms, "__all__")
 
-    def test_no_private_exports(self):
-        """__all__ should not include private symbols."""
-        for name in cms.__all__:
-            assert not name.startswith("_"), f"Private symbol {name} in __all__"
+    def test_root_package_imports_without_django(self):
+        """Django imports ``cms`` before the model registry is ready."""
+        probe = "import sys, cms; assert not any(m.startswith('cms.') for m in sys.modules), sorted(sys.modules)"
+
+        result = subprocess.run(  # noqa: S603 -- fixed interpreter and literal probe; no untrusted input
+            [sys.executable, "-c", probe], cwd=_PLATFORM_ROOT, capture_output=True, text=True, check=False
+        )
+
+        assert result.returncode == 0, result.stderr

@@ -5,24 +5,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
-from ctf.enums import NotificationStatus, NotificationType, ScheduledTaskStatus, ScheduledTaskType
-from ctf.models import CTFNotification, CTFParticipant, CTFScheduledTask
-from tests.ctf._api_flow_helpers import call_json
+from ctf.models import CTFParticipant
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def outbox(monkeypatch):
-    """Capture every rendered email send as (recipient, subject)."""
-    sent: list[tuple[str, str]] = []
-    capture = lambda **kwargs: sent.append((kwargs["recipient"], kwargs["subject"]))  # noqa: E731
-    monkeypatch.setattr("ctf.services.notification._send_email", capture)
-    monkeypatch.setattr("ctf.services.notification.delivery_milestones._send_email", capture)
-    return sent
 
 
 def _register(event, name, user=None):
@@ -36,131 +23,28 @@ def _register(event, name, user=None):
     )
 
 
-class TestScheduledAnnouncements:
-    def test_scheduled_announcement_delivers_drafted_content(
-        self, ctf_event_active, authenticated_organizer_client, outbox
-    ):
-        """#667 regression: the scheduler must send the announcement, not a reminder."""
-        from ctf.management.commands.run_ctf_scheduler import _handle_send_notification
-
-        _register(ctf_event_active, "alice")
-        when = timezone.now() + timedelta(hours=1)
-        resp = call_json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event_active.id},
-            body={"subject": "Hint drop", "body": "Check the DNS logs.", "scheduled_at": when.isoformat()},
-        )
-        assert resp.status_code == 201
-        assert resp.json()["status"] == "scheduled"
-
-        task = CTFScheduledTask.objects.get(event=ctf_event_active, task_type=ScheduledTaskType.SEND_NOTIFICATION.value)
-        _handle_send_notification(task)
-
-        notification = CTFNotification.objects.get(pk=resp.json()["id"])
-        assert notification.status == NotificationStatus.SENT.value
-        assert notification.sent_count == 1
-        assert outbox
-        assert outbox[0][1] == "Hint drop"
-
-    def test_schedule_rejects_past_time(self, ctf_event_active, authenticated_organizer_client):
-        resp = call_json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event_active.id},
-            body={
-                "subject": "Too late",
-                "body": "x",
-                "scheduled_at": (timezone.now() - timedelta(minutes=5)).isoformat(),
-            },
-        )
-        assert resp.status_code == 400
-
-    def test_cancel_scheduled_notification(self, ctf_event_active, authenticated_organizer_client):
-        when = timezone.now() + timedelta(hours=2)
-        created = call_json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event_active.id},
-            body={"subject": "Maybe", "body": "x", "scheduled_at": when.isoformat()},
-        ).json()
-
-        resp = call_json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_cancel_schedule",
-            kwargs={"notification_id": created["id"]},
-        )
-        assert resp.status_code == 200
-        notification = CTFNotification.objects.get(pk=created["id"])
-        assert notification.status == NotificationStatus.DRAFT.value
-        task = CTFScheduledTask.objects.get(event=ctf_event_active, task_type=ScheduledTaskType.SEND_NOTIFICATION.value)
-        assert task.status == ScheduledTaskStatus.CANCELLED.value
-
-        again = call_json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_cancel_schedule",
-            kwargs={"notification_id": created["id"]},
-        )
-        assert again.status_code == 409
-
-
-class TestParticipantAnnouncementFeed:
-    def test_feed_lists_sent_only(self, ctf_event_active, participant_user, outbox):
-        from ctf.services.notification import send_announcement
-        from management.services import set_active_ctf_event
-
-        _register(ctf_event_active, "feed-reader", user=participant_user)
-        set_active_ctf_event(participant_user, ctf_event_active.pk)
-        send_announcement(ctf_event_active.pk, "Visible", "sent body", created_by=ctf_event_active.created_by)
-        CTFNotification.objects.create(
-            event=ctf_event_active,
-            notification_type=NotificationType.ANNOUNCEMENT.value,
-            subject="Hidden draft",
-            body="draft body",
-            status=NotificationStatus.DRAFT.value,
-            created_by=ctf_event_active.created_by,
-        )
-
-        client = Client()
-        client.force_login(participant_user)
-        resp = call_json(client, "get", "api_me_announcements")
-        assert resp.status_code == 200
-        subjects = [a["subject"] for a in resp.json()["announcements"]]
-        assert subjects == ["Visible"]
-
-
 class TestMilestoneEmails:
-    def test_event_results_ranked_delivery(self, ctf_event_active, outbox):
-        from ctf.services.notification import send_event_results
-
-        first = _register(ctf_event_active, "winner")
-        first.cached_score = 500
-        first.cached_solve_count = 5
-        first.save(update_fields=["cached_score", "cached_solve_count"])
-        _register(ctf_event_active, "runner-up")
+    def test_event_results_are_staged_without_delivery_claim(self, ctf_event_active, settings):
+        settings.EMAIL_DELIVERY_AVAILABLE = False
+        from ctf.models import CommunicationCampaign, CommunicationIntent
+        from ctf.services.notification.delivery_milestones import send_event_results
 
         result = send_event_results(ctf_event_active.pk)
-        assert result == {"sent": 2, "failed": 0}
-        assert CTFNotification.objects.filter(
-            event=ctf_event_active, notification_type=NotificationType.EVENT_RESULTS.value
-        ).exists()
+        assert result["outcome"] == "channel_unavailable"
+        assert CommunicationCampaign.objects.get().channels == ["email"]
+        assert not CommunicationIntent.objects.exists()
 
     def test_complete_event_triggers_results(self, ctf_event_active, monkeypatch):
-        from ctf.services.event import complete_event
+        from ctf.services.event._lifecycle import complete_event
 
         calls = []
-        monkeypatch.setattr("ctf.services.notification.send_event_results", lambda event_id: calls.append(event_id))
+        monkeypatch.setattr("ctf.services.event._lifecycle.send_event_results", lambda event_id: calls.append(event_id))
         ctf_event_active.event_end = timezone.now() - timedelta(minutes=1)
         ctf_event_active.save(update_fields=["event_end", "updated_at"])
         assert complete_event(ctf_event_active) is True
         assert calls == [ctf_event_active.pk]
 
-    def test_range_ready_fires_once_per_transition(self, ctf_event_active, monkeypatch, outbox):
+    def test_range_ready_fires_once_per_transition(self, ctf_event_active, monkeypatch):
         from ctf.services.range.status import get_range_status
 
         participant = _register(ctf_event_active, "racer")
@@ -174,78 +58,92 @@ class TestMilestoneEmails:
         get_range_status(participant.pk)
         get_range_status(participant.pk)
 
-        ready_mails = [s for s in outbox if "range is ready" in s[1]]
-        assert len(ready_mails) == 1
+        from ctf.models import CommunicationCampaign
 
-    def test_participant_provision_failure_email(self, ctf_event_active, outbox):
-        from ctf.services.notification import notify_participant_provision_failure
+        assert CommunicationCampaign.objects.filter(title="Your range is ready").count() == 1
+
+    def test_event_results_release_email_work_when_email_is_available(self, ctf_event_active, mailoutbox):
+        from ctf.models import CommunicationIntent, DeliveryAttempt
+        from ctf.services.notification.delivery_milestones import send_event_results
+
+        _register(ctf_event_active, "results")
+        result = send_event_results(ctf_event_active.pk)
+
+        assert result["outcome"] == "accepted"
+        intent = CommunicationIntent.objects.get(pk=result["intent_id"])
+        assert intent.delivery_state == "pending"
+        assert DeliveryAttempt.objects.filter(intent=intent, channel="email").count() == 1
+        assert mailoutbox == []  # admission only; the worker sends
+
+    def test_participant_provision_failure_email(self, ctf_event_active, settings):
+        settings.EMAIL_DELIVERY_AVAILABLE = False
+        from ctf.services.notification.delivery_milestones import notify_participant_provision_failure
 
         participant = _register(ctf_event_active, "unlucky")
-        assert notify_participant_provision_failure(participant.pk) is True
-        assert outbox
-        assert "problem with your range" in outbox[0][1]
+        assert notify_participant_provision_failure(participant.pk)["outcome"] == "channel_unavailable"
 
 
 class TestRealtimeBus:
-    def test_publish_creates_rows_when_enabled(self, ctf_event_active, participant_user, settings):
-        from ctf.services.notification import publish_event_notification
+    def test_live_hint_creates_rows_only_for_named_recipients(self, ctf_event_active, participant_user, settings):
+        from ctf.enums import LiveNotificationKind
+        from ctf.services.notification.realtime import publish_live_hint
         from shared.models import WebSocketNotification
 
         settings.WEBSOCKET_NOTIFICATIONS_ENABLED = True
         _register(ctf_event_active, "watcher", user=participant_user)
 
-        publish_event_notification(ctf_event_active, "announcement", {"subject": "s", "body": "b"})
+        publish_live_hint(
+            ctf_event_active, LiveNotificationKind.RANGE_READY, recipient_ids=[participant_user.pk], occurrence="1"
+        )
 
         rows = WebSocketNotification.objects.filter(topic=f"ctf:event:{ctf_event_active.pk}")
-        recipient_ids = set(rows.values_list("recipient_id", flat=True))
-        assert participant_user.pk in recipient_ids
-        assert ctf_event_active.created_by_id in recipient_ids
-        assert rows.first().payload["kind"] == "announcement"
+        assert set(rows.values_list("recipient_id", flat=True)) == {participant_user.pk}
+        assert all(row.payload == {"kind": "range_ready"} for row in rows)
 
-    def test_publish_noops_when_disabled(self, ctf_event_active, settings):
-        from ctf.services.notification import publish_event_notification
+    def test_live_hint_noops_when_disabled(self, ctf_event_active, participant_user, settings):
+        from ctf.enums import LiveNotificationKind
+        from ctf.services.notification.realtime import publish_live_hint
         from shared.models import WebSocketNotification
 
         settings.WEBSOCKET_NOTIFICATIONS_ENABLED = False
-        publish_event_notification(ctf_event_active, "announcement", {"subject": "s"})
+        publish_live_hint(
+            ctf_event_active, LiveNotificationKind.RANGE_READY, recipient_ids=[participant_user.pk], occurrence="1"
+        )
         assert not WebSocketNotification.objects.exists()
 
-    def test_subscription_authorization(self, ctf_event_active, participant_user, organizer_user, django_user_model):
+    def test_subscription_authorization(
+        self,
+        ctf_event_active,
+        participant_user,
+        organizer_user,
+        django_user_model,
+        live_session_credential,
+        monkeypatch,
+    ):
         from ctf.services.notification.realtime import _can_subscribe, event_topic
+        from shared.authorization import AuthorizationDecision, DecisionKind, configured_authorization_provider
 
         _register(ctf_event_active, "member", user=participant_user)
         stranger = django_user_model.objects.create_user(username="s@test.com", email="s@test.com")
         topic = event_topic(ctf_event_active.pk)
+        organizer_proof = live_session_credential(organizer_user)
 
-        assert _can_subscribe(organizer_user, topic) is True
-        assert _can_subscribe(participant_user, topic) is True
-        assert _can_subscribe(stranger, topic) is False
+        assert _can_subscribe(organizer_proof, topic) is True
+        assert _can_subscribe(live_session_credential(participant_user), topic) is True
+        assert _can_subscribe(live_session_credential(stranger), topic) is False
 
-    def test_first_blood_published_once(self, ctf_event_active, participant_user, monkeypatch):
-        from ctf.enums import ChallengeCategory, ChallengeDifficulty
-        from ctf.models import CTFChallenge
-        from ctf.services import submit_flag
+        # Keep the same live proof and owner; revoke only native read policy (#2617).
+        provider = configured_authorization_provider()
+        check = provider.check
+        checked = []
 
-        challenge = CTFChallenge.objects.create(
-            event=ctf_event_active,
-            name="FB",
-            description="d",
-            category=ChallengeCategory.WEB.value,
-            points=100,
-            difficulty=ChallengeDifficulty.EASY.value,
-            flag_format="FLAG{...}",
-        )
-        solver_one = _register(ctf_event_active, "fb-one", user=participant_user)
-        solver_two = _register(ctf_event_active, "fb-two")
+        def deny_current_grant(request):
+            if request.action == "event.read" and request.principal == organizer_proof.principal:
+                checked.append(request)
+                return AuthorizationDecision(DecisionKind.DENIED, "policy_denied")
+            return check(request)
 
-        published = []
-        monkeypatch.setattr(
-            "ctf.services.notification.publish_event_notification",
-            lambda event, kind, payload, **kw: published.append(kind),
-        )
-        monkeypatch.setattr("ctf.services.submission.verify_flag", lambda _c, _f, **_kwargs: True)
-
-        submit_flag(solver_one.pk, challenge.pk, "FLAG{x}")
-        submit_flag(solver_two.pk, challenge.pk, "FLAG{x}")
-
-        assert published.count("first_blood") == 1
+        monkeypatch.setattr(provider, "check", deny_current_grant)
+        assert _can_subscribe(organizer_proof, topic) is False
+        assert checked
+        assert _can_subscribe(live_session_credential(participant_user), topic) is True

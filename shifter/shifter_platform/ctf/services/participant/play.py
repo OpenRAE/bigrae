@@ -12,6 +12,10 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils import timezone
 
+from ctf.bridges import cms_get_range_target_instances
+from ctf.services.scoring._strategy import calculate_solve_points
+from ctf.services.submission_gates import _count_attempts_in_current_window
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from uuid import UUID
@@ -19,6 +23,7 @@ if TYPE_CHECKING:
     from django.db.models import QuerySet
 
     from ctf.models import CTFChallenge, CTFEvent, CTFHint, CTFParticipant, CTFSubmission
+    from shared.credentials import CredentialContext
 
 
 def compute_hint_purchase_info(
@@ -33,8 +38,6 @@ def compute_hint_purchase_info(
     Projected values dispatch through the event's scoring mode so the displayed
     cost matches how a solve is scored.
     """
-    from ctf.services.scoring import calculate_solve_points
-
     next_hint = next((h for h in all_hints if h.id not in unlocked_hint_ids), None)
     next_hint_cost = 0
     points_after_next_hint = challenge.points
@@ -51,6 +54,32 @@ def compute_hint_purchase_info(
         "points_after_next_hint": points_after_next_hint,
         "penalty_warning": penalty_warning,
     }
+
+
+def challenge_points_lost(event: CTFEvent, challenge: CTFChallenge, total_hint_penalty: int) -> int:
+    """Return the points that a cumulative hint penalty takes from a solve of ``challenge``.
+
+    ``CTFHint.penalty`` is a percentage of the challenge value, so the point
+    amount depends on the challenge and the event's scoring mode.
+    """
+    if total_hint_penalty <= 0:
+        return 0
+    return calculate_solve_points(event, challenge, 0) - calculate_solve_points(event, challenge, total_hint_penalty)
+
+
+def hint_point_costs(event: CTFEvent, challenge: CTFChallenge, all_hints: Iterable[CTFHint]) -> dict[UUID, int]:
+    """Return the points each hint costs when the hints are unlocked in order.
+
+    Each cost is the drop in solve value that the hint adds on top of the
+    hints before it, the same amount that ``next_hint_cost`` shows.
+    """
+    costs: dict[UUID, int] = {}
+    cumulative = 0
+    for hint in sorted(all_hints, key=lambda item: item.order):
+        before = challenge_points_lost(event, challenge, cumulative)
+        cumulative += hint.penalty
+        costs[hint.id] = challenge_points_lost(event, challenge, cumulative) - before
+    return costs
 
 
 def match_target_instance(challenge: CTFChallenge, instances: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
@@ -70,14 +99,19 @@ def match_target_instance(challenge: CTFChallenge, instances: Iterable[dict[str,
     return None
 
 
-def resolve_target_connection_info(challenge: CTFChallenge, participant: CTFParticipant) -> dict[str, Any] | None:
+def resolve_target_connection_info(
+    challenge: CTFChallenge, participant: CTFParticipant, *, credential: CredentialContext | None = None
+) -> dict[str, Any] | None:
     """Return connection-info dict for the challenge's target instance, or None."""
-    participant_user = participant.user
-    if not challenge.target_instance_name or participant.range_status != "ready" or participant_user is None:
+    if (
+        not challenge.target_instance_name
+        or participant.range_status != "ready"
+        or participant.range_instance_id is None
+        or credential is None
+    ):
         return None
-    import cms.services as cms_services
 
-    return match_target_instance(challenge, cms_services.get_range_target_instances(participant_user))
+    return match_target_instance(challenge, cms_get_range_target_instances(credential, participant.range_instance_id))
 
 
 def compute_attempt_state(
@@ -94,8 +128,6 @@ def compute_attempt_state(
     """
     timeout_retry_after = None
     if participant.event.attempt_limit_mode == "timeout" and challenge.max_attempts > 0:
-        from ctf.services.submission_gates import _count_attempts_in_current_window
-
         attempt_cooldown = participant.event.attempt_limit_cooldown_seconds
         attempt_count = _count_attempts_in_current_window(submissions, attempt_cooldown)
         if attempt_count >= challenge.max_attempts:

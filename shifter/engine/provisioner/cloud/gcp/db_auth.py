@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 
+import google.auth as google_auth
+import google.auth.transport.requests as google_auth_transport
+
 from cloud.exceptions import CloudDBAuthError
-from cloud.gcp.base import import_google_module
 
 logger = logging.getLogger(__name__)
 
@@ -17,8 +19,8 @@ class GCPDBAuth:
     password when opening the database connection.
     """
 
+    @staticmethod
     def generate_auth_token(
-        self,
         hostname: str,
         port: int,
         username: str,
@@ -26,8 +28,6 @@ class GCPDBAuth:
         del hostname, port, username
         logger.debug("generate_auth_token: generating Cloud SQL IAM token")
         try:
-            google_auth = import_google_module("google.auth")
-            google_auth_transport = import_google_module("google.auth.transport.requests")
             credentials, _project = google_auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
             request = google_auth_transport.Request()
             credentials.refresh(request)
@@ -35,8 +35,11 @@ class GCPDBAuth:
             if not token:
                 raise CloudDBAuthError("Google credentials did not return an access token")
             return str(token)
-        except ImportError as e:
-            raise CloudDBAuthError("GCP DB auth support requires google-auth") from e
-        except Exception as e:
-            logger.exception("generate_auth_token: failed error=%s", e)
-            raise CloudDBAuthError(f"Failed to generate Cloud SQL IAM auth token: {e}") from e
+        # credential suppliers can put proof in exception text; class name only
+        except Exception as exc:  # noqa: BLE001
+            # Native credential suppliers can include proof in their errors.
+            # Neither log the provider exception nor expose its traceback chain.
+            logger.error(
+                "generate_auth_token: native authentication failed exc_type=%s", type(exc).__name__, exc_info=False
+            )
+            raise CloudDBAuthError("Failed to generate Cloud SQL IAM auth token") from None

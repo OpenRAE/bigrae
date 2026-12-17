@@ -26,6 +26,42 @@ resource "google_storage_bucket_object" "identity_platform_before_create" {
   source = data.archive_file.identity_platform_before_create[0].output_path
 }
 
+# Cloud Build builds the gen1 `beforeCreate` function as a dedicated build
+# service account (#3033). The project default compute service account gets no
+# grant. The roles are the documented minimum for a custom build service account:
+# build logs, build images in Artifact Registry, and function source in the
+# `gcf-sources-*` bucket.
+locals {
+  identity_function_build_roles = local.enable_blocking_function ? toset([
+    "roles/artifactregistry.writer",
+    "roles/logging.logWriter",
+    "roles/storage.objectViewer",
+  ]) : toset([])
+}
+
+resource "google_service_account" "identity_function_build" {
+  count        = local.enable_blocking_function ? 1 : 0
+  project      = var.project_id
+  account_id   = "${replace(var.name_prefix, "-", "")}-idp-build"
+  display_name = "Identity Platform beforeCreate function build"
+}
+
+resource "google_project_iam_member" "identity_function_build" {
+  for_each = local.identity_function_build_roles
+  project  = var.project_id
+  role     = each.value
+  member   = "serviceAccount:${google_service_account.identity_function_build[0].email}"
+}
+
+# The deploy service account names this build service account on the function,
+# so it needs actAs on this one account only (CKV_GCP_41).
+resource "google_service_account_iam_member" "deploy_act_as_identity_function_build" {
+  count              = local.enable_blocking_function && var.deploy_service_account_email != "" ? 1 : 0
+  service_account_id = google_service_account.identity_function_build[0].name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${var.deploy_service_account_email}"
+}
+
 resource "google_cloudfunctions_function" "identity_platform_before_create" {
   # checkov:skip=CKV_GCP_124:Identity Platform gen1 beforeCreate invokes this HTTP function from Google-managed infrastructure without a private ingress source; the portal repeats the allowlist at session creation. See ADR-004-R11 exception (#2084).
   # checkov:skip=CKV2_GCP_10:Identity Platform requires unauthenticated invocation for this optional beforeCreate hook; application-layer session creation independently enforces the domain allowlist. See ADR-004-R11 exception (#2084).
@@ -40,11 +76,17 @@ resource "google_cloudfunctions_function" "identity_platform_before_create" {
   source_archive_object = google_storage_bucket_object.identity_platform_before_create[0].name
   trigger_http          = true
   entry_point           = "beforeCreate"
+  build_service_account = google_service_account.identity_function_build[0].id
 
   environment_variables = {
     ALLOWED_EMAIL_DOMAIN = var.identity_allowed_email_domain
     ALLOWED_EMAILS       = join(",", var.identity_allowed_emails)
   }
+
+  depends_on = [
+    google_project_iam_member.identity_function_build,
+    google_service_account_iam_member.deploy_act_as_identity_function_build,
+  ]
 }
 
 resource "google_cloudfunctions_function_iam_member" "identity_platform_before_create_invoker" {
@@ -82,7 +124,9 @@ resource "google_identity_platform_config" "platform" {
   client {
     permissions {
       disabled_user_deletion = true
-      disabled_user_signup   = false
+      # Disable public client-side self-signup so unauthenticated callers cannot
+      # enumerate existing accounts via EMAIL_EXISTS responses (#3056).
+      disabled_user_signup = true
     }
   }
 

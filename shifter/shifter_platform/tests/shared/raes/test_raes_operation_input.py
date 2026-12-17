@@ -11,6 +11,8 @@ than asserting the dataclass has fields.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from shared.raes.artifact_binding import ArtifactBinding
@@ -20,11 +22,15 @@ from shared.raes.operation_input import (
     MAX_IMAGE_CANDIDATES,
     RaesInputBindings,
     RaesOperationInputError,
+    RaesRangeIdentity,
+    RaesRemoteAccess,
     build_raes_operation_input,
     image_lookup_key,
     parse_raes_operation_input,
     plan_image_lookup_keys,
 )
+from shared.raes.participant_access import ParticipantAccessBinding
+from shared.remote_access import build_openvpn_capability
 
 
 def _artifact_binding(target: str = "provision.node.web") -> ArtifactBinding:
@@ -102,6 +108,58 @@ def _candidates() -> dict[str, list[dict[str, object]]]:
     }
 
 
+@pytest.mark.parametrize("port", [0, -1, 65536, True, "22", None])
+def test_candidate_rejects_invalid_management_port(port):
+    raw = _built()
+    raw["image_candidates"]["gce:kali"][0]["management_ssh_port"] = port
+    with pytest.raises(RaesOperationInputError, match="management_ssh_port"):
+        parse_raes_operation_input(raw)
+
+
+_HARDWARE = {"nic_type": "GVNIC", "disk_interface": "NVME", "enable_secure_boot": False}
+
+
+def test_candidate_carries_nondefault_gce_hardware_choices():
+    raw = _built()
+    raw["image_candidates"]["gce:kali"][0].update(_HARDWARE)
+    projected = parse_raes_operation_input(raw).image_candidates_for("gce", "kali")[0]
+    assert {key: projected[key] for key in _HARDWARE} == _HARDWARE
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"nic_type": ""},
+        {"nic_type": "gvnic"},
+        {"disk_interface": "NVMe"},
+        {"enable_secure_boot": True},
+        {"enable_secure_boot": 0},
+        {"enable_secure_boot": "false"},
+        {
+            "enable_secure_boot": False,
+            "image_kind": "machine-image",
+            "bootstrap_capability": "preconfigured-machine-host",
+            "participant_container_name": "participant-desktop",
+            "participant_username": "student",
+            "participant_readiness_contract": "participant-readiness/v1",
+            "participant_readiness_manifest_sha256": "a" * 64,
+        },
+    ],
+)
+def test_candidate_rejects_default_or_ambiguous_hardware_choices(change):
+    raw = _built()
+    raw["image_candidates"]["gce:kali"][0].update(change)
+    with pytest.raises(RaesOperationInputError, match="hardware choices"):
+        parse_raes_operation_input(raw)
+
+
+def test_candidate_rejects_gce_hardware_choices_for_another_provider():
+    raw = _built()
+    raw["image_candidates"]["aws:kali"] = [dict(raw["image_candidates"]["gce:kali"][0], nic_type="GVNIC")]
+    with pytest.raises(RaesOperationInputError, match="hardware choices"):
+        parse_raes_operation_input(raw)
+
+
 def _built(**overrides: object) -> dict:
     kwargs: dict[str, object] = {
         "plan": _plan(),
@@ -116,7 +174,9 @@ def _built(**overrides: object) -> dict:
         delivery=kwargs.pop("delivery_bindings"),  # type: ignore[arg-type]
         access=kwargs.pop("access_bindings", ()),  # type: ignore[arg-type]
         artifact=kwargs.pop("artifact_bindings", ()),  # type: ignore[arg-type]
+        remote_access=kwargs.pop("remote_access", None),  # type: ignore[arg-type]
     )
+    kwargs["identity"] = RaesRangeIdentity(kwargs.pop("legacy_range_id"), kwargs.pop("resource_generation", None))  # type: ignore[arg-type]
     return build_raes_operation_input(bindings=bindings, **kwargs)  # type: ignore[arg-type]
 
 
@@ -190,6 +250,24 @@ class TestImageLookupKey:
 
 
 class TestRoundTrip:
+    def test_preconfigured_custom_image_candidate_crosses_closed_wire(self):
+        payload = _built()
+        candidate = payload["image_candidates"]["gce:kali"][0]
+        candidate.update(
+            {
+                "image_ref": "projects/example/global/images/nested-host-v1",
+                "image_kind": "image",
+                "bootstrap_capability": "preconfigured-machine-host",
+                "participant_container_name": "participant-desktop",
+                "participant_username": "student",
+                "participant_readiness_contract": "participant-readiness/v1",
+                "participant_readiness_manifest_sha256": "a" * 64,
+            }
+        )
+        projected = parse_raes_operation_input(payload).image_candidates_for("gce", "kali")[0]
+        assert projected["image_kind"] == "image"
+        assert projected["participant_container_name"] == "participant-desktop"
+
     def test_parse_returns_the_built_projection(self):
         parsed = parse_raes_operation_input(_built())
         assert parsed.plan == _plan()
@@ -241,6 +319,73 @@ class TestArtifactBindings:
         duplicate = [_artifact_binding(), _artifact_binding()]
         with pytest.raises(RaesOperationInputError, match="duplicates target"):
             _built(artifact_bindings=duplicate)
+
+
+class TestRemoteAccess:
+    """The range's OpenVPN capability rides the input (#2030, #2480)."""
+
+    _NODE = "provision.node.kali"
+
+    def _access(self) -> tuple[ParticipantAccessBinding, ...]:
+        return (
+            ParticipantAccessBinding(
+                target_address=self._NODE, channel="ssh", account_address="provision.account.kali"
+            ),
+        )
+
+    def _remote(self, target: str | tuple[str, ...] | None = None) -> RaesRemoteAccess:
+        capability = build_openvpn_capability(target or f"{self._NODE}#0", datetime.now(UTC) + timedelta(days=1))
+        return RaesRemoteAccess(capability=capability)
+
+    def test_absent_without_a_capability_and_round_trips_with_one(self):
+        assert "remote_access" not in _built()
+        assert parse_raes_operation_input(_built()).remote_access is None
+
+        remote = self._remote()
+        parsed = parse_raes_operation_input(_built(access_bindings=self._access(), remote_access=remote))
+        assert parsed.remote_access == remote
+        assert parsed.remote_access.target_ref == f"{self._NODE}#0"
+
+    def test_every_multi_target_member_must_have_declared_participant_access(self):
+        targets = (f"{self._NODE}#0", "provision.node.other#0")
+        remote = self._remote(targets)
+        access = (
+            *self._access(),
+            ParticipantAccessBinding(
+                target_address="provision.node.other",
+                channel="rdp",
+                account_address="provision.account.other",
+            ),
+        )
+
+        parsed = parse_raes_operation_input(_built(access_bindings=access, remote_access=remote))
+        assert parsed.remote_access is not None
+        assert parsed.remote_access.target_refs == targets
+
+        with pytest.raises(RaesOperationInputError, match="declared participant-access targets"):
+            _built(access_bindings=self._access(), remote_access=remote)
+
+    def test_a_target_outside_the_declared_participant_access_is_rejected(self):
+        with pytest.raises(RaesOperationInputError, match="declared participant-access target"):
+            _built(access_bindings=self._access(), remote_access=self._remote(target="provision.node.other#0"))
+
+    def test_a_tampered_projection_is_rejected(self):
+        payload = _built(access_bindings=self._access(), remote_access=self._remote())
+        payload["remote_access"]["capability"] = {"version": "openvpn-capability-v1"}
+        with pytest.raises(RaesOperationInputError, match="remote access"):
+            parse_raes_operation_input(payload)
+
+    @pytest.mark.parametrize("key", ["owner_user_id", "gateway_pool_slot"])
+    def test_an_extra_remote_access_key_is_rejected(self, key):
+        payload = _built(access_bindings=self._access(), remote_access=self._remote())
+        payload["remote_access"][key] = 7
+        with pytest.raises(RaesOperationInputError, match="remote access"):
+            parse_raes_operation_input(payload)
+
+    def test_an_expired_capability_still_parses_so_destroy_can_clean_up(self):
+        payload = _built(access_bindings=self._access(), remote_access=self._remote())
+        payload["remote_access"]["capability"]["teardown_at"] = "2020-01-01T00:00:00Z"
+        assert parse_raes_operation_input(payload).remote_access is not None
 
 
 class TestFailsClosed:
@@ -332,3 +477,87 @@ class TestEgressMode:
         payload["egress_mode"] = "wide-open"
         with pytest.raises(RaesOperationInputError):
             parse_raes_operation_input(payload)
+
+
+def test_ec2_resource_ownership_epoch_survives_operation_input_roundtrip():
+    generation = "00000000-0000-0000-0000-000000000007"
+    payload = build_raes_operation_input(
+        plan=_plan(),
+        bindings=RaesInputBindings(delivery=()),
+        image_candidates={},
+        range_backend="ec2",
+        instantiation_purpose="live_fire",
+        identity=RaesRangeIdentity(7, generation),
+    )
+    assert parse_raes_operation_input(payload).resource_generation == generation
+    del payload["resource_generation"]
+    with pytest.raises(RaesOperationInputError):
+        parse_raes_operation_input(payload)
+
+
+@pytest.mark.parametrize("generation", [None, "", "not-a-uuid", 7, "00000000000000000000000000000007"])
+def test_ec2_cannot_launch_or_cleanup_with_a_missing_or_noncanonical_ownership_epoch(generation):
+    with pytest.raises(RaesOperationInputError):
+        build_raes_operation_input(
+            plan=_plan(),
+            bindings=RaesInputBindings(delivery=()),
+            image_candidates={},
+            range_backend="ec2",
+            instantiation_purpose="live_fire",
+            identity=RaesRangeIdentity(7, generation),
+        )
+
+
+class TestModelValidatedInput:
+    """The Pydantic gate keeps mapping inputs, strict scalars, and located messages."""
+
+    def test_read_only_mappings_and_tuples_are_admitted(self):
+        from types import MappingProxyType
+
+        payload = _built()
+        payload["delivery_bindings"] = tuple(payload["delivery_bindings"])
+
+        parsed = parse_raes_operation_input(MappingProxyType(payload))
+
+        assert parsed.legacy_range_id == 7
+        assert parsed.egress_mode == "status-quo"
+
+    @pytest.mark.parametrize(
+        ("overrides", "message"),
+        [
+            ({"legacy_range_id": True}, "raes operation input legacy_range_id must be an integer"),
+            ({"legacy_range_id": 0}, "raes operation input legacy_range_id"),
+            ({"range_backend": "azure"}, "raes operation input range_backend must be one of: ec2, gce, gdc"),
+            ({"egress_mode": "open"}, "raes operation input egress_mode must be one of"),
+            ({"smuggled": 1}, "raes operation input has unexpected field(s): smuggled"),
+            ({"delivery_bindings": ["row"]}, "raes operation input delivery_bindings[0] must be an object"),
+            ({"delivery_bindings": "rows"}, "raes operation input delivery_bindings must be a list"),
+        ],
+    )
+    def test_payload_fields_are_strict_and_located(self, overrides, message):
+        payload = _built() | overrides
+
+        with pytest.raises(RaesOperationInputError) as caught:
+            parse_raes_operation_input(payload)
+
+        assert str(caught.value).startswith(message)
+        assert caught.value.__cause__ is None
+
+    @pytest.mark.parametrize(
+        ("field", "value", "message"),
+        [
+            ("image_kind", "container", "image_kind must be one of: image, machine-image"),
+            ("image_ref", " ", "image_ref is invalid"),
+            ("management_ssh_username", "root;id", "management_ssh_username must be a local OS username or blank"),
+            ("participant_username", "kali", "participant host fields require a preconfigured host"),
+        ],
+    )
+    def test_candidate_fields_are_located_without_their_value(self, field, value, message):
+        payload = _built()
+        key = next(iter(payload["image_candidates"]))
+        payload["image_candidates"][key][0][field] = value
+
+        with pytest.raises(RaesOperationInputError) as caught:
+            parse_raes_operation_input(payload)
+
+        assert str(caught.value) == f"raes operation input image_candidates['{key}'][0] {message}"

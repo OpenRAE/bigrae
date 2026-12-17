@@ -12,7 +12,7 @@ updated_at: 2026-08-01T17:41:19.898031Z
 
 ## Statement
 
-The platform shall provide an email invitation flow for adding members who may not yet have an account, using signed, expiring tokens issued and verified server-side, with resend and revoke, plus an SPA surface to issue and track invitations (pending/accepted/expired/revoked) with role assignment. The flow shall reuse the platform's existing email and token infrastructure rather than a bespoke token scheme.
+The platform shall provide email invitations for recipients who may need to create an account. The server shall issue and verify signed, expiring tokens using the platform's shared email and token services. The SPA shall let authorized administrators issue, resend, and revoke invitations, and track pending, accepted, expired, and revoked invitations. Acceptance shall record workspace membership for the verified recipient. Administrators shall manage access grants separately through the authorization policy.
 
 ## Rationale
 

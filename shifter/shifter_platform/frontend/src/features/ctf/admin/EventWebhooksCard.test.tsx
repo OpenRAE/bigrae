@@ -1,17 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventWebhooksCard } from "./EventWebhooksCard";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("EventWebhooksCard", () => {
   it("lists webhooks with delivery status and removes them", async () => {
@@ -34,6 +35,31 @@ describe("EventWebhooksCard", () => {
     expect(screen.getByText("ok:200")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(mockApi).toHaveBeenCalledWith("/ctf/webhooks/w1/", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("reports a webhook that fails to remove", async () => {
+    const user = setupUser();
+    mockApi.mockImplementation((_path: string, options?: { method?: string }) =>
+      options?.method === "DELETE"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve({
+            webhooks: [
+              {
+                id: "w1",
+                url: "https://hooks.example.test/ctf",
+                subscribed_events: [],
+                active: true,
+                has_secret: false,
+                last_status: "",
+                last_delivery_at: null,
+              },
+            ],
+          }),
+    );
+    renderRoute(<EventWebhooksCard eventId="e1" />);
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Could not remove the webhook.")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument();
   });
 
   it("registers a webhook with a secret", async () => {

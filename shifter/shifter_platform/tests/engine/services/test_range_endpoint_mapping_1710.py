@@ -9,9 +9,9 @@ must never be handed to a participant.
 """
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory
 
 from .conftest import SSH_KEY_PEM, boto3_secrets, make_secrets_client
 
@@ -19,16 +19,10 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
 
 #: The reserved guest login the RAES provisioner injects for its own management
-#: reachability (``raes_gcp_plan._DEFAULT_SSH_USERNAME``). It is never brokered.
+#: reachability (``realization.gcp.plan._DEFAULT_SSH_USERNAME``). It is never brokered.
 _MANAGEMENT_USER = "raes"
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="range-1710@example.com", email="range-1710@example.com")
 
 
 def _raes_instance(uuid, os_type, ip, channels, usernames, *, rdp_secret=None):
@@ -51,10 +45,42 @@ def _raes_instance(uuid, os_type, ip, channels, usernames, *, rdp_secret=None):
 
 
 def _range(user, instances, *, status=Range.Status.READY) -> Range:
-    return Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=instances)
+    return EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=instances)
 
 
 class TestPerChannelLogin:
+    def test_declared_linux_desktop_resolves_rdp(self, settings, user):
+        """A generic Linux OS family may expose an explicitly declared RDP desktop."""
+        from engine.services import get_rdp_connection_info
+
+        settings.CLOUD_PROVIDER = "aws"
+        _range(
+            user,
+            [
+                _raes_instance(
+                    "raes-linux-desktop",
+                    "linux",
+                    "10.60.0.25",
+                    ["rdp"],
+                    {"rdp": "desktop-user"},
+                    rdp_secret="projects/test/secrets/raes-linux-desktop-rdp",
+                )
+            ],
+        )
+        with boto3_secrets(make_secrets_client(value="DesktopP4ss!")):
+            info = get_rdp_connection_info(user, "raes-linux-desktop")
+
+        assert info["rdp_username"] == "desktop-user"
+        assert info["rdp_password"] == "DesktopP4ss!"
+
+    def test_undeclared_linux_desktop_is_refused(self, settings, user):
+        from engine.services import get_rdp_connection_info
+
+        settings.CLOUD_PROVIDER = "aws"
+        _range(user, [_raes_instance("raes-linux-no-rdp", "linux", "10.60.0.26", ["ssh"], {"ssh": "analyst"})])
+        with pytest.raises(ValueError, match="rdp access is not a declared participant endpoint"):
+            get_rdp_connection_info(user, "raes-linux-no-rdp")
+
     def test_ssh_uses_the_declared_account_not_the_management_user(self, settings, user):
         from engine.services import get_ssh_connection_info
 

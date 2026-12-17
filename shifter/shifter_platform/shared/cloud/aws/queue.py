@@ -7,6 +7,7 @@ import os
 from typing import Any
 
 import boto3
+from botocore.client import BaseClient
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 
@@ -18,7 +19,8 @@ logger = logging.getLogger(__name__)
 class AWSQueueConsumer:
     """SQS implementation of QueueConsumer protocol."""
 
-    def _get_client(self) -> Any:
+    @staticmethod
+    def _get_client() -> BaseClient:
         region: str = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_REGION", "us-east-2"))
         endpoint_url: str | None = os.environ.get("AWS_ENDPOINT_URL") or None
         return boto3.client("sqs", region_name=region, endpoint_url=endpoint_url)
@@ -47,7 +49,6 @@ class AWSQueueConsumer:
             logger.debug("receive_messages: received %d messages from %s", len(messages), queue_id)
             return messages
         except (ClientError, BotoCoreError) as e:
-            logger.exception("receive_messages: failed queue=%s error=%s", queue_id, e)
             raise CloudQueueError(f"Failed to receive SQS messages: {e}") from e
 
     def delete_message(self, queue_id: str, receipt_handle: str) -> None:
@@ -56,14 +57,14 @@ class AWSQueueConsumer:
             client.delete_message(QueueUrl=queue_id, ReceiptHandle=receipt_handle)
             logger.debug("delete_message: success queue=%s", queue_id)
         except (ClientError, BotoCoreError) as e:
-            logger.exception("delete_message: failed queue=%s error=%s", queue_id, e)
             raise CloudQueueError(f"Failed to delete SQS message: {e}") from e
 
 
 class AWSQueuePublisher:
     """SQS implementation of QueuePublisher protocol."""
 
-    def _get_client(self) -> Any:
+    @staticmethod
+    def _get_client() -> BaseClient:
         region: str = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_REGION", "us-east-2"))
         endpoint_url: str | None = os.environ.get("AWS_ENDPOINT_URL") or None
         return boto3.client("sqs", region_name=region, endpoint_url=endpoint_url)
@@ -75,5 +76,5 @@ class AWSQueuePublisher:
             client.send_message(QueueUrl=queue_id, MessageBody=body)
             logger.info("send_message: success queue=%s", queue_id)
         except (ClientError, BotoCoreError) as e:
-            logger.exception("send_message: failed queue=%s error=%s", queue_id, e)
+            logger.exception("send_message: failed queue=%s", queue_id)
             raise CloudQueueError(f"Failed to send SQS message: {e}") from e

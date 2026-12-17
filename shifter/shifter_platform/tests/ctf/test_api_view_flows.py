@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import threading
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from django.urls import reverse
 
-from ctf.enums import NotificationType
-from ctf.models import CTFEmailTemplate, CTFHint
+from ctf.models import CTFHint
 from tests.ctf._api_flow_helpers import JSON
 from tests.ctf._api_flow_helpers import call_json as _json
 from tests.ctf.factories import create_event_data
@@ -39,9 +38,8 @@ def recorded_email():
     """Record messages at the external SMTP boundary (ADR-019-R1).
 
     Replaces ``EmailMultiAlternatives`` with a recording double whose ``send()``
-    signals ``delivered``, so a test can wait deterministically on the real
-    ``shared.email.send_email_async`` background dispatch and then assert on what
-    crossed the boundary. Mirrors the fixture in
+    signals ``delivered``, so a test can assert on what crossed the boundary
+    through the real ``shared.email`` transport seam. Mirrors the fixture in
     ``test_services/test_notification.py``: only the external SMTP boundary is
     patched, never a first-party ``ctf.services.*`` seam.
     """
@@ -78,6 +76,8 @@ class TestEventApi:
 
         now = timezone.now()
         body = create_event_data()
+        # The model factory includes lifecycle state; the write API owns it.
+        body.pop("status")
         # The service parses ISO datetime strings; the model builders use objects.
         body["event_start"] = (now + timedelta(days=7)).isoformat()
         body["event_end"] = (now + timedelta(days=7, hours=8)).isoformat()
@@ -115,6 +115,44 @@ class TestEventApi:
         # Valid rename of a draft event must succeed (200).
         assert resp.status_code == 200
 
+    @pytest.mark.parametrize("team_size_limit", [None, 0, 1, 50])
+    def test_detail_put_team_size_limit_accepts_ctf_505_values(
+        self, authenticated_organizer_client: Client, ctf_event_draft: CTFEvent, team_size_limit
+    ):
+        """CTF-505 (#648): organizers set 1+ with no upper bound; 0 or null is unlimited."""
+        resp = _json(
+            authenticated_organizer_client,
+            "put",
+            "api_event_detail",
+            kwargs={"event_id": ctf_event_draft.id},
+            body={"team_mode": True, "team_size_limit": team_size_limit},
+        )
+        assert resp.status_code == 200
+        ctf_event_draft.refresh_from_db()
+        assert ctf_event_draft.team_size_limit == team_size_limit
+
+    @pytest.mark.parametrize("team_size_limit", [-1, 2.5, "overflow"], ids=["negative", "fractional", "overflow"])
+    def test_detail_put_team_size_limit_rejects_invalid(
+        self, authenticated_organizer_client: Client, ctf_event_draft: CTFEvent, team_size_limit
+    ):
+        """Invalid limits fail validation with a 400 before any write."""
+        if team_size_limit == "overflow":
+            from django.db import connection
+
+            # The representable maximum is backend-specific (32-bit on PostgreSQL, 64-bit on SQLite).
+            team_size_limit = connection.ops.integer_field_range("PositiveIntegerField")[1] + 1
+        before = ctf_event_draft.team_size_limit
+        resp = _json(
+            authenticated_organizer_client,
+            "put",
+            "api_event_detail",
+            kwargs={"event_id": ctf_event_draft.id},
+            body={"team_mode": True, "team_size_limit": team_size_limit},
+        )
+        assert resp.status_code == 400
+        ctf_event_draft.refresh_from_db()
+        assert ctf_event_draft.team_size_limit == before
+
     def test_detail_delete(self, authenticated_organizer_client: Client, ctf_event_draft: CTFEvent):
         resp = _json(
             authenticated_organizer_client, "delete", "api_event_detail", kwargs={"event_id": ctf_event_draft.id}
@@ -142,10 +180,10 @@ class TestEventApi:
             )
         assert resp.status_code == 200
 
-    def test_scenarios_get(self, authenticated_organizer_client: Client):
-        with patch("ctf.bridges.cms_list_scenarios", return_value=[("basic", "Basic")]):
-            resp = _json(authenticated_organizer_client, "get", "api_scenarios")
+    def test_scenarios_get(self, authenticated_organizer_client: Client, allow_all_policy):
+        resp = authenticated_organizer_client.get(reverse("v1:ctf:api_scenarios"), {"scope_kind": "installation"})
         assert resp.status_code == 200
+        assert resp.json() == {"scenarios": []}
 
 
 class TestParticipantScopedApi:
@@ -163,7 +201,7 @@ class TestParticipantScopedApi:
             body={"flag": "FLAG{guess}"},
         )
         # submit_flag enforces the same availability policy as hint unlock and
-        # rating (ctf.services.challenge.assert_challenge_available_for_participant):
+        # rating (ctf.services.challenge._access.assert_challenge_available_for_participant):
         # the ctf_event fixture is in REGISTRATION, not an active window, so the
         # precondition refuses the submission with 400 before verify_flag runs.
         # This pins the deterministic precondition outcome rather than accepting an
@@ -203,7 +241,7 @@ class TestParticipantScopedApi:
             authenticated_participant_client, "post", "api_use_hint", kwargs={"challenge_id": ctf_challenge.id}, body={}
         )
         # The hint exists, but use_hint enforces the same availability policy as
-        # flag submission (ctf.services.challenge.assert_challenge_available_for_participant):
+        # flag submission (ctf.services.challenge._access.assert_challenge_available_for_participant):
         # the ctf_event fixture is not in an active window, so the unlock is
         # deterministically refused with 400. This pins the precondition outcome
         # rather than accepting an unreachable 200.
@@ -276,6 +314,38 @@ class TestParticipantManagementApi:
         )
         assert resp.status_code == 200
 
+    @pytest.mark.parametrize("status_code", [403, 503])
+    def test_import_rolls_back_if_policy_changes_during_import(
+        self, authenticated_organizer_client, ctf_event, monkeypatch, status_code
+    ):
+        from shared.authorization import AuthorizationDecision, DecisionKind, configured_authorization_provider
+
+        provider = configured_authorization_provider()
+        check = provider.check
+        first_email = "first@example.test"
+
+        def check_current_policy(request):
+            if (
+                request.action != "event.manage_participants"
+                or not ctf_event.participants.filter(email=first_email).exists()
+            ):
+                return check(request)
+            if status_code == 403:
+                return AuthorizationDecision(DecisionKind.DENIED, "policy_denied")
+            return AuthorizationDecision(DecisionKind.EVALUATOR_ERROR, "evaluator_unavailable")
+
+        monkeypatch.setattr(provider, "check", check_current_policy)
+        resp = _json(
+            authenticated_organizer_client,
+            "post",
+            "api_participant_import",
+            kwargs={"event_id": ctf_event.pk},
+            body={"participants": [{"name": "First", "email": first_email}, {"name": "Second", "email": "b@test.com"}]},
+        )
+
+        assert resp.status_code == status_code, resp.content
+        assert not ctf_event.participants.exists()
+
     def test_detail_get(self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant):
         resp = _json(
             authenticated_organizer_client,
@@ -292,34 +362,7 @@ class TestParticipantManagementApi:
             "api_participant_detail",
             kwargs={"participant_id": ctf_participant.id},
         )
-        # Deleting an existing participant must succeed (200).
-        assert resp.status_code == 200
-
-    def test_resend_invite(self, authenticated_organizer_client: Client, ctf_event: CTFEvent, recorded_email):
-        """Resend runs the real credential-delivery service end-to-end; only the
-        external SMTP boundary is mocked (ADR-019-R1). A participant with a real
-        isolated account and a delivery email receives fresh login info, so the
-        endpoint returns 200 and one message crosses the boundary.
-        """
-        from django.test import override_settings
-
-        from ctf.services.participant import add_participant
-
-        participant = add_participant(event_id=ctf_event.id, email="resend@test.com", name="Resend Target")
-        message_cls, delivered, messages = recorded_email
-        with (
-            override_settings(CTF_FROM_EMAIL="ctf@test.com", SITE_URL="https://example.com"),
-            patch("django.core.mail.EmailMultiAlternatives", message_cls),
-        ):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_participant_resend_invite",
-                kwargs={"participant_id": participant.id},
-            )
-            assert delivered.wait(timeout=2), "background send never ran"
-        assert resp.status_code == 200
-        assert messages[0].to == ["resend@test.com"]
+        assert resp.status_code == 204
 
     def test_assign_bracket_remove(self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant):
         resp = _json(
@@ -351,6 +394,88 @@ class TestScoreboardApi:
         resp = _json(authenticated_organizer_client, "get", "api_scoreboard", kwargs={"event_id": uuid4()})
         assert resp.status_code == 404
 
+    def test_default_kind_keeps_team_rows_for_a_team_event(
+        self, authenticated_organizer_client: Client, ctf_participant_team: CTFParticipant
+    ):
+        resp = _json(
+            authenticated_organizer_client,
+            "get",
+            "api_scoreboard",
+            kwargs={"event_id": ctf_participant_team.event_id},
+        )
+        assert resp.status_code == 200
+        assert [row["name"] for row in resp.json()["rankings"]] == ["Test Team"]
+
+    def test_individual_kind_returns_participant_rows_for_a_team_event(
+        self, authenticated_organizer_client: Client, ctf_participant_team: CTFParticipant
+    ):
+        resp = _json(
+            authenticated_organizer_client,
+            "get",
+            "api_scoreboard",
+            kwargs={"event_id": ctf_participant_team.event_id},
+            query="?kind=individual",
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["team_mode"] is True
+        assert [row["name"] for row in body["rankings"]] == ["Team Participant"]
+        assert body["rankings"][0]["participant_id"] == str(ctf_participant_team.id)
+
+    def test_team_kind_returns_team_rows_for_a_team_event(
+        self, authenticated_organizer_client: Client, ctf_participant_team: CTFParticipant
+    ):
+        resp = _json(
+            authenticated_organizer_client,
+            "get",
+            "api_scoreboard",
+            kwargs={"event_id": ctf_participant_team.event_id},
+            query="?kind=team",
+        )
+        assert resp.status_code == 200
+        assert [row["name"] for row in resp.json()["rankings"]] == ["Test Team"]
+
+    def test_team_kind_is_unavailable_for_a_solo_event(
+        self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant
+    ):
+        resp = _json(
+            authenticated_organizer_client,
+            "get",
+            "api_scoreboard",
+            kwargs={"event_id": ctf_participant.event_id},
+            query="?kind=team",
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "scoreboard_kind_unavailable"
+
+    @pytest.mark.parametrize("query", ["?kind=everyone", "?kind=individual&kind=team", "?kind="])
+    def test_invalid_kind_is_rejected_without_echo(
+        self, authenticated_organizer_client: Client, ctf_participant_team: CTFParticipant, query: str
+    ):
+        resp = _json(
+            authenticated_organizer_client,
+            "get",
+            "api_scoreboard",
+            kwargs={"event_id": ctf_participant_team.event_id},
+            query=query,
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "invalid_scoreboard_kind"
+        assert "everyone" not in resp.content.decode()
+
+    @pytest.mark.parametrize("kind", ["individual", "team"])
+    def test_hidden_scoreboard_withholds_rows_for_each_kind(
+        self, client: Client, ctf_participant_team: CTFParticipant, kind: str
+    ):
+        event = ctf_participant_team.event
+        event.scoreboard_visibility = "hidden"
+        event.save(update_fields=["scoreboard_visibility"])
+        resp = _json(client, "get", "api_scoreboard", kwargs={"event_id": event.id}, query=f"?kind={kind}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["scoreboard_hidden"] is True
+        assert body["rankings"] == []
+
     def test_timeline_get(self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant):
         resp = _json(
             authenticated_organizer_client, "get", "api_score_timeline", kwargs={"participant_id": ctf_participant.id}
@@ -359,130 +484,20 @@ class TestScoreboardApi:
 
 
 class TestNotificationApi:
-    def test_list_get(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(authenticated_organizer_client, "get", "api_notification_list", kwargs={"event_id": ctf_event.id})
-        assert resp.status_code == 200
-        assert "notifications" in resp.json()
+    def test_retired_notification_paths_are_gone(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
+        # #3059 retired the remaining legacy notification paths; no method routes.
+        notifications_path = f"/api/v1/ctf/events/{ctf_event.id}/notifications/"
+        assert authenticated_organizer_client.get(notifications_path).status_code == 404
+        assert authenticated_organizer_client.post(notifications_path).status_code == 404
+        assert authenticated_organizer_client.get("/api/v1/ctf/me/announcements/").status_code == 404
 
-    def test_list_post_announce(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        mock_notif = MagicMock(id=uuid4(), subject="S", status="sent", sent_count=0)
-        with patch("ctf.services.notification.send_announcement", return_value=mock_notif):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_notification_list",
-                kwargs={"event_id": ctf_event.id},
-                body={"subject": "S", "body": "B"},
-            )
-        assert resp.status_code == 201
-
-    def test_list_post_missing(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event.id},
-            body={"subject": "", "body": ""},
-        )
-        assert resp.status_code == 400
-
-    def test_send_not_found(self, authenticated_organizer_client: Client):
-        resp = _json(
-            authenticated_organizer_client, "post", "api_notification_send", kwargs={"notification_id": uuid4()}
-        )
-        assert resp.status_code == 404
-
-    def test_email_template_get_default(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(
-            authenticated_organizer_client,
-            "get",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": NotificationType.INVITE.value},
-        )
-        assert resp.status_code == 404
-
-    def test_email_template_bad_type(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(
-            authenticated_organizer_client,
-            "get",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": "bogus"},
-        )
-        assert resp.status_code == 400
-
-    def test_email_template_put_then_delete(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        ntype = NotificationType.INVITE.value
-        put = _json(
-            authenticated_organizer_client,
-            "put",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": ntype},
-            body={"subject": "S", "html_body": "<p>hi</p>", "text_body": "hi"},
-        )
-        assert put.status_code == 200
-        assert CTFEmailTemplate.objects.filter(event=ctf_event, notification_type=ntype).exists()
-        delete = _json(
-            authenticated_organizer_client,
-            "delete",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": ntype},
-        )
-        assert delete.status_code == 200
-        assert not CTFEmailTemplate.objects.filter(event=ctf_event, notification_type=ntype).exists()
-
-    def test_email_template_put_rejects_template_tags(
+    def test_retired_email_template_override_path_is_gone(
         self, authenticated_organizer_client: Client, ctf_event: CTFEvent
     ):
-        ntype = NotificationType.INVITE.value
-        resp = _json(
-            authenticated_organizer_client,
-            "put",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": ntype},
-            body={
-                "subject": "S",
-                "html_body": "{% load i18n %}<p>{{ event_name }}</p>",
-                "text_body": "{{ event_name }}",
-            },
-        )
-        assert resp.status_code == 400
-        assert not CTFEmailTemplate.objects.filter(event=ctf_event, notification_type=ntype).exists()
-
-    def test_email_template_put_rejects_attribute_traversal(
-        self, authenticated_organizer_client: Client, ctf_event: CTFEvent
-    ):
-        ntype = NotificationType.INVITE.value
-        resp = _json(
-            authenticated_organizer_client,
-            "put",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": ntype},
-            body={
-                "subject": "S",
-                "html_body": "<p>{{ event.created_by.password }}</p>",
-                "text_body": "hi",
-            },
-        )
-        assert resp.status_code == 400
-        assert not CTFEmailTemplate.objects.filter(event=ctf_event, notification_type=ntype).exists()
-
-    def test_email_template_put_accepts_allowlisted_placeholders(
-        self, authenticated_organizer_client: Client, ctf_event: CTFEvent
-    ):
-        ntype = NotificationType.INVITE.value
-        resp = _json(
-            authenticated_organizer_client,
-            "put",
-            "api_event_email_template",
-            kwargs={"event_id": ctf_event.id, "notification_type": ntype},
-            body={
-                "subject": "S",
-                "html_body": "<p>Hi {{ participant_name }}, join {{ event_name }}: {{ registration_url }}</p>",
-                "text_body": "Hi {{ participant_name }}",
-            },
-        )
-        assert resp.status_code == 200
-        assert CTFEmailTemplate.objects.filter(event=ctf_event, notification_type=ntype).exists()
+        # #580 retired the per-event override API; no method of the old path routes.
+        path = f"/api/v1/ctf/events/{ctf_event.id}/email-templates/invite/"
+        for method in ("get", "put", "delete"):
+            assert getattr(authenticated_organizer_client, method)(path).status_code == 404
 
 
 class TestRangeApi:
@@ -527,9 +542,24 @@ class TestRangeApi:
     def test_participant_range_action(
         self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant, route, service_fn
     ):
-        with patch(f"ctf.services.range.{service_fn}", return_value={"status": "ok"}):
+        with patch(f"ctf.api.organizer.ranges.{service_fn}", return_value={"status": "ok"}) as action:
             resp = _json(authenticated_organizer_client, "post", route, kwargs={"participant_id": ctf_participant.id})
         assert resp.status_code == 200
+        from shared.credentials import CredentialContext
+
+        credential = action.call_args.kwargs["actor"]
+        assert isinstance(credential, CredentialContext)
+        assert credential.principal.uuid == ctf_participant.event.created_by.identity_principal.uuid
+
+        # The range service acts as the participant; this row names the organizer (#2617).
+        from shared.models import AuditLog
+
+        row = AuditLog.objects.get(context="ctf_organizer_participant_range_action")
+        assert row.actor_id == ctf_participant.event.created_by_id
+        assert row.actor_principal_uuid == credential.principal.uuid
+        assert row.new_state["participant_id"] == str(ctf_participant.id)
+        assert row.new_state["operation"] == f"range.participant.{service_fn.split('_', 1)[0]}"
+        assert row.new_state["authority_source"] == "policy"
 
     def test_participant_range_action_not_found(self, authenticated_organizer_client: Client):
         resp = _json(
@@ -539,26 +569,3 @@ class TestRangeApi:
             kwargs={"participant_id": uuid4()},
         )
         assert resp.status_code == 404
-
-    def test_send_invitations(self, authenticated_organizer_client: Client, ctf_event: CTFEvent, recorded_email):
-        """Real ``send_login_info`` runs end-to-end; only the external SMTP
-        boundary is mocked (ADR-019-R1). One participant with a delivery email
-        means the endpoint sends one invitation and returns 200.
-        """
-        from django.test import override_settings
-
-        from ctf.services.participant import add_participant
-
-        add_participant(event_id=ctf_event.id, email="invitee@test.com", name="Invitee")
-        message_cls, delivered, messages = recorded_email
-        with (
-            override_settings(CTF_FROM_EMAIL="ctf@test.com", SITE_URL="https://example.com"),
-            patch("django.core.mail.EmailMultiAlternatives", message_cls),
-        ):
-            resp = _json(
-                authenticated_organizer_client, "post", "api_send_invitations", kwargs={"event_id": ctf_event.id}
-            )
-            assert delivered.wait(timeout=2), "background send never ran"
-        assert resp.status_code == 200
-        assert resp.json()["sent"] == 1
-        assert messages[0].to == ["invitee@test.com"]

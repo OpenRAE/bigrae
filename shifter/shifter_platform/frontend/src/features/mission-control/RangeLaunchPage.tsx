@@ -3,8 +3,9 @@ import { Link, useNavigate } from "react-router";
 
 import { Loader2 } from "lucide-react";
 
+
 import { describeMutationError } from "@/api/errors";
-import { useAgents, useLaunchRange, useScenarios } from "@/api/mission-control";
+import { useAgents, useLaunchRange, useLaunchWorkspaces, useScenarios } from "@/api/mission-control";
 import type { AgentListItem, ScenarioListItem } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,11 +22,11 @@ interface FormErrors {
   agent?: string;
 }
 
-/** Require both a scenario and an agent to be selected before launching. */
-function validateLaunchForm(scenarioId: string, agentId: string): FormErrors {
+/** Require a scenario and any agent upload that its contract needs. */
+function validateLaunchForm(scenarioId: string, agentId: string, requiresAgent: boolean): FormErrors {
   const errors: FormErrors = {};
   if (!scenarioId) errors.scenario = "Select a scenario to launch.";
-  if (!agentId) errors.agent = "Select an agent to launch.";
+  if (requiresAgent && !agentId) errors.agent = "Select an agent to launch.";
   return errors;
 }
 
@@ -36,6 +37,14 @@ function FieldError({ id, message }: Readonly<{ id: string; message?: string }>)
       {message}
     </p>
   );
+}
+
+/** Only an explicit no-agent contract permits launch without an upload. */
+function needsAgent(scenario: ScenarioListItem | undefined): boolean {
+  const requirements = scenario?.agent_requirements;
+  return !(requirements?.requires_windows === false
+    && requirements.requires_linux === false
+    && requirements.has_from_agent === false);
 }
 
 interface LaunchOptionsFormProps {
@@ -95,7 +104,7 @@ function LaunchOptionsForm({
             <FieldError id="f-scenario-e" message={errors.scenario} />
           </div>
 
-          <div className="flex flex-col gap-2">
+          {needsAgent(selectedScenario) ? <div className="flex flex-col gap-2">
             <Label htmlFor="f-agent">Agent</Label>
             <Select value={agentId} onValueChange={onAgentIdChange}>
               <SelectTrigger
@@ -115,7 +124,7 @@ function LaunchOptionsForm({
               </SelectContent>
             </Select>
             <FieldError id="f-agent-e" message={errors.agent} />
-          </div>
+          </div> : null}
         </CardContent>
         <CardFooter className="justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onCancel}>
@@ -140,10 +149,13 @@ interface LaunchOptionsSectionProps extends LaunchOptionsFormProps {
 function LaunchOptionsSection({ optionsError, optionsLoading, ...formProps }: Readonly<LaunchOptionsSectionProps>) {
   if (optionsError) {
     return (
-      <Alert variant="destructive">
-        <AlertTitle>Could not load launch options</AlertTitle>
-        <AlertDescription>Scenarios or agents failed to load. Please retry.</AlertDescription>
-      </Alert>
+      <div className="space-y-4">
+        <Alert variant="destructive">
+          <AlertTitle>Could not load launch options</AlertTitle>
+          <AlertDescription>Select another workspace or retry.</AlertDescription>
+        </Alert>
+        <LaunchOptionsForm {...formProps} />
+      </div>
     );
   }
 
@@ -160,19 +172,13 @@ function LaunchOptionsSection({ optionsError, optionsLoading, ...formProps }: Re
   return <LaunchOptionsForm {...formProps} />;
 }
 
-/**
- * Launch-a-range form (#1370). Mirrors the legacy `static/js/dashboard.js`
- * launch flow but only the simple single-agent path
- * (`LaunchRangeSerializer.agent_id`): every scenario returned by
- * `useScenarios()` is already launchable (the backend's
- * `list_launchable_scenarios` filters that), and the SPA does not yet
- * replicate the legacy from-agent/Windows/Linux OS-map UI, so a scenario plus
- * one agent is always sufficient here.
- */
+/** Launch an authorized scenario in the selected workspace. */
 export function RangeLaunchPage() {
   const navigate = useNavigate();
-  const scenarios = useScenarios();
-  const agents = useAgents();
+  const [workspace, setWorkspace] = useState("");
+  const launchWorkspaces = useLaunchWorkspaces();
+  const scenarios = useScenarios(workspace);
+  const agents = useAgents(workspace);
   const launch = useLaunchRange();
 
   const [scenarioId, setScenarioId] = useState("");
@@ -189,12 +195,13 @@ export function RangeLaunchPage() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const nextErrors = validateLaunchForm(scenarioId, agentId);
+    const requiresAgent = needsAgent(scenarioList.find((scenario) => scenario.id === scenarioId));
+    const nextErrors = validateLaunchForm(scenarioId, agentId, requiresAgent);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
     launch.mutate(
-      { scenario: scenarioId, agent_id: Number(agentId) },
+      { scenario: scenarioId, ...(requiresAgent ? { agent_id: Number(agentId) } : { agents: {} }), ...(workspace ? { workspace_uuid: workspace } : {}) },
       { onSuccess: () => navigate(missionControlDashboardPath()) },
     );
   }
@@ -209,7 +216,7 @@ export function RangeLaunchPage() {
         <span className="text-foreground">Launch</span>
       </nav>
 
-      <PageHeader title="Launch a range" description="Choose a scenario and an agent to start a new range." />
+      <PageHeader title="Launch a range" description="Choose a workspace and a scenario to start a range." />
 
       {serverError ? (
         <Alert variant="destructive" className="mb-4">
@@ -217,6 +224,35 @@ export function RangeLaunchPage() {
           <AlertDescription>{serverError}</AlertDescription>
         </Alert>
       ) : null}
+
+      <div className="mb-5 flex flex-col gap-2">
+        <Label htmlFor="f-workspace">Workspace</Label>
+        {launchWorkspaces.isLoading ? <Skeleton className="h-9 w-full" /> : null}
+        {launchWorkspaces.isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Could not load launch workspaces</AlertTitle>
+            <AlertDescription>Retry before choosing where to launch this range.</AlertDescription>
+          </Alert>
+        ) : null}
+        {launchWorkspaces.data ? (
+          <select
+            id="f-workspace"
+            className="w-full rounded border bg-background p-2"
+            value={workspace}
+            onChange={(event) => {
+              setWorkspace(event.target.value);
+              setScenarioId("");
+              setAgentId("");
+            }}
+          >
+            {launchWorkspaces.data.personal_available ? <option value="">Personal workspace</option> : null}
+            {launchWorkspaces.data.workspaces.map((item) => (
+              <option key={item.uuid} value={item.uuid}>{item.organization_name} / {item.name}</option>
+            ))}
+          </select>
+        ) : null}
+        {launchWorkspaces.hasNextPage ? <Button type="button" disabled={launchWorkspaces.isFetchingNextPage} onClick={() => launchWorkspaces.fetchNextPage()}>Load more workspaces</Button> : null}
+      </div>
 
       <LaunchOptionsSection
         optionsError={optionsError}

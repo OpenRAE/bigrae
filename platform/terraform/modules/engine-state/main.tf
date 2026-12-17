@@ -12,7 +12,6 @@ locals {
 }
 
 data "aws_caller_identity" "current" {}
-data "aws_region" "current" {}
 
 # ------------------------------------------------------------------------------
 # S3 Bucket for Engine State
@@ -37,6 +36,13 @@ resource "aws_s3_bucket_versioning" "engine_state" {
   versioning_configuration {
     status = "Enabled"
   }
+}
+
+resource "aws_s3_bucket_logging" "engine_state" {
+  bucket = aws_s3_bucket.engine_state.id
+
+  target_bucket = var.access_log_bucket
+  target_prefix = "${aws_s3_bucket.engine_state.id}/"
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "engine_state" {

@@ -7,14 +7,29 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.workspaces.policy_support import (
+    create_account_workspace,
+    create_invitation_recipient,
+    create_policy_invitation,
+)
+from workspaces import services
+from workspaces.services._invitations import _token
+
+
+@pytest.fixture
+def staged_invitation(monkeypatch):
+    row = create_policy_invitation(monkeypatch, create_account_workspace(), "recipient@example.test")
+    user, principal, identity = create_invitation_recipient(row.email)
+    return row, user, principal, identity, services.stage_workspace_invitation_token(_token(row))
+
 
 @pytest.fixture
 def recorded_workspace_email():
     """Record delivery at Django's SMTP-message boundary.
 
     Invitation tests drive the real rendering, transaction.on_commit callback,
-    async dispatcher, and shared email service. Only the third-party SMTP
-    message object is replaced, per ADR-019-R1.
+    and shared email transport seam. Only the third-party SMTP message object is
+    replaced, per ADR-019-R1.
     """
     deliveries: Queue = Queue()
 
@@ -35,3 +50,25 @@ def recorded_workspace_email():
 
     with patch("django.core.mail.EmailMultiAlternatives", RecordingMessage):
         yield deliveries
+
+
+@pytest.fixture
+def refused_workspace_email():
+    """Make the external SMTP boundary refuse every recipient (ADR-019-R1)."""
+    import smtplib
+
+    attempts: list[object] = []
+
+    class RefusingMessage:
+        def __init__(self, subject=None, body=None, from_email=None, to=None, **kwargs):
+            self.to = to
+
+        def attach_alternative(self, content, mimetype):
+            pass
+
+        def send(self):
+            attempts.append(self)
+            raise smtplib.SMTPRecipientsRefused({self.to[0]: (550, b"mailbox unavailable")})
+
+    with patch("django.core.mail.EmailMultiAlternatives", RefusingMessage):
+        yield attempts

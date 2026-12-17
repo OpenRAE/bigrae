@@ -18,12 +18,13 @@ Submodule layout:
 * ``submission``   — ``CTFSubmission``, ``CTFAward``.
 * ``rating``       — ``CTFChallengeRating``.
 * ``hint``         — ``CTFHint``, ``CTFHintUsage``.
-* ``notification`` — ``CTFNotification``, ``CTFEmailTemplate``, ``CTFScheduledTask``.
+* ``notification`` — ``CTFWebhook``.
 * ``communication``— ``CommunicationCampaign``, ``CommunicationTargetEvent``,
   ``MessageRevision``, ``CommunicationIntent``, ``RecipientSnapshot``,
-  ``DeliveryAttempt``, ``ParticipantReceipt`` (ADR-051, #2048).
+  ``DeliveryAttempt``, ``RecipientReceipt`` (ADR-051, #2048).
 * ``recovery``     — ``CTFRangeRecovery``.
 * ``spare_range``  — ``CTFSpareRange``.
+* ``content_image``— ``CTFContentImage``, ``ContentImageStatus`` (#2090).
 """
 
 from __future__ import annotations
@@ -41,17 +42,21 @@ from .communication import (
     CommunicationCampaign,
     CommunicationIntent,
     CommunicationTargetEvent,
-    DeliveryAttempt,
     MessageRevision,
-    ParticipantReceipt,
     RecipientSnapshot,
 )
+from .communication_delivery import DeliveryAttempt, RecipientReceipt
 from .content_hydration import CTFContentHydrationReceipt
-from .event import CTFEvent, CTFEventStaff
+from .content_image import ContentImageStatus, CTFContentImage
+from .event import CTFEvent
+from .event_authority_transition import CTFEventAuthorityTransition
 from .event_page import CTFEventPage
+from .event_staff import CTFEventStaff
 from .flag import CTFFlag
 from .hint import CTFHint, CTFHintUsage
-from .notification import CTFEmailTemplate, CTFNotification, CTFWebhook
+from .notification import CTFWebhook
+from .public_registration import CTFPublicRegistrationRequest
+from .range_launch import CTFRangeLaunch
 from .rating import CTFChallengeRating
 from .recovery import CTFRangeRecovery
 from .scheduled_task import CTFScheduledTask
@@ -75,15 +80,17 @@ __all__ = [
     "CTFChallengeRating",
     "CTFChallengeTag",
     "CTFContentHydrationReceipt",
-    "CTFEmailTemplate",
+    "CTFContentImage",
     "CTFEvent",
+    "CTFEventAuthorityTransition",
     "CTFEventPage",
     "CTFEventStaff",
     "CTFFlag",
     "CTFHint",
     "CTFHintUsage",
-    "CTFNotification",
     "CTFParticipant",
+    "CTFPublicRegistrationRequest",
+    "CTFRangeLaunch",
     "CTFRangeRecovery",
     "CTFReceiptConsumption",
     "CTFScheduledTask",
@@ -95,9 +102,10 @@ __all__ = [
     "CommunicationCampaign",
     "CommunicationIntent",
     "CommunicationTargetEvent",
+    "ContentImageStatus",
     "DeliveryAttempt",
     "MessageRevision",
-    "ParticipantReceipt",
+    "RecipientReceipt",
     "RecipientSnapshot",
     "SoftDeleteManager",
     "timezone",

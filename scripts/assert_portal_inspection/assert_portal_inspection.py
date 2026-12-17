@@ -11,7 +11,7 @@ endpoint is stale, in the wrong AZ, unhealthy, or missing, the route silently
 blackholes outbound traffic — `terraform apply` still succeeds, and the deploy
 looks green while egress is dead.
 
-This check runs after `terraform apply` in the portal apply job and proves, on
+`deploy.py aws-deploy` runs this check after the portal `terraform apply`. It proves, on
 live AWS state, that:
 
   * the firewall configuration is IN_SYNC and every per-AZ endpoint attachment
@@ -32,7 +32,7 @@ NAT (no lingering firewall-endpoint default, blackhole, or missing default), so 
 botched inspection `true->false` toggle is caught too (#1134). With NAT also
 disabled there is no default route to assert and the check is a no-op.
 
-Usage from the workflow:
+Usage:
 
     python3 scripts/assert_portal_inspection/assert_portal_inspection.py \
         --tf-outputs-from <terraform-working-dir>

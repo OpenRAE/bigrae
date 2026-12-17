@@ -1,5 +1,5 @@
 """Generation, canonicalization, and drift checking for the committed
-``/api/v1/`` OpenAPI contract (#1329, ADR-040).
+``/api/<major>/`` OpenAPI contracts (#1329, ADR-040).
 
 The runtime DRF routes, serializers, permissions, and drf-spectacular
 annotations remain the authoring source. This module renders that source into
@@ -38,11 +38,80 @@ _MAX_DIFF_LINES = 60
 # PATH. Not caller-configurable: the binary is provisioned by CI (ADR-037 pin +
 # checksum) so no external/untrusted value ever reaches the subprocess argv.
 _OASDIFF_BIN = "oasdiff"
+_RANGE_SCOPE_OWNER_CORRECTION = (
+    "GET /api/v1/cms/workspaces/{workspace_uuid}/range-scoping/ "
+    "the response property `results/items/owner_id` became nullable for the status `200`\n"
+)
+
+
+# Schema settings for each later major, by import path. The /api/v2/ schema view
+# uses the same settings, so the served and committed documents agree.
+_MAJOR_SCHEMA_SETTINGS = {"v2": "config._drf_settings.SPECTACULAR_V2_SETTINGS"}
 
 
 def artifact_path(major: str = API_MAJOR) -> Path:
     """Return the committed artifact path for an API major."""
     return ARTIFACT_DIR / f"{major}.json"
+
+
+def migration_path(major: str) -> Path:
+    """Return the migration note that maps a later major's operations to the previous major."""
+    return ARTIFACT_DIR / f"{major}.migration.json"
+
+
+def _operation_ids(document: dict[str, Any]) -> list[str]:
+    """List the operation ids of an OpenAPI document."""
+    return [
+        operation["operationId"]
+        for item in document.get("paths", {}).values()
+        for operation in item.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    ]
+
+
+def check_migration_note(major: str) -> tuple[bool, str]:
+    """Verify that every operation of a later major names the operation it replaces (ADR-040-R2).
+
+    The note must name this major and its predecessor. Each committed operation of
+    this major appears exactly once with a non-empty change summary, and each
+    replaced operation exists in the committed predecessor artifact.
+    """
+    previous = f"v{int(major.removeprefix('v')) - 1}"
+    path = migration_path(major)
+    if not path.exists():
+        return False, f"Migration note is missing: {path}."
+    try:
+        note = json.loads(path.read_text(encoding="utf-8"))
+        current = _operation_ids(json.loads(artifact_path(major).read_text(encoding="utf-8")))
+        replaced = set(_operation_ids(json.loads(artifact_path(previous).read_text(encoding="utf-8"))))
+    except (OSError, ValueError) as exc:
+        return False, f"Migration note or artifact is unreadable: {exc}"
+    problems = _migration_note_problems(note, path.name, major, previous, current, replaced)
+    return not problems, "\n".join(problems)
+
+
+def _migration_note_problems(
+    note: object, name: str, major: str, previous: str, current: list[str], replaced: set[str]
+) -> list[str]:
+    """List each way the migration note fails to cover this major's operations."""
+    if not isinstance(note, dict) or not isinstance(operations := note.get("operations"), list):
+        return [f"{name} must be an object with an operations list."]
+    if note.get("api_major") != major or note.get("replaces") != previous:
+        return [f"{name} must name api_major {major!r} and replaces {previous!r}."]
+    problems = [problem for entry in operations if (problem := _entry_problem(entry, previous, replaced))]
+    noted = [str(entry.get("operation_id")) for entry in operations if isinstance(entry, dict)]
+    if sorted(noted) != sorted(current):
+        problems.append(f"Noted operations {sorted(noted)} differ from {major} operations {sorted(current)}")
+    return problems
+
+
+def _entry_problem(entry: object, previous: str, replaced: set[str]) -> str | None:
+    """Return why one migration entry is invalid, or None."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("change"), str) or not entry["change"].strip():
+        return f"Entry without a change summary: {entry!r}"
+    if entry.get("replaces") not in replaced:
+        return f"{entry.get('operation_id')!r} replaces an unknown {previous} operation"
+    return None
 
 
 def retirement_path(major: str = API_MAJOR) -> Path:
@@ -94,12 +163,113 @@ def _remove_retired_property(
         base_schema["required"].remove(property_name)
 
 
+def _remove_retired_operation(base: dict[str, Any], current: dict[str, Any], operation: dict[str, Any]) -> None:
+    """Project one exact retired write operation; refuse it if the current schema still has it."""
+    path, method = operation["path"], operation["method"]
+    if method not in {"post", "put", "patch", "delete"} or not isinstance(path, str) or not path.startswith("/"):
+        raise RuntimeError("Invalid retired write operation")
+    if method in current.get("paths", {}).get(path, {}):
+        raise RuntimeError(f"Retired API operation was reintroduced: {method} {path}")
+    base.get("paths", {}).get(path, {}).pop(method, None)
+
+
 def _apply_retirement(base: dict[str, Any], current: dict[str, Any], retirement: dict[str, Any]) -> None:
     """Project every exact path and response field in one retirement record."""
-    for retired_path in retirement.get("paths", []):
-        _remove_retired_path(base, current, retired_path)
-    for retired_property in retirement.get("response_schema_properties", []):
-        _remove_retired_property(base, current, retired_property)
+    projections = (
+        ("paths", _remove_retired_path),
+        ("operations", _remove_retired_operation),
+        ("response_schema_properties", _remove_retired_property),
+        ("parameters", _remove_retired_parameter),
+        ("schema_enum_values", _remove_retired_schema_enum_values),
+        ("parameter_enum_values", _remove_retired_parameter_enum_values),
+    )
+    for key, project in projections:
+        for entry in retirement.get(key, []):
+            project(base, current, entry)
+
+
+def _validate_retired_parameter(parameter: dict[str, str]) -> None:
+    """Require an exact parameter location before projecting a retirement."""
+    if (
+        not isinstance(parameter, dict)
+        or set(parameter) != {"path", "method", "name", "in"}
+        or not all(isinstance(value, str) for value in parameter.values())
+        or (
+            parameter["method"] not in {"get", "post", "put", "patch", "delete", "head", "options"}
+            or parameter["in"] not in {"query", "header", "cookie"}
+            or not parameter["path"].startswith("/")
+            or not parameter["name"]
+        )
+    ):
+        raise RuntimeError("Invalid retired API parameter")
+
+
+def _remove_retired_parameter(base: dict[str, Any], current: dict[str, Any], parameter: dict[str, str]) -> None:
+    """Project one exact ADR-backed parameter; preserve every other operation and field."""
+    _validate_retired_parameter(parameter)
+    path, method = parameter["path"], parameter["method"]
+
+    def matches(item: dict[str, object]) -> bool:
+        """Match both parameter name and location in the published operation."""
+        return item.get("name") == parameter["name"] and item.get("in") == parameter["in"]
+
+    if any(matches(item) for item in current.get("paths", {}).get(path, {}).get(method, {}).get("parameters", [])):
+        raise RuntimeError(f"Retired API parameter was reintroduced: {method} {path} {parameter['name']}")
+    operation = base.get("paths", {}).get(path, {}).get(method)
+    if operation is not None and "parameters" in operation:
+        operation["parameters"] = [item for item in operation["parameters"] if not matches(item)]
+
+
+def _retired_enum_values(entry: dict[str, Any], keys: set[str]) -> frozenset[str]:
+    """Require exact keys and a non-empty list of named string values."""
+    values = entry.get("values") if isinstance(entry, dict) else None
+    if (
+        not isinstance(entry, dict)
+        or set(entry) != keys | {"values"}
+        or not isinstance(values, list)
+        or not values
+        or not all(isinstance(value, str) and value for value in values)
+    ):
+        raise RuntimeError("Invalid retired API enum values")
+    return frozenset(values)
+
+
+def _project_enum(
+    base_schema: dict[str, Any], current_schema: dict[str, Any], values: frozenset[str], label: str
+) -> None:
+    """Drop only the named values from the baseline enum; a current value is a reintroduction."""
+    if values & set(current_schema.get("enum", [])):
+        raise RuntimeError(f"Retired API enum value was reintroduced: {label}")
+    if "enum" in base_schema:
+        base_schema["enum"] = [value for value in base_schema["enum"] if value not in values]
+
+
+def _remove_retired_schema_enum_values(base: dict[str, Any], current: dict[str, Any], entry: dict[str, Any]) -> None:
+    """Project named values out of one component enum schema."""
+    values = _retired_enum_values(entry, {"schema"})
+    name = entry["schema"]
+    if not isinstance(name, str) or not name:
+        raise RuntimeError("Invalid retired API enum values")
+    base_schema = base.get("components", {}).get("schemas", {}).get(name, {})
+    current_schema = current.get("components", {}).get("schemas", {}).get(name, {})
+    _project_enum(base_schema, current_schema, values, name)
+
+
+def _remove_retired_parameter_enum_values(base: dict[str, Any], current: dict[str, Any], entry: dict[str, Any]) -> None:
+    """Project named values out of one exact operation parameter's enum."""
+    values = _retired_enum_values(entry, {"path", "method", "name", "in"})
+    _validate_retired_parameter({key: entry[key] for key in ("path", "method", "name", "in")})
+    path, method = entry["path"], entry["method"]
+
+    def schema(document: dict[str, Any]) -> dict[str, Any]:
+        """Return the matching parameter schema, or an empty schema when absent."""
+        operation = document.get("paths", {}).get(path, {}).get(method, {})
+        for item in operation.get("parameters", []):
+            if item.get("name") == entry["name"] and item.get("in") == entry["in"]:
+                return item.get("schema", {})
+        return {}
+
+    _project_enum(schema(base), schema(current), values, f"{method} {path} {entry['name']}")
 
 
 def apply_accepted_retirements(base_text: str, current_text: str, major: str = API_MAJOR) -> str:
@@ -108,9 +278,9 @@ def apply_accepted_retirements(base_text: str, current_text: str, major: str = A
     Ordinary breaking changes still go through oasdiff unchanged. This narrow
     projection exists for the ADR-040 carve-out where a separately accepted ADR
     removes a complete product instead of preserving it under another API
-    major. Every path and response property is exact and must be absent from the
-    current runtime contract; metadata cannot waive unrelated changes or hide a
-    reintroduced surface.
+    major. Every path, response property, parameter, and enum value is exact and
+    must be absent from the current runtime contract; metadata cannot waive
+    unrelated changes or hide a reintroduced surface.
     """
     path = retirement_path(major)
     if not path.exists():
@@ -125,8 +295,8 @@ def apply_accepted_retirements(base_text: str, current_text: str, major: str = A
     return _canonicalize(base)
 
 
-def generate_openapi_document() -> str:
-    """Return the canonical committed-artifact text for the ``/api/v1/`` surface.
+def generate_openapi_document(major: str = API_MAJOR) -> str:
+    """Return the canonical committed-artifact text for the ``/api/<major>/`` surface.
 
     Generation runs drf-spectacular with validation and fail-on-warn, so an
     unresolved serializer, operation-id collision, schema warning, or invalid
@@ -138,6 +308,8 @@ def generate_openapi_document() -> str:
         format="openapi-json",
         validate=True,
         fail_on_warn=True,
+        api_version=major,
+        custom_settings=_MAJOR_SCHEMA_SETTINGS.get(major),
         stdout=buffer,
     )
     document: dict[str, Any] = json.loads(buffer.getvalue())
@@ -158,7 +330,7 @@ def write_artifact(major: str = API_MAJOR) -> Path:
     """Regenerate and write the committed OpenAPI artifact. Returns its path."""
     path = artifact_path(major)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(generate_openapi_document(), encoding="utf-8")
+    path.write_text(generate_openapi_document(major), encoding="utf-8")
     return path
 
 
@@ -171,7 +343,7 @@ def check_drift(major: str = API_MAJOR) -> tuple[bool, str]:
     path = artifact_path(major)
     if not path.exists():
         return False, f"Committed artifact is missing: {path}. Run `manage.py api_contract`."
-    current = generate_openapi_document()
+    current = generate_openapi_document(major)
     committed = path.read_text(encoding="utf-8")
     if current == committed:
         return True, ""
@@ -240,7 +412,15 @@ def resolve_base_document(base_ref: str, major: str = API_MAJOR) -> str | None:
     return shown.stdout
 
 
-def check_breaking_changes(base_text: str, current_text: str) -> tuple[bool, str]:
+def _range_scope_owner_schema(document: str) -> object:
+    """Return the sole response property covered by the #3038 exception."""
+    schemas = json.loads(document).get("components", {}).get("schemas", {})
+    return schemas.get("RangeScopeBinding", {}).get("properties", {}).get("owner_id")
+
+
+def check_breaking_changes(
+    base_text: str, current_text: str, *, allow_range_scope_owner_correction: bool = False
+) -> tuple[bool, str]:
     """Compare two OpenAPI documents for consumer-breaking changes via oasdiff.
 
     Returns ``(is_compatible, detail)``. ``oasdiff breaking --fail-on ERR`` exits
@@ -260,8 +440,17 @@ def check_breaking_changes(base_text: str, current_text: str) -> tuple[bool, str
             handle.write(base_text)
         with revision_file.open("w", encoding="utf-8") as handle:
             handle.write(current_text)
+        command = [binary, "breaking", str(base_file), str(revision_file), "--fail-on", "ERR"]
+        if (
+            allow_range_scope_owner_correction
+            and _range_scope_owner_schema(base_text) == {"type": "integer"}
+            and _range_scope_owner_schema(current_text) == {"type": "integer", "nullable": True}
+        ):
+            approved = Path(tmp) / "range-scope-owner-correction.txt"
+            approved.write_text(_RANGE_SCOPE_OWNER_CORRECTION, encoding="utf-8")
+            command.extend(("--err-ignore", str(approved)))
         result = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell; pinned oasdiff binary
-            [binary, "breaking", str(base_file), str(revision_file), "--fail-on", "ERR"],
+            command,
             capture_output=True,
             text=True,
             check=False,
@@ -284,4 +473,4 @@ def check_breaking_against(base_ref: str, major: str = API_MAJOR) -> tuple[bool,
         return False, f"Committed artifact is missing: {path}. Run `manage.py api_contract`."
     current_text = path.read_text(encoding="utf-8")
     projected_base = apply_accepted_retirements(base_text, current_text, major)
-    return check_breaking_changes(projected_base, current_text)
+    return check_breaking_changes(projected_base, current_text, allow_range_scope_owner_correction=major == "v1")

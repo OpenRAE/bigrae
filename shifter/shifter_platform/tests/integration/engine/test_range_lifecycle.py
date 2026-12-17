@@ -9,8 +9,6 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
-from django.contrib.auth import get_user_model
-from django.test import override_settings
 
 from engine.models import Range, Request
 from engine.services import (
@@ -23,13 +21,12 @@ from engine.services import (
 )
 from shared.enums import RequestType, ResourceStatus
 from shared.schemas import RangeRef
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
 # facade resolves in production.
 _WORKSPACE_ID = 1
-
-User = get_user_model()
 
 
 def make_range_ref(
@@ -50,26 +47,6 @@ def make_range_ref(
 
 
 @pytest.fixture
-def user(db):
-    """Create a test user."""
-    return User.objects.create_user(
-        username="testuser@example.com",
-        email="testuser@example.com",
-        password="testpass123",
-    )
-
-
-@pytest.fixture
-def other_user(db):
-    """Create another test user for ownership tests."""
-    return User.objects.create_user(
-        username="otheruser@example.com",
-        email="otheruser@example.com",
-        password="otherpass123",
-    )
-
-
-@pytest.fixture
 def request_obj(db, user):
     """Create a test Request."""
     return Request.objects.create(
@@ -82,7 +59,7 @@ def request_obj(db, user):
 @pytest.fixture
 def range_ready(db, user, request_obj):
     """Create a ready range with provisioned instances."""
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         uuid=uuid.uuid4(),
         user=user,
@@ -118,7 +95,7 @@ def range_ready(db, user, request_obj):
 @pytest.fixture
 def range_pending(db, user, request_obj):
     """Create a pending range."""
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         uuid=uuid.uuid4(),
         user=user,
@@ -131,7 +108,7 @@ def range_pending(db, user, request_obj):
 @pytest.fixture
 def range_provisioning(db, user):
     """Create a provisioning range without request (legacy pattern)."""
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         uuid=uuid.uuid4(),
         user=user,
@@ -209,7 +186,7 @@ class TestDestroyRangeIntegration:
         )
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("engine.ecs.start_teardown", lambda *args: None)
+            mp.setattr("engine.services._range_lifecycle.compatibility.start_teardown", lambda *args: None)
             result = destroy_range(context)
 
         assert result is True
@@ -227,7 +204,7 @@ class TestDestroyRangeIntegration:
 
     def test_returns_false_for_already_destroyed(self, user, request_obj):
         """destroy_range returns False when already destroyed."""
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -248,7 +225,7 @@ class TestDestroyRangeIntegration:
 
     def test_returns_true_for_already_destroying(self, user, request_obj):
         """destroy_range is idempotent when already destroying."""
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -277,7 +254,10 @@ class TestDestroyRangeIntegration:
         )
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("engine.ecs.start_range_teardown", lambda *args: None)
+            mp.setattr(
+                "engine.services._range_lifecycle.by_request.start_range_teardown",
+                lambda *args: "test-teardown-reference",
+            )
             result = destroy_range(context)
 
         assert result is True
@@ -371,7 +351,7 @@ class TestSubnetAllocationIntegration:
 
     def test_allocates_next_index_after_existing(self, user):
         """allocate_subnet_index returns next available index."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -384,7 +364,7 @@ class TestSubnetAllocationIntegration:
 
     def test_reuses_index_from_destroyed_range(self, user):
         """allocate_subnet_index reuses index from DESTROYED range."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -397,7 +377,7 @@ class TestSubnetAllocationIntegration:
 
     def test_reuses_index_from_failed_range(self, user):
         """allocate_subnet_index reuses index from FAILED range."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -410,14 +390,14 @@ class TestSubnetAllocationIntegration:
 
     def test_fills_gap_in_indices(self, user):
         """allocate_subnet_index fills gaps in index sequence."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
             status=Range.Status.READY,
             subnet_index=1,
         )
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -427,73 +407,6 @@ class TestSubnetAllocationIntegration:
 
         index = Range.allocate_subnet_index()
         assert index == 2
-
-
-# =============================================================================
-# Range.allocate_vpn_gateway_slot integration tests (ADR-008-R7)
-# =============================================================================
-
-
-@pytest.mark.django_db(transaction=True)
-class TestVpnGatewaySlotAllocationIntegration:
-    """Integration tests for Range.allocate_vpn_gateway_slot with a real DB."""
-
-    def test_allocates_first_slot_zero(self, user):
-        assert Range.allocate_vpn_gateway_slot() == 0
-
-    def test_allocates_next_free_slot(self, user):
-        Range.objects.create(
-            workspace_id=_WORKSPACE_ID, uuid=uuid.uuid4(), user=user, status=Range.Status.READY, vpn_gateway_pool_slot=0
-        )
-        assert Range.allocate_vpn_gateway_slot() == 1
-
-    def test_reuses_slot_from_destroyed_range(self, user):
-        Range.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            uuid=uuid.uuid4(),
-            user=user,
-            status=Range.Status.DESTROYED,
-            vpn_gateway_pool_slot=0,
-        )
-        assert Range.allocate_vpn_gateway_slot() == 0
-
-    def test_reuses_slot_from_failed_range(self, user):
-        Range.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            uuid=uuid.uuid4(),
-            user=user,
-            status=Range.Status.FAILED,
-            vpn_gateway_pool_slot=0,
-        )
-        assert Range.allocate_vpn_gateway_slot() == 0
-
-    def test_ignores_ranges_without_a_slot(self, user):
-        Range.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            uuid=uuid.uuid4(),
-            user=user,
-            status=Range.Status.READY,
-            vpn_gateway_pool_slot=None,
-        )
-        assert Range.allocate_vpn_gateway_slot() == 0
-
-    @override_settings(VPN_GATEWAY_POOL_SIZE=2)
-    def test_raises_when_pool_exhausted(self, user):
-        for slot in range(2):
-            Range.objects.create(
-                workspace_id=_WORKSPACE_ID,
-                uuid=uuid.uuid4(),
-                user=user,
-                status=Range.Status.READY,
-                vpn_gateway_pool_slot=slot,
-            )
-        with pytest.raises(ValueError, match="pool exhausted"):
-            Range.allocate_vpn_gateway_slot()
-
-    @override_settings(VPN_GATEWAY_POOL_SIZE=0)
-    def test_raises_when_pool_unset(self, user):
-        with pytest.raises(ValueError, match="VPN_GATEWAY_POOL_SIZE"):
-            Range.allocate_vpn_gateway_slot()
 
 
 # =============================================================================
@@ -522,7 +435,7 @@ class TestGetActiveForUserIntegration:
 
     def test_excludes_destroyed_range(self, user):
         """get_active_for_user excludes DESTROYED ranges."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -535,7 +448,7 @@ class TestGetActiveForUserIntegration:
 
     def test_excludes_failed_range(self, user):
         """get_active_for_user excludes FAILED ranges."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -548,7 +461,7 @@ class TestGetActiveForUserIntegration:
 
     def test_excludes_destroying_range(self, user):
         """get_active_for_user excludes DESTROYING ranges."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -638,7 +551,7 @@ class TestGetRdpConnectionInfoIntegration:
 
     def test_returns_ubuntu_rdp_credentials(self, user, request_obj):
         """get_rdp_connection_info returns per-instance credentials for Ubuntu (#762)."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -691,7 +604,10 @@ class TestDestroyRangeByRequestIntegration:
         request_id = range_ready.request.request_id
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("engine.ecs.start_range_teardown", lambda *args: None)
+            mp.setattr(
+                "engine.services._range_lifecycle.by_request.start_range_teardown",
+                lambda *args: "test-teardown-reference",
+            )
             result = destroy_range_by_request(request_id)
 
         assert result is True

@@ -32,12 +32,8 @@ from ctf.services.award import (
     grant_award,
     revoke_award,
 )
-from ctf.services.scoring import (
-    calculate_score,
-    get_event_statistics,
-    get_scoreboard,
-    get_team_scoreboard,
-)
+from ctf.services.scoring._read import calculate_score, get_scoreboard, get_team_scoreboard
+from ctf.services.scoring._stats import get_event_statistics
 
 # -----------------------------------------------------------------------------
 # Fixtures
@@ -114,7 +110,7 @@ def _submit(participant, challenge, correct, points):
         ip_address="10.0.0.1",
     )
     if correct:
-        from ctf.services.scoring import recompute_participant_score, recompute_team_score
+        from ctf.services.scoring._maintenance import recompute_participant_score, recompute_team_score
 
         recompute_participant_score(participant.id)
         recompute_team_score(participant.team_id)

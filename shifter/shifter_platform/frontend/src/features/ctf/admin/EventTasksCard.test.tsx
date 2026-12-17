@@ -1,18 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventTasksCard } from "./EventTasksCard";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 const TASKS = {
   tasks: [
@@ -65,6 +66,17 @@ describe("EventTasksCard", () => {
       "/ctf/events/e1/tasks/t1/run/",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it("reports a task that fails to run", async () => {
+    mockApi.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (options?.method === "POST" && path.endsWith("/run/")) throw new TypeError("Failed to fetch");
+      return TASKS;
+    });
+    renderRoute(<EventTasksCard eventId="e1" />);
+    await userEvent.click((await screen.findAllByRole("button", { name: "Run now" }))[0]);
+    expect(await screen.findByText("Could not run the task.")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument();
   });
 
   it("defers and cancels pending cleanup", async () => {

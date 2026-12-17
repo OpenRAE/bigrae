@@ -18,14 +18,13 @@ See ``docs/adr/index.yaml``.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from cms.content_authority import content_scope
+from cms.models import RaesPackageSource
 from cms.scenarios.registry import get_catalog_entry, list_all_scenarios
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
-    from cms.models import RaesPackageSource
+from shared.credentials import CredentialContext
+from shared.identity_scope import ResourceScope
 
 RAES_SCENARIO_TYPE = "raes"
 
@@ -61,30 +60,48 @@ def scenario_source(scenario_type: str, is_default: bool) -> str:
     return "builtin" if is_default else "custom"
 
 
-def get_catalog_presentation(scenario_id: str) -> dict[str, Any] | None:
+def get_catalog_presentation(
+    scenario_id: str, *, user: CredentialContext | None = None, scope: ResourceScope | None = None
+) -> dict[str, Any] | None:
     """Return the read-only presentation DTO for a scenario id, or None if absent.
 
-    Uses the unfiltered staff-review projection so a catalog inspector can see
-    every entry (including disabled / staff-only) regardless of the requesting
-    user. Access filtering for user-facing surfaces stays in the registry.
+    Includes disabled entries for review, within the caller's organization scope.
     """
-    entry = get_catalog_entry(scenario_id)
+    if isinstance(user, CredentialContext):
+        source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
+        if source is None:
+            return None
+        scope = content_scope(source)
+    entry = get_catalog_entry(scenario_id, user=user, scope=scope)
     if entry is None:
         return None
     sources = _raes_source_map([scenario_id]) if _is_raes(entry) else {}
     return _to_presentation(entry, sources)
 
 
-def list_catalog_presentations(user: User | None = None) -> list[dict[str, Any]]:
+def list_catalog_presentations(
+    user: CredentialContext | None = None,
+    *,
+    include_unavailable: bool = False,
+    scope: ResourceScope | None = None,
+) -> list[dict[str, Any]]:
     """Return read-only presentation DTOs for all catalog entries.
 
     Access filtering (``enabled`` / ``staff_only``) is delegated to the registry
     via ``user``; pass ``None`` for the unfiltered staff-review projection.
     """
-    entries = list_all_scenarios(user=user)
+    entries = list_all_scenarios(user=user, include_unavailable=include_unavailable, scope=scope)
     raes_ids = [entry["id"] for entry in entries if _is_raes(entry)]
     sources = _raes_source_map(raes_ids)
-    return [_to_presentation(entry, sources) for entry in entries]
+    presentations = [_to_presentation(entry, sources) for entry in entries]
+    if isinstance(user, CredentialContext):
+        for presentation in presentations:
+            source = sources.get(presentation["id"])
+            if source is not None and content_scope(source) != scope and presentation["raes"] is not None:
+                for field in ("package_ref", "lock_ref", "conformance_report_ref"):
+                    presentation["raes"][field] = ""
+                presentation["raes"]["provenance_summary"] = {}
+    return presentations
 
 
 def _is_raes(entry: Mapping[str, Any]) -> bool:
@@ -96,7 +113,6 @@ def _raes_source_map(scenario_ids: list[str]) -> dict[str, RaesPackageSource]:
     """Bulk-load RAES package-source rows keyed by scenario id (avoids N+1)."""
     if not scenario_ids:
         return {}
-    from cms.models import RaesPackageSource
 
     return {source.scenario_id: source for source in RaesPackageSource.objects.filter(scenario_id__in=scenario_ids)}
 

@@ -1,12 +1,12 @@
 ---
 id: CTF-908
 title: "Event Capacity Declaration"
-status: DRAFT
+status: ACTIVE
 type: FUNCTIONAL
 priority: SHOULD
 wave: 2
 created_at: 2026-04-16T22:48:07.172236Z
-updated_at: 2026-04-16T22:49:36.711007Z
+updated_at: 2026-10-29T00:00:00Z
 ---
 
 # CTF-908: Event Capacity Declaration
@@ -17,8 +17,13 @@ The CTF layer shall declare event-level capacity attributes to the platform's pr
 
 ## Rationale
 
-CTF-905 provides pacing but has no mechanism to signal event shape in advance. Polaris at Ottawa BSides surfaced this concretely: the provisioner had no way to know that ~110 ranges with heavy agentic Claude usage would stress Bedrock capacity in a single account, forcing an out-of-band operator script (apply_kali_bedrock_shard.py) to shard credentials across accounts. Declaring capacity intent up front lets the provisioner plan (pre-bake additional AMIs, pre-partition cross-account resources, warn on insufficient headroom) rather than react.
+Event pacing alone cannot establish whether shared capacity can support an event. Advance declarations let the platform assess model throughput, network capacity, image supply and provisioning concurrency, and report insufficient headroom before launch.
 
 ## Traceability
 
-- DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/shifter#668` (CTF-908: Event Capacity Declaration)
+- DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#668` (CTF-908: Event Capacity Declaration)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/event.py` (CTFEvent.capacity_hints and model_demand declaration fields)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/range/capacity.py` (declare_event_capacity derives the counts and declares them before spin-up)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/models/_capacity.py` (CapacityDeclaration engine record)
+- TESTS → TEST `shifter/shifter_platform/tests/ctf/test_capacity_signaling.py` (Declared counts and hints, idempotent redeclaration and failure handling)
+- TESTS → TEST `shifter/shifter_platform/tests/ctf/test_capacity_spare_declaration.py` (Spare-pool capacity declaration)

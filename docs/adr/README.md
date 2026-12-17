@@ -1,36 +1,123 @@
 # ADR Enforcement
 
-This directory holds the machine-readable part of ADR enforcement.
+This reference explains the ADR registry and its enforcement mechanisms.
+Decision rationale remains in the linked ADR explanations.
+Each ADR has one Markdown record, `<NNN>-<slug>.md`, in this directory.
+The record holds the title, status text, decision, rule text, evidence, and supersession links.
+The index holds the ADR identifiers, the statuses, the rule identifiers, and the check identifiers.
+An accepted decision defines policy; it does not prove implementation or live qualification.
+
+The [#2884 registry design](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/adr-markdown-registry-preflight-2884.md)
+defines the split between the index and the Markdown records, and the validators that enforce it.
+The split does not change accepted rules.
+
+The [#3053 migration squash preflight](../design/django-migration-squash-preflight-3053.md)
+applies existing persistence, audit, identity, import, and deployment boundaries.
+It adds no ADR rule, checker, exception, or tenant qualification claim.
+
+Current architecture is explained in the [handbook](../technical/architecture.md).
+[ADR-070](070-github-less-gcp-deployment.md) and [ADR-073](073-github-less-aws-deployment.md) are accepted deployment decisions.
+[ADR-067](067-model-access-enforcement-optional.md) is superseded by [ADR-068](068-model-access-broker-parked.md).
+A document's status and amendments determine its authority, including decisions first recorded in preflights.
+
+ADR-044 retires the legacy AWS portal compatibility path.
+The [#3051 preflight](../architecture/aws-retired-portal-ops-design-3051.md) records operator-tool dependencies and existing security boundaries.
+It adds no executable check or exception and does not qualify replacement diagnostics.
+
+The [#3054 design](../architecture/root-ruff-config-design-3054.md) explains the shared Ruff configuration that enforces ADR-012.
+
+Source review: 2026-11-09 at `5954ab13763deaba52a257d4ed8bde5bb1402ea6`.
+Historical verification notes below retain their original evidence.
+This review did not repeat deployment probes or establish current branch-protection settings.
+
+The [#2090 verification and adoption design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/verification-adoption-ownership-design-2090.md)
+applies existing quality-ownership, test-boundary, browser-security and repository
+identity rules to command and evidence reconciliation. It adds no check,
+exception, delivery assertion or live qualification claim.
+
+ADR-068's [gateway replacement evaluation](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/gateway-replacement-evaluation-2274.md)
+records the clarified #2274 scope, maintained-product comparison, selected
+LiteLLM OSS edition, deployment-owned rotation and proposed qualification. Its
+registry evidence pointer adds no executable check, exception
+or runtime support claim. Issue #2909 removed the broker; the keyless-direct path
+remains unchanged until a separate adoption/cutover decision.
+
+Issue #2909 removed the GCP model-broker IAM guard with the broker.
+The owning GKE workload identity pool output stays resource-backed, so fresh bootstrap creates the pool before bindings.
+
+The GCP `gcp-foundation` bootstrap applies the existing purpose-scoped identity
+root before runners, images, and platform infrastructure. Its optional private
+image-build VPC has no runtime/runner peering, admits builder and validator
+management only through IAP, and remains in the independent foundation state.
+The option defaults off for existing deployments. Target project/repository IDs
+are checked before writes; targeted bootstrap tests and Terraform validation
+cover the first-project ordering (ADR-004 purpose separation; ADR-008 private
+operator access).
+
+Native GCE image builds explicitly select `GCP_RANGE_BACKEND=gce` to omit the
+GDC-only disk export dependency. Builds retain their immutable image evidence.
+Each guest build calls the validation workflow for its exact candidate, and
+publishes the image only after validation passes (#2668). A release selects the published guest images.
+A deployment imports them after verifying their build provenance.
+No image-promotion workflow exists.
+
+SDK candidate distributions from pull-request CI include their SHA-256 checksums
+and are retained under a revision-specific artifact name for independent adapter
+builds. Candidate retention grants no publishing authority. The provisional SDK
+publishing scaffold remains restricted to `main` and `adapter-sdk-pypi`, dormant
+pending the release-model decision in #2241. Local wheel qualification requires
+no SDK publication.
 
 ## Files
 
-- `index.yaml`: accepted ADRs and their enforceable rules
+- `index.yaml`: ADR identifiers, statuses, rule identifiers, and check identifiers. It holds no prose.
+
+- `<NNN>-<slug>.md`: one record for each ADR in the index. A `### <rule-id>` heading starts the text of each rule. An executable interface contract is one `json` code block under the `## Interface contract` heading.
+
 - `exceptions.yaml`: time-bounded exceptions to specific rules
 
-The files use JSON syntax with a `.yaml` extension so they stay human-readable while remaining parseable by the standard library.
+The `.yaml` files use JSON syntax with a `.yaml` extension so they stay human-readable while remaining parseable by the standard library.
 
-ADR-058 records the [participant-control realization design](../architecture/raes-participant-control-realization-envelope-1967.md)
+The [#2555 rename preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/bigrae-product-repository-rename-preflight-2555.md)
+applies GEN-002 to repository identity, compatibility and future-deployment
+templates under the recorded no-deployments premise. It distinguishes registry
+validity from live enforcement, preserves fail-closed quality routing and names
+the existing config, secret-admission and provenance owners. It adds no ADR,
+check, exception or runtime support claim. Renaming cannot waive expired
+exceptions or missing blocking quality owners; Ground Control project and
+requirement identities remain independent of the GitHub slug.
+
+ADR-058 records the [participant-control realization design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/raes-participant-control-realization-envelope-1967.md)
 under GEN-2005. It is design policy, not a new executable interface contract.
 Existing registry, guardrail and import checks validate structure; they do not
 prove the runtime guarantees. Mechanism implementation and real-boundary
 evidence are required before support is advertised.
 
-The [#1583 preparation preflight](../architecture/raes-in-tenant-artifact-preparation-preflight-1583.md)
+The [#1583 preparation preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-in-tenant-artifact-preparation-preflight-1583.md)
 applies GEN-002 to ADR-034-R9 and the existing ingestion, authority and worker
 boundaries. Its enforcement/evidence matrix distinguishes registry validation
 from runtime proof and records the required local/CI routing. It introduces no
-new ADR or check. Runtime enforcement now includes exact-image Job admission,
+new ADR or check.
+
+Runtime enforcement includes exact-image Job admission,
 installed IAM/Kubernetes readback, separate worker identities, and fenced
-inventory admission. Their behavioral tests complement the repository guards;
-the `layer-imports` check scans the separately built preparation worker through
-separate candidate-selection and import-extraction helpers while preserving the
-ADR-031 shared-RAES-facade restriction. This keeps the worker check
-independently maintainable without changing its enforced boundary.
-the [operator procedure](../ops/artifact-preparation.md) and
-[qualification record](../../shifter/packer/preparation/QUALIFICATION.md) describe
+inventory admission. Their behavioral tests complement the repository guards.
+The `shifter/packer/.importlinter` contract checks the separately built preparation worker.
+It keeps the ADR-031 shared-RAES-facade restriction in force.
+
+The [operator procedure](../ops/artifact-preparation.md) and
+[qualification record](https://github.com/OpenRAE/bigrae/blob/dev/shifter/packer/preparation/QUALIFICATION.md) describe
 how the deployed boundaries are exercised.
 The documentation coverage manifest links the operator guide and technical
 design from the feature and platform indexes under GEN-001.
+
+The [#2463 feature-artifact acquisition preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md)
+records ADR-034-R11 and ADR-034-R12 (platform-owned recipe acquisition of
+backend-owned feature artifacts, tracked in an Engine-owned inventory, acquired once before ranges
+need them, failing per range) and the matching ADR-034-R4, R6 and R7 and
+ADR-032-R3 and R9 amendments (streaming delivery with no fixed payload cap). It
+introduces no new check; the rules are design policy until the implementation
+lands with its behavioral tests.
 
 The same qualification corrected ADR-008-R7's GCP dynamic-secret conditions.
 The closed roles contain only Secret Manager permissions; fully qualified
@@ -46,7 +133,28 @@ directory credentials.
 
 ## Runtime Enforcement
 
-ADR-062 records the [signed CTF receipt binding preflight for #1906](../architecture/ctf-signed-receipt-binding-preflight-1906.md).
+ADR-031-R7 separates trial archive custody from operational sidecars.
+CMS stores tenant destination, transfer, and receipt metadata.
+The [custody design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/trial-archive-custody.md) describes the validation and commit boundaries.
+The [service contract](../technical/shifter_platform/trial-archive-custody.md) defines the receipt and recovery behavior.
+The existing layer checks confine portable RAES validation to `shared.raes`.
+Targeted archive and PostgreSQL service tests verify custody, identity, access, and retention.
+
+No new guard exception or deployment setting is introduced.
+
+ADR-004-R23 generalizes the GCP CI identity module: purpose-separated build,
+validate, release-scan, deploy and destroy identities are rendered from
+explicit per-deployment inputs rather than tenant-name branches. The source WIF guard enforces the generic template with pinned CKV_GCP_125 success and no Checkov waiver.
+Numeric repository/owner IDs and exact workflow/ref/Environment tuples are mandatory.
+The root validation inventory registers native Terraform tests.
+
+One project hosts each deployment, its runner and
+automation identities; deploy and destroy retain trusted project-administration
+authority. Optional two-project support is deferred. Source-guard regression
+tests mutate the real module defaults and outputs to cover all retained role,
+permission and output restrictions.
+
+ADR-062 records the [signed CTF receipt binding preflight for #1906](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-signed-receipt-binding-preflight-1906.md).
 It fixes trusted context, protected signer/key registration, lifecycle fencing
 and atomic replay evidence while preserving existing validator contracts.
 The #1906 source implementation supplies runtime, registration, compatibility,
@@ -54,19 +162,32 @@ replay and provider-conformance evidence. Registry and import checks validate
 design structure; fresh deployed two-generation evidence remains the #1910
 composition gate. This ADR adds no exception.
 
-ADR-011-R9 records the [configurable range lease preflight for #27](../architecture/configurable-range-leases-preflight-27.md).
+ADR-011-R9 records the [configurable range lease preflight for #27](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/configurable-range-leases-preflight-27.md).
 It binds installation/runtime policy ownership, generation snapshots, extension
 admission and reuse of canonical cleanup. Registry checks validate this guidance;
 configuration, migration, concurrency, warm-claim and deployment behavior still
 require implementation evidence. No runtime check or exception is added here.
 
-Proposed ADR-059, ADR-060 and ADR-061 record the
-[#681 model-access design](https://github.com/Brad-Edwards/shifter/blob/dev/docs/architecture/model-access/index.md): a
-deployment-owned broker, Engine-owned allocation and mandatory budgets,
-and evidence-based revocation/operation. Their registry entries are proposed
-design policy. Existing import and registry checks validate structure; they
-do not prove the future broker, accounting, cloud isolation or release claims.
-Implementation and qualification ownership is explicit in the linked backlog.
+Issue #2169's [runtime lease-policy preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md) adds a CMS-owned tenant/group overlay and deterministic multi-group resolution.
+It retains the per-generation owner extension and separates lease policy from workspace tenancy.
+
+The CMS models and resolver implement the overlay.
+The admin API/UI checks revisions and requires strict audit.
+Cold/warm assignment snapshots and the generated contract carry the policy.
+SQLite behavior tests and a PostgreSQL concurrency test cover the rule. Provider paths consume the same persisted
+deadline state and contain no lease-policy branch.
+
+ADR-059, ADR-060, and ADR-061 record the earlier broker design.
+The registry marks them as superseded by ADR-068.
+Issue #2909 removed the broker and the code that implemented these decisions.
+
+Accepted ADR-064 replaces ADR-059's no-service-account guest default for GCP.
+It defines default-on, keyless, predict-only Vertex access through Workload Identity.
+
+Accepted ADR-068 supersedes ADR-067 and parks the broker; its #2909 amendment removes it.
+Keyless-direct is the only guest model path.
+Future proxy controls are optional, with none enabled by default.
+A separate adoption decision is required before the guest model path changes.
 
 The enforcement entrypoint is:
 
@@ -74,40 +195,35 @@ The enforcement entrypoint is:
 python3 scripts/adr_guard/adr_guard.py --all --level ci
 ```
 
-Optionally pass explicit check names as positional arguments:
+Select explicit check names with `--checks`:
 
 ```bash
-python3 scripts/adr_guard/adr_guard.py --checks layer-imports guardrail-docs --all
+python3 scripts/adr_guard/adr_guard.py --checks installed-apps-classified guardrail-docs --all
 ```
 
 Current mechanisms:
 
 - `scripts/adr_guard/adr_guard.py`: repo-native policy runner
-- `adr-registry` typed interface contracts: accepted ADRs whose closed shape is
-  itself an executable invariant must retain their registered contract kind and
-  exact fields. ADR-032 uses `raes-plan-accessor-boundary/v1` to pin the
+
+- `adr-registry` typed interface contracts: accepted ADRs with closed executable shapes must retain their registered contract kind and exact fields. ADR-032 uses `raes-plan-accessor-boundary/v1` to pin the
   serialized-plan ownership split, RAES-free provisioner, fail-closed access,
   canonical naming identity, exact-pin compatibility evidence, and #2082
-  delivery boundary. ADR-054 uses `dedicated-customer-authority/v1` to pin the
-  one-customer deployment claim, independent authority scopes, #2048 activation
-  conditions, infrastructure owners, fail-closed outage posture, and required
-  evidence classes. ADR-055 uses `accessibility-enforcement/v1` to pin the WCAG
-  target, incumbent axe/Playwright toolchain, execution cadence, coverage
-  inventory, non-growing finding baseline, manual-audit evidence, central
-  waiver policy, and scanner security posture. These structural checks do not
+  delivery boundary. The superseded ADR-054 entry retains its `dedicated-customer-authority/v1` shape as historical evidence.
+  ADR-066 is the current customer/deployment decision.
+  It retains only the named independent-authority, infrastructure-owner, fail-closed, and evidence rules.
+  ADR-055 uses `accessibility-enforcement/v1` to pin the WCAG target, axe/Playwright tools, execution cadence, and coverage inventory.
+  It also pins the finding ratchet, manual-audit evidence, central waiver policy, and scanner security posture. These structural checks do not
   claim that runtime, cloud, browser, or audit evidence has run; those tests
   remain mandatory at their owning boundary.
-- `lilrae-identity-boundary`: ADR-024-R6 terminology enforcement. Current
-  architecture prose treats LilRAE and APTL as one identity across a rename,
-  treats TechVault only as a scenario pack, and requires retired TechVault
-  implementation notes to carry a historical boundary while preserving exact
-  commands, paths, symbols, image keys, workflow names, release history, and
-  external `aptl:*` locators.
+
+- `lilrae-identity-boundary`: ADR-024-R6 terminology enforcement. Current prose treats LilRAE and APTL as one product identity across a rename.
+  Scenario packs retain their separate content ownership.
+  Exact commands, paths, symbols, image keys, workflow names, release history, and external `aptl:*` locators remain unchanged.
+
 - `scripts/adr_guard/boundary_mock_baseline.json`: current legacy
-  first-party internal mock-patch counts for ADR-019. Counts may shrink
-  as tests move to behavioral assertions, but new or increased internal
-  patch counts, including baseline allowance increases against the branch
-  reference, fail the `boundary-mock-policy` check. For example, splitting
+  first-party internal mock-patch counts for ADR-019. Counts may shrink as tests move to behavioral assertions.
+  New or increased internal patch counts fail the `boundary-mock-policy` check.
+  The check also rejects baseline allowance increases against the branch reference. For example, splitting
   `cms/experiments/orchestrator.py` into a package (#886) moved its test
   suites onto real-model / cloud-boundary assertions and dropped the
   associated `cms.experiments.orchestrator.*` baseline allowances.
@@ -115,106 +231,100 @@ Current mechanisms:
   notification and event lifecycle suites to behavioral coverage (real ORM
   plus SMTP/template boundary patches only) and dropped their
   `ctf.services.notification.*` / `ctf.services.event.*` allowances.
-- `.pre-commit-config.yaml`: local fast checks
+
+- `.pre-commit-config.yaml`: intentionally fast local boundary
   - The `Deploy` workflow's always-present `Pre-commit` job runs the
     file-hygiene and secret-scan subset (`trailing-whitespace`,
     `end-of-file-fixer`, YAML/JSON checks, large-file and merge-conflict
     checks, private-key detection, and gitleaks) and feeds `PR Gate`, so
     protected-branch PRs cannot bypass that baseline through path filters.
-  - `check-tf-iam-ec2-scope`: local Terraform IAM hardening check that
-    keeps engine-provisioner EC2 instance lifecycle actions scoped to
-    Shifter-owned, Terraform-managed instances.
-  - `check-tf-iam-ssm-range-scope`: local Terraform IAM hardening check
-    (ADR-004-R17) that stops the shared range guest instance role from
-    being granted SSM Parameter Store access wildcarded across the
-    environment or range segment (`parameter/shifter/*/range/*`); guards
-    the #1178 cross-tenant credential-access fix.
-  - `check-tf-iam-ssm-scope`: local Terraform IAM hardening check that
-    keeps engine-provisioner SSM Run Command (`ssm:SendCommand`) and
-    `ec2:RebootInstances` scoped to Shifter range guest instances via
-    resource-tag conditions, so the task role cannot command portal or
-    runner instances.
-  - `check-tf-rds-security`: local Terraform RDS hardening check that
-    keeps the portal and Guacamole RDS instances on IAM DB auth and an
-    explicit CA certificate identifier.
+  - Local execution retains commit-message policy, file hygiene,
+    private-key and gitleaks secret detection, and lightweight language formatting/linting.
+    Fast ADR checks and pure-Python IAM/network scoping checks also remain local.
+    Full architecture checks, type checks, external IaC scanners, migration checks, and test suites run in CI.
+    A commit therefore does not repeat the repository-wide pipeline.
+
+- The dedicated provisioner-launcher Role grants `list` on pods only in the
+  jobs namespace so cancellation can confirm that foreground Job deletion
+  removed every pod. It grants no pod mutation, log, or exec access (ADR-006-R4).
+  Range-access NetworkPolicies select the ephemeral post-deploy smoke Job so its SSH/RDP probe can reach guests.
+  Destination CIDRs and ports retain the existing portal/guacd access boundary.
+
 - `.github/workflows/_quality.yml`: CI architecture gate. Every quality unit
   it routes is declared in the `.github/quality-path-filters.yaml` contract
   (ADR-004-R24), which the `quality-path-ownership` check reconciles against
   the whole tracked estate. `uat/range-functional-smoke/**` is such a unit
-  (`range-functional-smoke-lint` / `-sast` / `-tests`). Its CI jobs cover the
-  harness's deterministic layers only: the harness itself drives a deployed
-  tenant and a live range, so it is operator-invoked and deliberately has no CI
-  execution job and gates no deploy (issue #987).
-  Its SonarCloud
-  job restores coverage artifacts, sets up Temurin Java 21, and disables
-  SonarScanner JRE auto-provisioning so the quality gate does not depend
-  on downloading a runtime during analysis. The job uses Node 24-backed
-  action majors for checkout, artifact restore, Java setup, and the
-  SonarQube Cloud scan so runner deprecation warnings do not mask real
-  SonarCloud quality findings.
-  - Repository branch protection for `main` and `dev` requires the
+  (`range-functional-smoke-lint` / `-sast` / `-tests`). Its CI jobs cover the harness's deterministic layers only.
+  The harness drives a deployed tenant and a live range through an operator invocation.
+  It has no CI execution job and gates no deploy (issue #987).
+  Guard implementation modules remain below the CI file-length threshold;
+  formatting-only maintenance must preserve that bound without changing the
+  guard's exported behavior.
+  Its SonarCloud job restores coverage artifacts, sets up Temurin Java 21, and disables SonarScanner JRE auto-provisioning.
+  Analysis therefore needs no runtime download. The job uses Node 24-backed action majors for checkout, artifact restore, Java setup, and the SonarQube Cloud scan.
+  This prevents runner deprecation warnings from masking SonarCloud findings.
+  Manual deployment scans explicitly pass the selected Git branch through
+  `sonar.branch.name`: scanner auto-detection does not identify branches for
+  `workflow_dispatch`, which otherwise publishes tenant analysis to the Sonar
+  project's main branch. Pull-request and push analysis retain auto-detection.
+  - The recorded branch-protection configuration for `main` and `dev` requires the
     aggregate `PR Gate`, CodeQL, and `Lint PR title` with strict
-    up-to-date status checks. The title-lint workflow triggers on PRs
-    against both branches so the required context reports on each; a
-    required context whose workflow cannot trigger for a base branch
-    never reports and blocks the merge indefinitely (#1868). Admin
+    up-to-date status checks. The title-lint workflow triggers on PRs against both branches.
+    A required context blocks merging if its workflow cannot trigger for that base branch (#1868). Admin
     bypass remains enabled for emergency override; normal changes land
     through PRs.
-- `.github/workflows/codeql-analysis.yml`: GitHub CodeQL static analysis
-  with the `security-extended` query suite for Python and JavaScript;
-  runs on pushes to `main` and `dev`, on pull requests against either
-  protected branch, and on a
-  weekly schedule. Least-privilege permissions (`contents: read`,
+
+- `.github/workflows/codeql-analysis.yml`: GitHub CodeQL static analysis uses the `security-extended` query suite for Python and JavaScript.
+  It runs on pushes to `main` and `dev`, pull requests against either protected branch, and a weekly schedule. Least-privilege permissions (`contents: read`,
   `security-events: write`, `actions: read`); no `pull_request_target`.
+  `.github/codeql/codeql-config.yml` includes synthetic scenario fixtures;
+  private training targets are maintained and scanned in their owning repositories.
+
 - `.github/workflows/pr-title-lint.yml`: pull-request title validation
   against the conventional-commit shape Release Please consumes. It runs
   on PRs targeting `dev` and `main`, the two branches whose protection
   requires the `Lint PR title` context. On `dev` the lint guards the
   release signal: squash-merging a feature PR makes the validated title
   the single commit subject Release Please reads once the change reaches
-  `main` (ADR-042-R4). On `main` the promotion PR is merged with a merge
-  commit and preserves the feature commits, so its title is not a release
-  signal; the lint runs there so the required context reports. Allowed
+  `main` (ADR-042-R4). On `main`, the promotion PR uses a merge commit and preserves the feature commits.
+  Its title is not a release signal. The lint runs there to report the required context. Allowed
   types: `security`, `added`, `changed`, `deprecated`, `removed`, `fixed`,
   `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`,
   `perf`, `revert`. Subject must start with a lowercase letter.
-- `.github/workflows/_shifter-engine.yml`: engine image validation and
-  deployment. The provisioner pytest gate and Docker-build validation run
-  on GitHub-hosted runners; self-hosted runners are reserved for the
-  credentialed build and deploy jobs. The credentialed jobs run only on
-  trusted push / manual-dispatch paths, bind a GitHub Environment, require
-  the provisioner test gate, and update ECS with `repo@sha256` image
-  identity.
-- `.github/workflows/deploy.yml`: deploy router. Pull-request events are
-  hosted-only (`changes`, pre-commit, Quality, PR Gate) and never route
-  AWS/GCP reusable deploy jobs. Reusable deploy jobs receive a
-  `github_environment` input distinct from Terraform environment names so
-  prod applies can be protected by the `aws-prod` GitHub Environment.
-  The deploy router passes `skip_tests: false` literally into
+
+- `.github/workflows/deploy.yml`: validation router. Pull-request, merge-group,
+  push, and manual `workflow_dispatch` events run GitHub-hosted validation only
+  (`changes`, `precommit`, `quality`, `accessibility`, `pr-gate`). No GitHub
+  Actions workflow deploys a tenant on AWS (ADR-073) or GCP (ADR-070, #2672).
+  A manual `workflow_dispatch` forces the full test matrix and stack smoke in
+  `_quality.yml`. The router passes `skip_tests: false` literally into
   `_quality.yml`; commit-message flags such as `[skip tests]` are not
   accepted on protected branches. Inside `_quality.yml`, `skip_tests` may
   only skip unit-test, coverage, SonarCloud, and stack-smoke jobs; lint,
   ADR conformance, IaC security, and other architecture gates always run
   (ADR-003-R2, #760).
+
 - AWS ECR image identity: first-party AWS ECR repositories are immutable.
-  Portal and engine deploy paths push run-scoped tags only as upload
-  handles, then consume the resulting ECR digest through SSM/ECS
-  `repo@sha256` references. Static Guacamole images are pushed only when
-  the version tag is absent, and Terraform resolves that tag to a digest.
-- `.github/dependabot.yml`: weekly dependency PRs across every uv,
-  npm, github-actions, and pre-commit package root in the repo; every
-  block targets the `dev` integration branch. One block per package
-  root, and a block's directory must name a root that actually holds a
-  manifest; Dependabot silently ignores a block whose directory does
-  not exist, leaving that root unwatched. The SPA
+  `deploy.py aws-deploy` copies each release image into ECR by digest, and
+  the chart consumes `repo@sha256` references (ADR-073).
+
+- `.github/dependabot.yml`: weekly dependency PRs across every uv, npm,
+  github-actions, and pre-commit package root in the repo; every
+  block targets the `dev` integration branch. Each package root needs one block whose directory holds a manifest.
+  The uv block at `/` owns the root workspace `uv.lock` and all its members.
+  Each Python package outside the workspace has its own block (#3061).
+  Dependabot ignores a block whose directory does not exist, leaving that root unwatched. The SPA
   (`shifter/shifter_platform/frontend`) is a separate npm root from
   `shifter/shifter_platform` and carries its own block; the latter does
   not reach it (#1880).
+
 - `.claude/hooks/adr_guard_hook.py`: Claude post-edit validation
+
 - `AGENTS.md`: Codex repo-local policy. Points at `.ground-control.yaml`
   and `.gc/plan-rules.md` for Ground Control workflow context
   (canonical GitHub repository, requirements, current MCP entrypoints,
   and plan rules); enforcement of ADR rules still lives here.
+
 - `.ground-control.yaml` and `.gc/plan-rules.md`: Ground Control
   workflow configuration and mandatory plan constraints. The
   `github_repo` value is the canonical GitHub target for agent issue,
@@ -223,63 +333,71 @@ Current mechanisms:
   workflow's gate contract in `.gc/plan-rules.md`. The configured
   completion boundary is the root `make test` target; `make policy`
   composes the existing ADR, import, diff, and changed-document checks
-  required by the synchronized pre-PR gate. The `routing` block accepts
-  only `enabled`, `default_provider`, and `stages`; a stale
-  `default_fallback` key, valid when the block was first written and
-  later removed upstream without a migration, was dropped in #1581. See
+  required by the synchronized pre-PR gate. The `routing` block accepts only `enabled`, `default_provider`, and `stages`.
+  Issue #1581 removed the stale `default_fallback` key after the upstream schema removed it without a migration. See
   `docs/technical/dev/adr-enforcement.md` for how whole-file validation
-  makes an unrecognized key fail closed.
+  makes an unrecognized key fail closed. The retired
+  `workflow.test_quality_review` block was removed in #2122 because the
+  current Ground Control schema no longer accepts the separate reviewer.
+  Issue #3041 removed the disabled `workflow.review_disposition` block and
+  the unsupported `pre_push_cap` and `max_diff_bytes` review settings.
+  The current Ground Control workflow requires a maintainer decision after
+  pre-push review. Pre-commit, CI, and SonarCloud still apply.
+
+- `.mcp.json`: the repository MCP launch contract runs the released `grndctl`
+  package (`grndctl mcp`) instead of a mutable source checkout. This keeps the
+  server version aligned with the installed workflow skills while preserving
+  the repository's other MCP servers.
+
 - `.importlinter`: Python package-level architecture contracts
+
 - `.tflint.hcl`: Terraform lint configuration with `tflint-ruleset-google`
   plugin. The initial rule set is intentionally conservative so it can
   hard-fail on current signal without immediately breaking on unrelated
   legacy Terraform debt.
+
 - `.gitleaks.toml`: secret scanning configuration
+
 - `sonar-project.properties`: SonarCloud project configuration.
   `sonar.html.fileHeader` enforces the ADR-015 file-header convention
   on HTML templates by failing `Web:HeaderCheck` on any template that
   does not begin with the canonical two-line SPDX Django-comment
-  header. Bootstrap-specific `sonar.issue.ignore.multicriteria`
-  entries are limited to `scripts/bootstrap/**` and cover
-  subprocess argv false positives, fixed infrastructure CIDR defaults,
-  generic module/control-flow size rules, and scanner-consumed inline
-  pragmas; bootstrap still runs Ruff, pytest+coverage, Bandit, and ADR
-  guard in local and CI quality gates.
+  header. Bootstrap-specific `sonar.issue.ignore.multicriteria` entries are limited to `scripts/bootstrap/**`.
+  They cover subprocess argv false positives, fixed CIDR defaults, generic size rules, and scanner-consumed inline pragmas.
+  Bootstrap retains Ruff, pytest+coverage, Bandit, and ADR checks through its owning quality gates.
+
 - `.kube-linter.yaml`: Kubernetes security and best-practice linting
   configuration (enforces ADR-006 checks)
+
 - `Checkov`: Terraform and Kubernetes IaC security scanning. ADR-004-R11
-  makes the Terraform path a blocking gate (pre-commit and CI share
-  `platform/terraform/.checkov.yaml`); the Kubernetes path remains
-  soft-fail while manifest hardening proceeds as a separate workstream.
+  makes the Terraform CI path a blocking gate using
+  `platform/terraform/.checkov.yaml`; the rendered Kubernetes path is also blocking in the `security-k8s` job.
   Accepted-risk waivers MUST have an entry in `docs/adr/exceptions.yaml`
   with owner, reason, expiry, affected paths, and the Checkov policy ID.
+
 - `scripts/check_tf_rds_security/check_tf_rds_security.py`: ADR-004-R12
   RDS hardening check for the two first-party AWS RDS instances. It
   requires literal IAM DB auth enablement and an explicit non-empty CA
   certificate identifier, complementing Checkov's RDS policies.
+
 - `scripts/check_tf_iam_ssm_range_scope/check_tf_iam_ssm_range_scope.py`:
-  ADR-004-R17 IAM hardening check that rejects SSM Parameter Store grants
-  on the shared range guest instance role whose Resource wildcards across
-  the environment or range segment (`parameter/shifter/*/range/*` or an
-  unbounded `parameter/shifter/<env>/range/*`). The provisioner
+  ADR-004-R17 IAM check for SSM Parameter Store grants on the shared range guest instance role.
+  It rejects Resource wildcards across the environment or range segment.
+  Rejected examples include `parameter/shifter/*/range/*` and an unbounded `parameter/shifter/<env>/range/*`. The provisioner
   orchestrator role's env-scoped grant is not inspected. Guards the #1178
   cross-tenant credential-access fix.
-- `scripts/check_tf_iam_bedrock_agent_scope/check_tf_iam_bedrock_agent_scope.py`:
-  ADR-004-R21 IAM hardening check for the per-range Polaris Bedrock agent
-  role. Rejects any inline policy action other than
-  `bedrock:InvokeModel`/`InvokeModelWithResponseStream`, any policy
-  Resource other than the four approved inference-profile/backing-model
-  variables, a backing-model statement missing its
-  `bedrock:InferenceProfileArn` condition, and a trust policy whose
-  Principal is not `var.range_instance_role_arn` or that is missing the
-  `ec2:SourceInstanceARN` condition. Guards the #1377 narrow-scope role.
+
+- ADR-004-R21's legacy guest-role issuer and dedicated checker have been removed.
+  Issue #2909 removed the broker (ADR-068). ADR-064 defines the keyless, predict-only guest model identity.
+  The general IAM checks remain.
+
 - `scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py` and
   `scripts/check_tf_iam_elb_scope/check_tf_iam_elb_scope.py`: ADR-004-R25
-  request-owned VPN gateway hardening. The checks pin the exact gateway role
-  and instance-profile permissions-boundary carve-outs and tamper deny, keep
-  GWLB and `shifter-vpn-*` NLB action/resource namespaces separate, require
-  parent-NLB authorization and ownership resource tags for `CreateListener`,
-  and require the runtime VPN listener to send `local.common_tags` at creation.
+  request-owned VPN gateway hardening. The checks pin exact gateway role and instance-profile permissions-boundary carve-outs and the tamper deny.
+  They separate GWLB and `shifter-vpn-*` NLB action/resource namespaces.
+  `CreateListener` requires parent-NLB authorization and ownership resource tags.
+  The runtime VPN listener must send `local.common_tags` at creation.
+
 - `scripts/adr_guard/adr_guard.py` `mcp-no-shell-exec` check:
   flags any file under `mcp/` (`.js`, `.mjs`, `.cjs`) that imports
   `child_process` (any shape: named, default, namespace, CommonJS
@@ -287,35 +405,38 @@ Current mechanisms:
   the `node:` prefix) AND uses one of the shell-string call shapes:
   `execSync(...)`, `exec(...)`, an `execSync as <alias>` rename
   used as `<alias>(`, or `spawn`/`spawnSync`/`execFile`/
-  `execFileSync` invoked with `{ shell: true }`. String literals
-  and comments are flattened to whitespace by a small per-state
-  consumer (one helper per state: code / line-comment /
-  block-comment / string, preserving newlines), so
-  `"https://..."` URLs do not accidentally erase a real call site,
-  and so commented-out call sites or strings containing
-  `execSync as run` do not trip the check or synthesise fake
-  aliases. The check is a cheap pre-commit
+  `execFileSync` invoked with `{ shell: true }`. String literals and comments become whitespace while newlines remain intact.
+  Separate helpers handle code, line comments, block comments, and strings.
+  Thus, `"https://..."` URLs cannot erase real call sites.
+  Commented-out call sites and strings containing `execSync as run` cannot trigger the check or create false aliases. The check is a cheap pre-commit
   backstop; motivated bypasses such as `const run = cp.execSync;
   run(...)` are outside its reach by design and rely on code
   review. Enforces ADR-010-R1 with no current exceptions—
   `mcp/ngfw/*` migrated to argv-array helpers via the shared
   `mcp/shared/aws-helpers.js` module in #759, alongside the
   original `mcp/ops/*` migration in #763.
+
 - `scripts/adr_guard/adr_guard.py` `boundary-mock-policy` check:
   enforces ADR-019-R1 for Python tests. The checker statically parses
   tracked test files for `patch()` / mock `.patch()` string targets and
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls. Targets rooted in first-party Python modules are rejected unless
   their `(test file, target)` count is already present in
-  `scripts/adr_guard/boundary_mock_baseline.json`. Patches against real
+  `scripts/adr_guard/boundary_mock_baseline.json`.
+  A first-party root is a package or module whose directory is not a package.
+  A nested name, such as `shared.cloud.kubernetes`, does not make the external `kubernetes` library first-party. Patches against real
   process/network/cloud/framework transport boundaries, such as
   `subprocess`, `boto3`, HTTP clients, SMTP/socket/SSL, and channel-layer
-  transports, remain allowed. The baseline is a ratchet: lower counts
-  when legacy mock-coupled tests are rewritten; the check compares the
-  committed baseline to the branch reference so authors cannot raise
-  counts to land new topology-coupled tests without a dated ADR
-  exception. During initial adoption, a base branch without the baseline
+  transports, remain allowed. The baseline is a ratchet: reduce counts when rewriting legacy mock-coupled tests.
+  The check compares the committed baseline with the branch reference.
+  New topology-coupled tests cannot increase counts without a dated ADR exception. During initial adoption, a base branch without the baseline
   file starts the ratchet from the first merged baseline.
+
+<!-- Original #957/#885 migration evidence is preserved verbatim. Only this historical span is excluded from Vale. -->
+<!-- vale off -->
+> **Historical migration evidence.** These notes record the test transitions for #957 and #885.
+> They preserve original paths, observations, and outcomes, including components later removed.
+> They are not an inventory of current tests or runtime behavior.
 
 ### ADR-019 baseline reduction (#957)
 
@@ -391,17 +512,11 @@ entries. Completed so far:
   and dispatcher routing is verified through each sub-handler's real effect
   Legacy experiment routing was removed by ADR-027 / issue #1195, so dispatcher
   routing no longer includes the deleted experiments handler.
-  The asset-service and S3-helper suites (`test_assets`, `assets/test_s3`) drive
-  the real `cms.assets.services` (create/delete/storage) against real
-  `AgentConfig`/`OperatingSystem`/`AuditLog` rows and the real `cms.assets.s3`
-  helper through the `shared.cloud` AWS adapter, mocked only at the `boto3` S3
-  client boundary (with `AWS_S3_BUCKET_NAME` set so the real not-configured guard
-  is not tripped); the delete fail-fast path is driven with a `boto3` `ClientError`
-  and asserts no soft-delete occurs. The presigned-upload lifecycle suites
+  The presigned-upload lifecycle suites
   (`test_services_upload`, `test_services_upload_cancel`,
   `test_services_upload_complete`) drive `initiate_upload` / `cancel_upload` /
   `complete_upload` against a real user, real quota/extension validation, and a
-  real signed upload token (round-tripped through `generate_upload_token` /
+  real signed upload token (round-tripped through `generate_scoped_upload_token` /
   `verify_upload_token` rather than patched): `initiate_upload` asserts the issued
   token's verified payload; `complete_upload` runs the full verify -> header-inspect
   -> tag -> `create_agent` stack and asserts the persisted `AgentConfig`/`AuditLog`,
@@ -589,12 +704,15 @@ user/event/participant fixtures (services mocked only at their already-tracked
 boundary). The corresponding 11 `ctf.views.*` entries were removed from
 `scripts/adr_guard/boundary_mock_baseline.json` (ratchet shrink).
 
+<!-- vale on -->
+
 ## Adding A Rule
 
-1. Add or update the ADR in `index.yaml`.
-2. Implement or wire a check in `scripts/adr_guard/adr_guard.py`.
-3. Document the user-visible mechanism in `docs/technical/dev/adr-enforcement.md`.
-4. If the rule cannot be enforced yet, add a dated exception in `exceptions.yaml` instead of leaving it implicit.
+1. Add or update the ADR record. Write the rule text under a `### <rule-id>` heading.
+2. Add the rule identifier and its check identifiers to the ADR entry in `index.yaml`.
+3. Implement or wire a check in `scripts/adr_guard/adr_guard.py`.
+4. Document the user-visible mechanism in `docs/technical/dev/adr-enforcement.md`.
+5. If the rule cannot be enforced yet, add a dated exception in `exceptions.yaml` instead of leaving it implicit.
 
 ## Exception Format
 
@@ -603,12 +721,12 @@ Exceptions are explicit and time-bounded:
 ```json
 [
   {
-    "rule_id": "ADR-001-R1",
+    "rule_id": "ADR-005-R1",
     "owner": "platform",
     "reason": "Temporary migration window",
     "expires_on": "2026-06-30",
-    "checks": ["layer-imports"],
-    "paths": ["shifter/shifter_platform/ctf/*"]
+    "checks": ["cloud-factory-seam"],
+    "paths": ["shifter/shifter_platform/shared/cloud/gcp/*"]
   }
 ]
 ```
@@ -619,3 +737,183 @@ findings resurface on their own. An entry whose `expires_on` is missing or
 unparseable never suppresses anything, so a malformed date cannot buy
 open-ended cover. `expires_on` is inclusive: the exception is live through that
 date and dead the day after.
+
+### Removed broker contracts
+
+Issue #2909 removed the model broker and its model-access control subsystem ([ADR-068](068-model-access-broker-parked.md)).
+The broker installer projections, Helm renders, enrollment delivery, overlay handling, and their checks were removed with it.
+Keyless-direct is the only guest model path ([ADR-064](064-default-range-model-access.md)).
+
+The external-runtime test-quality repair makes toolchain-dependent checks
+selectable with the `integration` marker while retaining them in default CI runs.
+The bootstrap/GCP script jobs explicitly provision their rendering tools. Chart
+security checks assert the default-deny policy bodies for every provider profile,
+including the isolated plugin namespace. See [testing guidance](../dev/testing.md).
+
+The chart enrollment schema admits the generic cloud endpoint projection: a
+GCP guest VIP or AWS guest endpoint CIDRs alongside the shared TLS enrollment
+settings. Its closed property list continues to reject undeclared settings.
+Real Helm schema tests cover both cloud contracts.
+
+Development-branch integration preserves address-keyed subnet reservations and
+pre-mutation cleanup across the external runtime seam. Model enrollment now
+activates pending grants only on one-use token exchange, and re-enrollment
+revokes old request authority. Accounting retains complete billing evidence,
+hard request deadlines and owner-first locks alongside request reconciliation.
+
+The latest hook cleanup retains fast syntax/format checks, pure-Python IAM and
+network scoping guards, and secret/identifier hygiene. Full tests, type checks
+and external infrastructure scanners remain in CI. Retired scenario-role checks
+and private-content exclusions are not restored by development-branch merges.
+
+Issue #2909 removed the AWS model-broker module, its validation inventory entry, and the broker and control listeners. EC2 secret categories derive
+from a closed authentication-method set. Secret scanning remains enabled without
+a suppression for these category identifiers.
+
+The isolated GKE plugin pool uses the version-6 Google beta provider required
+for sandbox configuration. Module contract tests pin the same provider family
+as both deployment roots, so a newer module-only schema cannot mask an invalid
+deployment configuration. Native range power capabilities are refused before
+legacy worker dispatch because native realization has a separate member inventory.
+
+The runtime security annotations cover Sonar's wildcard-listener and shared temporary-directory findings.
+The plugin `/tmp` is a per-pod memory volume with a size limit.
+Host mounts are denied.
+These scoped annotations retain those deployment controls and their contract tests.
+
+The GCP image validator's custom role includes instance metadata and label writes
+required when creating its disposable candidate and scanner VMs. SSH keys stay
+instance-local with project keys blocked; both VMs retain no service account,
+no OAuth scopes, and no external IP. This does not grant project metadata writes
+or service-account attachment permissions.
+Instance listing and Compute project readback support the existing gcloud
+IAP/SSH/SCP transport; the role retains no project metadata write permission.
+The runner starts its IAP listener without a one-shot guest connection check;
+bounded SSH/LDAP probes still gate validation through first boot and reboot.
+An exited tunnel process fails promptly instead of consuming the boot timeout.
+
+## Deployment configuration cleanup
+
+GCP platform execution now uses one root with explicit environment var-files
+and separate `TF_DATA_DIR` metadata. State prefixes, resource addresses and
+provider locks remain unchanged. The Terraform validation inventory covers
+that common root. Kustomize runtime patches lived in one component until
+#2571 removed the Kustomize tree (see [GitHub-less GCP deployment](#github-less-gcp-deployment-adr-070)).
+
+Unused connector templates and the drained standalone workshop root are
+removed with their dedicated CI responsibilities, structural tests and stale
+exception paths. Maintained Terraform, workflow, Kubernetes and secret checks
+remain in force. Optional portal CTFd retains its named owner and working
+caller. Retired AWS profile admission is removed from
+bootstrap and the installation registry; its published artifact is regenerated.
+See the [design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/deployment-root-consolidation-2089.md) and
+[operator recovery procedure](../dev/deployment-configuration.md).
+
+The earlier repository rename selected `Brad-Edwards/bigrae` at that time.
+The current canonical GitHub target is the `github_repo` value in `.ground-control.yaml`.
+ADR-069 separates runtime context, upstream identity data, and deployment trust anchors. This changes repository routing, not
+platform resource names or the Ground Control project identity. Existing
+Ground Control connections must restart after the origin changes; their launch
+identity remains immutable during a connection.
+
+Before #2571, Kubernetes quality jobs rendered standalone Kustomization roots
+and validated Components through their consuming overlays. #2571 removed the
+Kustomize tree and that regression test; the quality jobs now render the Helm
+chart.
+
+Artifact provenance checks, bootstrap/tool defaults and foundation repository
+inputs follow the authorized rename. Reusable workflow trust still requires
+the exact canonical repository, workflow path and immutable revision; foreign
+libraries remain rejected by native Terraform tests.
+
+## GitHub-less GCP deployment (ADR-070)
+
+[ADR-070](070-github-less-gcp-deployment.md) records the GitHub-less GCP
+deployment model of #2571. The registry adds ADR-070 and revises ADR-003-R5,
+ADR-003-R6, ADR-004-R5, ADR-004-R9, ADR-004-R11, ADR-004-R23, ADR-006, ADR-007,
+ADR-033-R2, ADR-035-R1, ADR-037, ADR-053-R3, and ADR-069-R3. Evidence entries
+that named the removed Kustomize tree now name the chart templates or the deploy
+command modules.
+
+The guardrails change as follows:
+
+- The `release-workflow-provenance` check runs at the fast and ci levels. It
+  reads `.github/workflows/release-gcp.yml` as data and fails closed. It requires
+  `workflow_dispatch` and `workflow_call` as the only triggers (#2660). The only
+  caller is the `release-gcp` job of `release-please.yml`. That workflow starts
+  only on a push to `main`, and the job runs only when a release tag points at
+  the pushed commit. An unconditional `release-commit` step after the Release
+  Please action finds that tag and gives the version and the commit. The job
+  inherits no secrets. Each publishing job must bind the `gcp-release` Environment and run on a GitHub-hosted runner.
+  It must reject every ref except release refs before its first publishing step. It also requires SHA-pinned actions, an SBOM and
+  maximum provenance for each pushed build, and an attestation of each built
+  digest with `push-to-registry: true`.
+
+- `scripts/check_tf_gcp_wif_trust` covers the closed impersonation grant. It rejects a default on `github_repository_id`,
+  `github_owner_id`, and `purpose_contexts`. Its resolved-plan verifier requires
+  no WIF provider when no federated subject exists, and exactly one provider
+  otherwise. It also requires the token-creator grants to equal the named
+  principals.
+
+- The Helm chart is the only Kubernetes renderer. `k8s-schema` renders every
+  supported values file and runs `kubeconform -strict` with a CRD catalog pinned
+  to one commit. `chart-lint-security` runs `helm lint` and kube-linter on the
+  same renders, and `security-k8s` runs Checkov on them. The `k8s-lint` job and
+  the `validate-gcp-manifests` action are removed. The ADR guard Kubernetes
+  checks read only the chart renders.
+
+- The CKV_K8S_35 and CKV_K8S_38 exceptions now point at the chart Deployments
+  that carry their annotations. Their justifications and expiry dates do not
+  change. The
+  CKV_K8S_43 exception is removed, because the chart pins each image by digest.
+
+- `no-populated-secret-env-files` scans tracked `*-secrets.env` files under
+  `platform/`. The pre-commit hook `adr-guard-gcp-overlay-identity` is now
+  `adr-guard-gcp-deploy-identity`, and `no-live-gcp-deploy-identity` scans the
+  chart values files.
+
+- The `gcp_deployer` quality unit routes `platform/deployer/**` to
+  `container-images-lint-security` and to the `gcp-deployer-image` build test.
+
+- The deploy workflow guard tests read the GCP command modules for the
+  properties that `_gcp-dev.yml` held before #2571. These are the HIGH and
+  CRITICAL release scan, the running-image evidence, the private input files,
+  the Connect Gateway credentials, and the single range-zone input. Issue #2672
+  retires `.github/workflows/_gcp-dev.yml`, `scripts/gcp/render_ci_deployment_inputs.py`,
+  and the `gcp-dev` job in `deploy.yml`; `deploy-workflow-runner-exposure`
+  evaluates every workflow in `.github/workflows/` and fails closed when
+  `deploy.yml` is missing or any workflow is unparseable.
+
+## GitHub-less AWS deployment (ADR-073)
+
+[ADR-073](073-github-less-aws-deployment.md) records the GitHub-less AWS
+deployment model of #2573. The registry adds ADR-073. It retires ADR-004-R20,
+ADR-004-R22, ADR-004-R26, and ADR-011-R7, and it revises ADR-003-R2,
+ADR-003-R5, ADR-004-R15, ADR-004-R18, ADR-004-R23, and ADR-006-R1.
+
+The guardrails change as follows:
+
+- The `global-iam-drift-check` and `aws-platform-renders-deploy-tfvars` checks
+  and the `check_tf_runner_network` guard are removed with the workflows and the
+  runner that they protected.
+- `check_tf_iam_role_naming` reads `platform/terraform/global/iam/deploy-role.tf`.
+  It keeps the attachment cap and the `iam_scoped` policy checks. The image-role
+  checks are removed with the image role.
+- `platform/terraform/global/iam/tests/deploy-trust.tftest.hcl` proves that only
+  named operator principals can assume the deploy role.
+- The `CKV2_AWS_57` skip is removed from `platform/terraform/.checkov.yaml`.
+  Checkov links each rotation through a direct reference to its secret.
+- The provisioner job admission policy admits `range-credentials rotate` only in
+  its dispatched form with an operation identity.
+
+## Proposed dedicated on-premises deployment (ADR-075)
+
+[ADR-075](075-dedicated-on-premises-deployment.md) records the dedicated-server design for issue #3083.
+The maintainer accepted the complete stack and operating limits on 2026-12-11.
+The [design](../architecture/on-prem-deployment-design-3083.md) defines architecture, identity, security controls, data flows, and recovery.
+The [delivery plan](../architecture/on-prem-deployment-delivery-3083.md) records implementation boundaries and scoped supersession.
+
+ADR-075 itself adds no executable architecture check or active exception.
+Current AWS/GCP support and restricted application/Job policies remain unchanged.
+The P02 foundation (#3094) adds ADR-006-R5 with exact system privileges and its admission tests.
+The [foundation explanation](../architecture/on-prem-platform-foundation.md) describes the controls.

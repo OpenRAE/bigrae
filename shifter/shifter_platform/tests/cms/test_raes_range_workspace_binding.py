@@ -13,11 +13,6 @@ from workspaces.models import Workspace
 _PACK_REF = "packs/raes-ws"
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create(username="raes-ws-launcher")
-
-
 def _make_source(user, digest, scenario_id="raes-ws"):
     return RaesPackageSource.objects.create(
         scenario_id=scenario_id,
@@ -57,19 +52,14 @@ def test_raes_launch_binds_cms_rows_and_carries_the_scope_to_engine(user, make_p
         captured["egress_mode"] = egress_mode
         return RaesRangeRef(request_id=request_id, accepted=True, status="accepted", range_id="rng-1")
 
-    monkeypatch.setattr("cms.raes.dispatch.create_raes_range", fake_create_raes_range)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.create_raes_range", fake_create_raes_range)
     _make_source(user, pack_digest(root))
 
     # Opt the launcher's workspace into zero egress so the effective mode CMS
     # resolves under the workspace lock is a non-default value that must be
     # forwarded to the engine seam (PLAT-238), not silently dropped.
     expected = workspace_services.resolve_personal_workspace(user).workspace_id
-    workspace_services.set_workspace_egress_policy(
-        user,
-        Workspace.objects.get(pk=expected).uuid,
-        "none",
-        audit=workspace_services.WorkspaceAuditContext(actor_type="user", actor_id=user.pk),
-    )
+    Workspace.objects.filter(pk=expected).update(egress_policy="none")
 
     ctx = create_raes_native_range(user, "raes-ws")
 

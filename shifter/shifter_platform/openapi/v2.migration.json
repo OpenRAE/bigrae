@@ -1,0 +1,26 @@
+{
+  "api_major": "v2",
+  "replaces": "v1",
+  "operations": [
+    {
+      "operation_id": "cms_organizations_packs_create",
+      "replaces": "cms_organizations_packs_create",
+      "change": "The request schema states the archive field as a binary multipart file. The v1 schema stated a uri string, which the endpoint never accepted. The wire behavior does not change."
+    },
+    {
+      "operation_id": "ctf_challenges_files_create",
+      "replaces": "ctf_challenges_files_create",
+      "change": "The request schema states the file field as a binary multipart file. The v1 schema stated a uri string, which the endpoint never accepted. The wire behavior does not change. The file list stays in v1."
+    },
+    {
+      "operation_id": "ctf_communications_target_options_scan",
+      "replaces": "ctf_communications_target_options_list",
+      "change": "The query parameter cursor replaces offset, and the response field next_cursor replaces next_offset. Each request admits one bounded candidate window. A page can hold fewer than limit events, or none, while next_cursor is not null. The parents field names only the parents of the events on the same page. Follow next_cursor until it is null to discover every event and parent."
+    },
+    {
+      "operation_id": "ctf_communications_targets_scan",
+      "replaces": "ctf_communications_targets_list",
+      "change": "The query parameter cursor replaces offset, and the response field next_cursor replaces next_offset. Each request admits one bounded candidate window. A page can hold fewer than limit events, or none, while next_cursor is not null. The workspaces field names only the workspaces of the events on the same page. Follow next_cursor until it is null to discover every event and workspace."
+    }
+  ]
+}

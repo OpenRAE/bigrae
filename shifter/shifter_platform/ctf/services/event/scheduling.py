@@ -6,11 +6,22 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from django.db import transaction
 from django.utils import timezone
 
-from ctf.enums import ScheduledTaskType
-from ctf.models import CTFEvent, CTFScheduledTask
+from ctf.bridges import cms_fence_pack_reference
+from ctf.enums import ChallengeVisibility, EventCapability, ScheduledTaskStatus, ScheduledTaskType
+from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.models import CommunicationIntent, CTFChallenge, CTFEvent, CTFScheduledTask
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import assert_event_capability
+from ctf.services.challenge._challenge_release import _sync_release_task
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.scheduling import request_early_release
+from ctf.services.event._lookup import get_event
+from shared.credentials import CredentialContext
 from shared.log_sanitize import safe_log_value
+from shared.operation_authority import credential_reference_fields
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -23,27 +34,23 @@ logger = logging.getLogger(__name__)
 _CLEANUP_WARNING_LEAD_MINUTES = 30
 
 
-def _schedule_event_tasks(event: CTFEvent) -> None:
+def _schedule_event_tasks(event: CTFEvent, actor: object) -> None:
     """Schedule automated tasks for an event.
 
     Tasks are recorded in the database and executed by the
     ``run_ctf_scheduler`` management command.
     """
-    from datetime import timedelta
+    credential = event_actor_credential(actor)
 
-    from django.utils import timezone
-
-    from ctf.enums import ScheduledTaskType
-    from ctf.models import CTFScheduledTask
-
-    now = timezone.now()
-
-    # Spin up ranges before event
-    CTFScheduledTask.objects.create(
-        event=event,
-        task_type=ScheduledTaskType.SPIN_UP_RANGES.value,
-        scheduled_for=event.get_spinup_time(),
-    )
+    # Spin up ranges before event, holding the pack admission fence (ADR-034-R13).
+    with transaction.atomic():
+        cms_fence_pack_reference(event.scenario_id)
+        CTFScheduledTask.objects.create(
+            event=event,
+            task_type=ScheduledTaskType.SPIN_UP_RANGES.value,
+            scheduled_for=event.get_spinup_time(),
+            **credential_reference_fields(credential),
+        )
 
     # Event start
     CTFScheduledTask.objects.create(
@@ -74,8 +81,20 @@ def _schedule_event_tasks(event: CTFEvent) -> None:
             scheduled_for=max(event.event_end, cleanup_time - timedelta(minutes=_CLEANUP_WARNING_LEAD_MINUTES)),
         )
 
-    # Schedule reminders at configurable intervals before event start
-    reminder_intervals = [h for h in (event.reminder_hours or [24, 1]) if isinstance(h, int) and h > 0]
+    _schedule_reminder_tasks(event)
+
+    logger.info("Scheduled tasks for event %s", event.id)
+
+
+def _schedule_reminder_tasks(event: CTFEvent) -> None:
+    """Schedule one reminder per configured interval that is still in the future.
+
+    An empty list disables reminders; duplicates and booleans add no task (#582).
+    """
+    now = timezone.now()
+    reminder_intervals = sorted(
+        {h for h in event.reminder_hours or [] if isinstance(h, int) and not isinstance(h, bool) and h > 0}
+    )
     for hours in reminder_intervals:
         reminder_time = event.event_start - timedelta(hours=hours)
         if reminder_time > now:
@@ -86,14 +105,15 @@ def _schedule_event_tasks(event: CTFEvent) -> None:
                 metadata={"hours_before": hours},
             )
 
-    logger.info("Scheduled tasks for event %s", event.id)
+
+def _reschedule_reminder_tasks(event: CTFEvent) -> None:
+    """Replace pending reminders after ``reminder_hours`` changes (#582)."""
+    _cancel_event_tasks(event, task_types=(ScheduledTaskType.SEND_REMINDER.value,))
+    _schedule_reminder_tasks(event)
 
 
 def _reschedule_live_event_schedule(event: CTFEvent) -> None:
     """Reschedule pending end-of-life tasks after event_end moves during a live event."""
-    from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
-    from ctf.models import CTFScheduledTask
-
     for task in CTFScheduledTask.objects.filter(
         event=event,
         task_type=ScheduledTaskType.EVENT_END.value,
@@ -130,44 +150,57 @@ def _reschedule_live_event_schedule(event: CTFEvent) -> None:
     logger.info("Rescheduled live end tasks for event %s", event.id)
 
 
-def _reschedule_event_tasks(event: CTFEvent) -> None:
-    """Reschedule tasks after event times change."""
-    _cancel_event_tasks(event)
-    _schedule_event_tasks(event)
+# Task types that ``_schedule_event_tasks`` and the challenge-release sync derive
+# from event times. A reschedule cancels and recreates only these; an independently
+# scheduled communication declaration keeps its authored due time (#2052).
+_EVENT_DERIVED_TASK_TYPES = tuple(
+    task_type.value
+    for task_type in (
+        ScheduledTaskType.SPIN_UP_RANGES,
+        ScheduledTaskType.EVENT_START,
+        ScheduledTaskType.EVENT_END,
+        ScheduledTaskType.CLEANUP_RANGES,
+        ScheduledTaskType.CLEANUP_WARNING,
+        ScheduledTaskType.SEND_REMINDER,
+        ScheduledTaskType.RELEASE_CHALLENGE,
+    )
+)
+
+
+def _reschedule_event_tasks(event: CTFEvent, actor: object) -> None:
+    """Reschedule event-derived tasks after event times change."""
+    _cancel_event_tasks(event, task_types=_EVENT_DERIVED_TASK_TYPES)
+    _schedule_event_tasks(event, actor)
     _reschedule_challenge_release_tasks(event)
     logger.info("Rescheduled tasks for event %s", event.id)
 
 
 def _reschedule_challenge_release_tasks(event: CTFEvent) -> None:
     """Recreate RELEASE_CHALLENGE tasks for all eligible challenges in the event."""
-    from ctf.enums import ChallengeVisibility
-    from ctf.models import CTFChallenge
-    from ctf.services.challenge import _sync_release_task
-
     # CTFChallenge.objects is a SoftDeleteManager, so deleted rows are
     # already excluded by default — no inline deleted_at filter needed.
     challenges = CTFChallenge.objects.filter(
         event=event,
-        visibility=ChallengeVisibility.HIDDEN.value,
+        visibility__in=(ChallengeVisibility.HIDDEN.value, ChallengeVisibility.VISIBLE.value),
         release_time__isnull=False,
     )
     for challenge in challenges:
         _sync_release_task(challenge)
 
 
-def _cancel_event_tasks(event: CTFEvent) -> None:
-    """Cancel all scheduled tasks for an event.
+def _cancel_event_tasks(event: CTFEvent, *, task_types: tuple[str, ...] | None = None) -> None:
+    """Cancel pending scheduled tasks for an event.
 
     Args:
         event: The CTFEvent to cancel tasks for.
+        task_types: Limit cancellation to these task types; ``None`` cancels all.
     """
-    from ctf.enums import ScheduledTaskStatus
-    from ctf.models import CTFScheduledTask
-
     pending_tasks = CTFScheduledTask.objects.filter(
         event=event,
         status=ScheduledTaskStatus.PENDING.value,
     )
+    if task_types is not None:
+        pending_tasks = pending_tasks.filter(task_type__in=task_types)
 
     cancelled_count = 0
     for task in pending_tasks:
@@ -187,7 +220,7 @@ def list_event_tasks(event_id: UUID) -> QuerySet[CTFScheduledTask]:
     )
 
 
-def _assert_lifecycle_actor(event_id: UUID, actor_id: int | None) -> None:
+def _assert_lifecycle_actor(event_id: UUID, actor_id: object | None) -> None:
     """Assert the interactive ``actor_id`` holds the lifecycle capability (#1922).
 
     Interactive scheduler-control commands pass ``actor_id`` so the event policy
@@ -196,15 +229,12 @@ def _assert_lifecycle_actor(event_id: UUID, actor_id: int | None) -> None:
     """
     if actor_id is None:
         return
-    from ctf.enums import EventCapability
-    from ctf.services.authorization import assert_event_capability
-    from ctf.services.event import get_event
 
     assert_event_capability(actor_id, get_event(event_id), EventCapability.LIFECYCLE)
 
 
 def run_task_now(
-    event_id: UUID, task_id: UUID, *, actor_id: int | None = None, actor_token_id: int | None = None
+    event_id: UUID, task_id: UUID, *, actor_id: object | None = None, actor_token_id: int | None = None
 ) -> CTFScheduledTask:
     """Make a pending task due immediately (#526 manual trigger).
 
@@ -220,9 +250,6 @@ def run_task_now(
     notification authority for ``actor_id`` (#2099); a bare lifecycle capability
     never substitutes for that.
     """
-    from ctf.enums import ScheduledTaskStatus
-    from ctf.exceptions import CTFNotFoundError, CTFStateError
-
     task = CTFScheduledTask.objects.filter(pk=task_id, event_id=event_id, deleted_at__isnull=True).first()
     if task is None:
         raise CTFNotFoundError("Scheduled task not found", details={"task_id": str(task_id)})
@@ -242,7 +269,7 @@ def run_task_now(
     return task
 
 
-def _run_communication_task_now(task: CTFScheduledTask, actor_id: int | None, actor_token_id: int | None) -> None:
+def _run_communication_task_now(task: CTFScheduledTask, actor_id: object | None, actor_token_id: int | None) -> None:
     """Perform an authorized early release for a RELEASE_COMMUNICATION run-now.
 
     Requires a live interactive actor; the communication admission owner re-checks
@@ -256,11 +283,6 @@ def _run_communication_task_now(task: CTFScheduledTask, actor_id: int | None, ac
     ships), never letting the token's owner identity enter the session-only
     early-release path (#2099 security).
     """
-    from ctf.enums import ScheduledTaskStatus
-    from ctf.exceptions import CTFNotFoundError, CTFStateError
-    from ctf.models import CommunicationIntent
-    from ctf.services.communication import AdmissionActor, request_early_release
-
     if actor_id is None and actor_token_id is None:
         raise CTFStateError("Communication run-now requires an authorized actor", details={"task_id": str(task.pk)})
     intent_id = (task.metadata or {}).get("intent_id")
@@ -269,20 +291,25 @@ def _run_communication_task_now(task: CTFScheduledTask, actor_id: int | None, ac
         raise CTFNotFoundError("Scheduled communication not found", details={"task_id": str(task.pk)})
 
     request_early_release(
-        intent, actor=AdmissionActor(user_id=actor_id, token_id=actor_token_id, allow_early_release=True)
+        intent,
+        actor=AdmissionActor(
+            credential=actor_id if isinstance(actor_id, CredentialContext) else None,
+            user_id=actor_id if isinstance(actor_id, int) else None,
+            token_id=actor_token_id,
+            allow_early_release=True,
+        ),
     )
     # The declaration is released out of band; settle the pending task so the poller
     # does not later re-run it (release is idempotent, so this is a tidy-up).
     CTFScheduledTask.objects.filter(pk=task.pk, status=ScheduledTaskStatus.PENDING.value).update(
         status=ScheduledTaskStatus.COMPLETED.value, executed_at=timezone.now(), updated_at=timezone.now()
     )
-    logger.info("Communication task %s early-released now by actor %s", task.pk, actor_id)
+    principal_uuid = actor_id.principal.uuid if isinstance(actor_id, CredentialContext) else None
+    logger.info("Communication task %s early-released now by principal %s", task.pk, safe_log_value(principal_uuid))
 
 
 def _pending_cleanup_tasks(event_id: UUID) -> QuerySet[CTFScheduledTask]:
     """Pending cleanup + warning rows for one event."""
-    from ctf.enums import ScheduledTaskStatus
-
     return CTFScheduledTask.objects.filter(
         event_id=event_id,
         task_type__in=[ScheduledTaskType.CLEANUP_RANGES.value, ScheduledTaskType.CLEANUP_WARNING.value],
@@ -293,8 +320,6 @@ def _pending_cleanup_tasks(event_id: UUID) -> QuerySet[CTFScheduledTask]:
 
 def has_pending_cleanup_task(event_id: UUID) -> bool:
     """Whether a delayed CLEANUP_RANGES task still owns this event's teardown."""
-    from ctf.enums import ScheduledTaskStatus
-
     return CTFScheduledTask.objects.filter(
         event_id=event_id,
         task_type=ScheduledTaskType.CLEANUP_RANGES.value,
@@ -303,15 +328,13 @@ def has_pending_cleanup_task(event_id: UUID) -> bool:
     ).exists()
 
 
-def defer_event_cleanup(event_id: UUID, hours: int, *, actor_id: int | None = None) -> int:
+def defer_event_cleanup(event_id: UUID, hours: int, *, actor_id: object | None = None) -> int:
     """Push the pending automated cleanup (and its warning) back by `hours` (CTF-1003).
 
     Returns the number of tasks moved; raises when no cleanup is pending. An
     interactive caller passes ``actor_id`` to assert the ``lifecycle`` capability
     at the service boundary (#1922).
     """
-    from ctf.exceptions import CTFStateError, CTFValidationError
-
     _assert_lifecycle_actor(event_id, actor_id)
     if not 1 <= hours <= 168:
         raise CTFValidationError(
@@ -329,7 +352,7 @@ def defer_event_cleanup(event_id: UUID, hours: int, *, actor_id: int | None = No
     return len(tasks)
 
 
-def cancel_event_cleanup(event_id: UUID, *, actor_id: int | None = None) -> int:
+def cancel_event_cleanup(event_id: UUID, *, actor_id: object | None = None) -> int:
     """Cancel the pending automated cleanup (and its warning) (CTF-1003).
 
     Ranges then live until the organizer destroys them or force-deletes the
@@ -337,8 +360,6 @@ def cancel_event_cleanup(event_id: UUID, *, actor_id: int | None = None) -> int:
     interactive caller passes ``actor_id`` to assert the ``lifecycle`` capability
     at the service boundary (#1922).
     """
-    from ctf.exceptions import CTFStateError
-
     _assert_lifecycle_actor(event_id, actor_id)
     tasks = list(_pending_cleanup_tasks(event_id))
     if not tasks:

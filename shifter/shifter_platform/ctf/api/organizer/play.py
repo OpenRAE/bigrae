@@ -1,4 +1,4 @@
-"""Participant play views for the canonical CTF API (rate, submit, hints, submissions).
+"""Participant play views for the canonical CTF API (rate, submit, hints).
 
 These endpoints carry participant permissions but live in the organizer package
 alongside the shared resolution helpers they reuse.
@@ -14,28 +14,31 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.services.hint as hint_service
+import ctf.services.submission as submission_service
 from ctf.api._base import CTF_PARTICIPANT_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._base import (
     _CHALLENGE_ACTION_FAILED,
     _CHALLENGE_OR_PARTICIPANT_NOT_FOUND,
     _NO_MORE_HINTS,
-    _PARTICIPANT_NOT_FOUND,
-    _PLAY_READ,
     _PLAY_WRITE,
     _raise_bad_request,
     _raise_not_found,
-    _resolve_active_participant,
     _resolve_challenge_participant,
 )
 from ctf.api.serializers import (
     RateChallengeRequestSerializer,
     RateChallengeResultSerializer,
-    SubmissionListResponseSerializer,
     SubmitFlagRequestSerializer,
     SubmitFlagResultSerializer,
     UseHintRequestSerializer,
     UseHintResultSerializer,
 )
+from ctf.exceptions import CTFNotFoundError, CTFRateLimitError, CTFStateError, CTFValidationError
+from ctf.services.hint import get_hints, get_unlocked_hints
+from ctf.services.scoring._read import calculate_score, get_participant_rank
+from ctf.views._parsing import _BodyUUIDError, _parse_body_uuid
+from shared.audit import get_client_ip
 
 if TYPE_CHECKING:
     from typing import NoReturn
@@ -53,15 +56,14 @@ class RateChallengeView(APIView):
     @extend_schema(request=RateChallengeRequestSerializer, responses=RateChallengeResultSerializer)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Validate the rating and record it for the resolved participant."""
-        from ctf.exceptions import CTFNotFoundError, CTFValidationError
-        from ctf.services.submission import rate_challenge
-
         try:
             participant = _resolve_challenge_participant(request, challenge_id)
             serializer = RateChallengeRequestSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             try:
-                rating = rate_challenge(participant.id, challenge_id, serializer.validated_data["value"])
+                rating = submission_service.rate_challenge(
+                    participant.id, challenge_id, serializer.validated_data["value"]
+                )
             except CTFNotFoundError:
                 _raise_not_found(_CHALLENGE_OR_PARTICIPANT_NOT_FOUND)
             except CTFValidationError:
@@ -80,8 +82,6 @@ class SubmitFlagView(APIView):
     @extend_schema(request=SubmitFlagRequestSerializer, responses=SubmitFlagResultSerializer)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Validate the flag body and submit it for the resolved participant."""
-        from shared.audit import get_client_ip
-
         try:
             participant = _resolve_challenge_participant(request, challenge_id)
             serializer = SubmitFlagRequestSerializer(data=request.data)
@@ -102,12 +102,8 @@ class SubmitFlagView(APIView):
         ip_address: str | None,
     ) -> Response:
         """Call the submission service and render the scored result or raise a mapped error."""
-        from ctf.exceptions import CTFNotFoundError, CTFRateLimitError, CTFStateError, CTFValidationError
-        from ctf.services.scoring import calculate_score, get_participant_rank
-        from ctf.services.submission import submit_flag
-
         try:
-            submission = submit_flag(participant.id, challenge_id, flag, ip_address=ip_address)
+            submission = submission_service.submit_flag(participant.id, challenge_id, flag, ip_address=ip_address)
         except CTFNotFoundError:
             _raise_not_found(_CHALLENGE_OR_PARTICIPANT_NOT_FOUND)
         except (CTFValidationError, CTFStateError):
@@ -173,8 +169,6 @@ class UseHintView(APIView):
     @staticmethod
     def _parse_explicit_hint_id(body: dict[str, object]) -> UUID:
         """Parse an explicit ``hint_id`` body field, returning the UUID or raising a 400."""
-        from ctf.views._parsing import _BodyUUIDError, _parse_body_uuid
-
         try:
             return _parse_body_uuid(body.get("hint_id"), "hint_id")
         except _BodyUUIDError:
@@ -183,8 +177,6 @@ class UseHintView(APIView):
     @staticmethod
     def _resolve_next_unlockable_hint(participant: CTFParticipant, challenge_id: UUID) -> UUID:
         """Return the first not-yet-unlocked hint's UUID, or raise 400 when none remain."""
-        from ctf.services.hint import get_hints, get_unlocked_hints
-
         unlocked_ids = {h.id for h in get_unlocked_hints(participant.id, challenge_id)}
         next_hint = next((h for h in get_hints(challenge_id) if h.id not in unlocked_ids), None)
         if not next_hint:
@@ -194,46 +186,10 @@ class UseHintView(APIView):
     @staticmethod
     def _unlock(participant: CTFParticipant, challenge_id: UUID, hint_id: UUID) -> Response:
         """Unlock the resolved hint, returning the result payload or raising a mapped error."""
-        from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
-        from ctf.services.hint import use_hint
-
         try:
-            result = use_hint(participant.id, hint_id, expected_challenge_id=challenge_id)
+            result = hint_service.use_hint(participant.id, hint_id, expected_challenge_id=challenge_id)
         except CTFNotFoundError:
             _raise_not_found(_CHALLENGE_OR_PARTICIPANT_NOT_FOUND)
         except (CTFValidationError, CTFStateError):
             _raise_bad_request(_CHALLENGE_ACTION_FAILED)
         return Response(result)
-
-
-class SubmissionListView(APIView):
-    """List the requesting participant's own submissions."""
-
-    permission_classes = CTF_PARTICIPANT_PERMISSIONS
-    required_read_scopes = _PLAY_READ
-
-    @extend_schema(responses=SubmissionListResponseSerializer)
-    def get(self, request: Request) -> Response:
-        """Return the active participant's own submission history."""
-        from ctf.services.submission import get_participant_submissions
-
-        try:
-            participant = _resolve_active_participant(request)
-            if participant is None:
-                _raise_not_found(_PARTICIPANT_NOT_FOUND)
-            submissions = get_participant_submissions(participant.id)
-            data = [
-                {
-                    "id": str(s.id),
-                    "challenge_id": str(s.challenge_id),
-                    "challenge_name": s.challenge.name,
-                    "is_correct": s.is_correct,
-                    "points_awarded": s.points_awarded,
-                    "attempt_number": s.attempt_number,
-                    "submitted_at": s.submitted_at.isoformat() if s.submitted_at else None,
-                }
-                for s in submissions.select_related("challenge")
-            ]
-            return Response({"submissions": data, "total": len(data)})
-        except _CtfApiError as exc:
-            return exc.to_response(request)

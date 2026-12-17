@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useGuacamoleSession } from "@/features/mission-control/guacamole";
 
+
 import { titleCase } from "./format";
 
 const READY = "ready";
@@ -103,7 +104,7 @@ function VpnProfileDownload({ status }: Readonly<{ status: CtfRangeStatus }>) {
   return (
     <div className="mt-3">
       <Button variant="secondary" onClick={() => download.mutate()} disabled={download.isPending}>
-        {download.isPending ? "Downloading…" : "Download VPN profile"}
+        {download.isPending ? "Preparing VPN profile…" : "Download VPN profile"}
       </Button>
       <p className="mt-2 text-sm text-muted-foreground">
         This file is a private credential. Import it into a standard OpenVPN client and store it securely.
@@ -152,6 +153,12 @@ export function RangePage() {
             <span className="text-sm text-muted-foreground">Status</span>
             <Badge variant="secondary">{titleCase(status.status)}</Badge>
           </div>
+          {status.scenario_name ? (
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Scenario</span>
+              <span className="text-sm font-medium">{status.scenario_name}</span>
+            </div>
+          ) : null}
           {status.range_instance_id === null ? null : (
             <p className="mt-2 text-sm text-muted-foreground">Range instance #{status.range_instance_id}</p>
           )}

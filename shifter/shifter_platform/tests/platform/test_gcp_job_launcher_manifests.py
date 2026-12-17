@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,7 +15,6 @@ import yaml
 from celpy import CELEvalError, Environment, celtypes, json_to_cel
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-BASE_MANIFEST_DIR = REPO_ROOT / "platform" / "k8s" / "gcp" / "base"
 CHART_DIR = REPO_ROOT / "platform" / "charts" / "shifter"
 DEFAULT_NAMESPACE = "default"
 
@@ -25,18 +25,16 @@ def _load_yaml_documents(source: str) -> list[dict[str, Any]]:
     return [document for document in yaml.safe_load_all(source) if isinstance(document, dict)]
 
 
-def _load_base_documents() -> list[dict[str, Any]]:
-    documents: list[dict[str, Any]] = []
-    for path in BASE_MANIFEST_DIR.glob("*.yaml"):
-        documents.extend(_load_yaml_documents(path.read_text(encoding="utf-8")))
-    return documents
-
-
-def _load_helm_documents() -> list[dict[str, Any]]:
+def _load_helm_documents(
+    *, runtime_env: dict[str, str] | None = None, inline_params: bool = True
+) -> list[dict[str, Any]]:
     helm = shutil.which("helm")
     if helm is None:
         pytest.skip("helm is required to validate rendered chart manifests")
 
+    overrides = ["--set-json", f"provisionerAdmission.inlineParams={json.dumps(inline_params)}"]
+    if runtime_env is not None:
+        overrides.extend(["--set-json", f"runtimeEnv={json.dumps(runtime_env)}"])
     rendered = subprocess.run(  # noqa: S603
         [
             helm,
@@ -45,6 +43,7 @@ def _load_helm_documents() -> list[dict[str, Any]]:
             str(CHART_DIR),
             "-f",
             str(CHART_DIR / "values-gcp-dev.yaml"),
+            *overrides,
         ],
         check=True,
         capture_output=True,
@@ -103,8 +102,8 @@ def _rbac_subjects(documents: list[dict[str, Any]]) -> set[tuple[str, str]]:
 
 # The canonical provisioner contract the admission policy pins. These must stay
 # aligned with shared.cloud.PROVISIONER_CONTAINER_NAME, the provisioner KSA in
-# platform/charts/shifter/values.yaml + platform/k8s/gcp/base/serviceaccounts.yaml,
-# and the runtime ENGINE_TASK_IMAGE published in the platform-runtime ConfigMap.
+# platform/charts/shifter/values.yaml, and the runtime ENGINE_TASK_IMAGE published
+# in the platform-runtime ConfigMap.
 PROVISIONER_POLICY_NAME = "restrict-provisioner-jobs"
 PROVISIONER_SERVICE_ACCOUNT = "provisioner"
 PROVISIONER_CONTAINER = "pulumi-provisioner"
@@ -135,14 +134,6 @@ def _binding(documents: list[dict[str, Any]]) -> dict[str, Any]:
     return bindings[PROVISIONER_POLICY_NAME]
 
 
-def _policy_expressions(policy: dict[str, Any]) -> str:
-    """All CEL text the policy evaluates (variables + validation expressions)."""
-    spec = policy["spec"]
-    variable_expressions = [variable.get("expression", "") for variable in spec.get("variables", [])]
-    validation_expressions = [validation.get("expression", "") for validation in spec.get("validations", [])]
-    return "\n".join(variable_expressions + validation_expressions)
-
-
 def _policy_variable(policy: dict[str, Any], name: str) -> str:
     for variable in policy["spec"]["variables"]:
         if variable.get("name") == name:
@@ -150,9 +141,14 @@ def _policy_variable(policy: dict[str, Any], name: str) -> str:
     raise AssertionError(f"policy variable {name!r} not found")
 
 
+_LAUNCHER_TARGET_VALIDATION = "The provisioner-launcher service account may only create provisioner Jobs."
+_PROVISIONER_CALLER_VALIDATION = (
+    "Jobs running as the provisioner service account may only be created by the provisioner-launcher service account."
+)
+_LABELS_VALIDATION = "A provisioner Job must carry the canonical Shifter labels."
 _SEMANTIC_VALIDATION_MESSAGES = {
-    "The provisioner-launcher service account may only create provisioner Jobs.",
-    "Jobs running as the provisioner service account may only be created by the provisioner-launcher service account.",
+    _LAUNCHER_TARGET_VALIDATION,
+    _PROVISIONER_CALLER_VALIDATION,
     "A provisioner Job command must match the canonical operation and identifier argument grammar.",
     "A provisioner Job must carry its pinned image and canonical task identity annotations.",
     "A provisioner Job must use the configured image pull policy.",
@@ -161,7 +157,7 @@ _SEMANTIC_VALIDATION_MESSAGES = {
     "A provisioner Job must use the canonical writable volume mounts without subpaths.",
     "A provisioner Job must keep the canonical pod security and service-account token posture.",
     "A provisioner Job must not declare lifecycle hooks or container probes.",
-    "A provisioner Job must carry the canonical Shifter labels.",
+    _LABELS_VALIDATION,
     "A provisioner Job environment must use the canonical literal and Secret-backed allowlists without duplicates.",
     "A provisioner Job must carry every required database and platform environment binding.",
     "A provisioner Job must disable retries with backoffLimit: 0.",
@@ -169,29 +165,65 @@ _SEMANTIC_VALIDATION_MESSAGES = {
 }
 
 
+def _canonical_admission_parameters() -> dict[str, str]:
+    """Deployment-owned expectations, independent of the Job being evaluated."""
+    return {
+        PROVISIONER_IMAGE_PARAM: "registry.example/provisioner:sha",
+        "ENGINE_TASK_IMAGE_PULL_POLICY": "Always",
+        "CLOUD_PROVIDER": "gcp",
+        "ENVIRONMENT": "gcp-dev",
+        "DB_AUTH_MODE": "password",
+        "DB_HOST": "10.40.0.10",
+        "DB_PORT": "5432",
+        "DB_NAME": "shifter",
+        "PROVISIONER_DB_USER": "provisioner_runtime",
+    }
+
+
+def _assert_runtime_parameter_binding(documents: list[dict[str, Any]], *, inline_params: bool) -> None:
+    """The policy and launcher must use the same deployed runtime configuration."""
+    policy = _policy(documents)
+    binding = _binding(documents)
+    runtime = _documents_by_kind(documents, "ConfigMap")[RUNTIME_PARAM_CONFIGMAP]
+    if inline_params:
+        assert "paramKind" not in policy["spec"]
+        assert "paramRef" not in binding["spec"]
+        environment = Environment()
+        expression = environment.compile(_policy_variable(policy, "paramData"))
+        assert dict(environment.program(expression).evaluate({})) == runtime["data"]
+    else:
+        assert policy["spec"]["paramKind"] == {"apiVersion": "v1", "kind": "ConfigMap"}
+        assert binding["spec"]["paramRef"] == {
+            "name": RUNTIME_PARAM_CONFIGMAP,
+            "namespace": runtime["metadata"]["namespace"],
+            "parameterNotFoundAction": "Deny",
+        }
+
+
 def _semantic_policy_allows(
     policy: dict[str, Any],
     username: str,
     job: dict[str, Any],
-    allowed_image: str,
     *,
-    parameter_data: dict[str, str] | None = None,
+    parameter_data: dict[str, str],
+    validation_message: str | None = None,
 ) -> bool:
-    """Evaluate the rendered policy's CEL, including its declared variables."""
+    """Evaluate the rendered policy's CEL, including its declared variables.
+
+    ``validation_message`` limits the result to the one validation with that
+    message, so a test can show which rule admits or denies a Job.
+    """
+    validations = [
+        validation
+        for validation in policy["spec"]["validations"]
+        if validation_message is None or validation.get("message") == validation_message
+    ]
+    assert validations, f"policy validation {validation_message!r} not found"
     environment = Environment()
-    if parameter_data is None:
-        parameter_data = {
-            PROVISIONER_IMAGE_PARAM: allowed_image,
-            "ENGINE_TASK_IMAGE_PULL_POLICY": "Always",
-        }
-        for container in job.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []):
-            for entry in container.get("env", []):
-                if "value" in entry:
-                    parameter_data[entry["name"]] = entry["value"]
     base_activation = {
         "object": json_to_cel(job),
         "request": json_to_cel({"userInfo": {"username": username}}),
-        "params": json_to_cel({"data": parameter_data}),
+        "params": json_to_cel({"data": parameter_data}) if "paramKind" in policy["spec"] else None,
     }
     variables: dict[celtypes.StringType, Any] = {}
     try:
@@ -202,7 +234,7 @@ def _semantic_policy_allows(
         activation = {**base_activation, "variables": celtypes.MapType(variables)}
         return all(
             bool(environment.program(environment.compile(validation["expression"])).evaluate(activation))
-            for validation in policy["spec"]["validations"]
+            for validation in validations
         )
     except CELEvalError:
         return False
@@ -231,7 +263,7 @@ def _canonical_admission_job() -> dict[str, Any]:
                     "automountServiceAccountToken": False,
                     "securityContext": {
                         "seccompProfile": {"type": "RuntimeDefault"},
-                        "fsGroup": 1000,
+                        "fsGroup": 10001,
                         "fsGroupChangePolicy": "OnRootMismatch",
                     },
                     "restartPolicy": "Never",
@@ -275,7 +307,7 @@ def _canonical_admission_job() -> dict[str, Any]:
                                 {"name": "DB_HOST", "value": "10.40.0.10"},
                                 {"name": "DB_PORT", "value": "5432"},
                                 {"name": "DB_NAME", "value": "shifter"},
-                                {"name": "DB_USER", "value": "shifter"},
+                                {"name": "DB_USER", "value": "provisioner_runtime"},
                                 {
                                     "name": "DB_PASSWORD",
                                     "valueFrom": {
@@ -315,9 +347,14 @@ def _malformed_admission_job(canonical: dict[str, Any], mutation: str) -> dict[s
         "operation-id-flag": lambda: container["args"].__setitem__(4, "--other-id"),
         "operation-id-value": lambda: container["args"].__setitem__(5, "not-a-uuid"),
         "task-identity": lambda: job["metadata"]["annotations"].pop("shifter.dev/task-identity"),
+        "image": lambda: container.__setitem__("image", "registry.example/other:sha"),
+        "task-image": lambda: job["metadata"]["annotations"].__setitem__("shifter.dev/task-image", "other"),
         "image-pull-policy": lambda: container.__setitem__("imagePullPolicy", "IfNotPresent"),
         "literal-tamper": lambda: next(entry for entry in env if entry["name"] == "ENVIRONMENT").__setitem__(
             "value", "attacker"
+        ),
+        "database-user": lambda: next(entry for entry in env if entry["name"] == "DB_USER").__setitem__(
+            "value", "portal_runtime"
         ),
         "missing-required": lambda: env.remove(next(entry for entry in env if entry["name"] == "DB_USER")),
         "parallelism": lambda: job["spec"].__setitem__("parallelism", 10),
@@ -336,6 +373,14 @@ def _malformed_admission_job(canonical: dict[str, Any], mutation: str) -> dict[s
         ].__setitem__("name", "attacker-controlled-secret"),
         "unknown-literal": lambda: env.append({"name": "PULUMI_BACKEND_URL", "value": "https://attacker.invalid"}),
         "duplicate": lambda: env.append({"name": "ENVIRONMENT", "value": "attacker"}),
+        "unknown-resource": lambda: container["args"].__setitem__(0, "shell"),
+        "container-name": lambda: container.__setitem__("name", "debug"),
+        "command": lambda: container.__setitem__("command", ["/bin/sh", "-c"]),
+        "env-from": lambda: container.__setitem__("envFrom", [{"secretRef": {"name": "platform-secrets"}}]),
+        "host-path": lambda: pod_spec["volumes"].__setitem__(1, {"name": "tmp", "hostPath": {"path": "/"}}),
+        "writable-root": lambda: container["securityContext"].__setitem__("readOnlyRootFilesystem", False),
+        "capabilities": lambda: container["securityContext"].__setitem__("capabilities", {"drop": ["NET_RAW"]}),
+        "restart-policy": lambda: pod_spec.__setitem__("restartPolicy", "OnFailure"),
         "backoff": lambda: job["spec"].__setitem__("backoffLimit", 6),
         "ttl": lambda: job["spec"].__setitem__("ttlSecondsAfterFinished", 86400),
     }
@@ -346,7 +391,6 @@ def _malformed_admission_job(canonical: dict[str, Any], mutation: str) -> dict[s
 @pytest.mark.parametrize(
     ("source_name", "loader"),
     [
-        ("base", _load_base_documents),
         ("helm", _load_helm_documents),
     ],
 )
@@ -363,12 +407,12 @@ def test_provisioner_job_admission_policy_present(source_name: str, loader: Any)
 @pytest.mark.parametrize(
     ("source_name", "loader"),
     [
-        ("base", _load_base_documents),
         ("helm", _load_helm_documents),
     ],
 )
-def test_provisioner_job_admission_policy_invariants(source_name: str, loader: Any) -> None:
-    documents = loader()
+@pytest.mark.parametrize("inline_params", [True, False])
+def test_provisioner_job_admission_policy_invariants(source_name: str, loader: Any, inline_params: bool) -> None:
+    documents = loader(inline_params=inline_params)
     policy = _policy(documents)
     binding = _binding(documents)
 
@@ -385,59 +429,13 @@ def test_provisioner_job_admission_policy_invariants(source_name: str, loader: A
     )
     assert job_create_rule, f"{source_name} policy must match batch/jobs CREATE"
 
-    # Image pin is parameterised off a ConfigMap (the live platform-runtime one).
-    assert policy["spec"]["paramKind"] == {"apiVersion": "v1", "kind": "ConfigMap"}, (
-        f"{source_name} policy must take its image pin from a ConfigMap param"
-    )
+    _assert_runtime_parameter_binding(documents, inline_params=inline_params)
 
-    # The CEL must mirror the full canonical GCPTaskRunner Job contract, not just
-    # caller/image/identity. Pinning the image alone is insufficient: the caller
-    # could keep the image and override the entrypoint, args, env, or volumes. We
-    # assert on the literals so the policy cannot silently drop a constraint
-    # without failing this test. Each needle maps to a denial case:
-    #   provisioner SA gate; canonical submitter; container name; image pin;
-    #   no command/entrypoint override; range/ngfw command family; no envFrom;
-    #   emptyDir-only volumes; read-only-root-fs + drop-ALL security context;
-    #   restartPolicy Never.
-    expressions = _policy_expressions(policy)
-    for needle in (
-        f"'{PROVISIONER_SERVICE_ACCOUNT}'",
-        PROVISIONER_LAUNCHER_USERNAME,
-        f"'{PROVISIONER_CONTAINER}'",
-        PROVISIONER_IMAGE_PARAM,
-        "!has(c.command)",
-        "'range'",
-        "'raes-range'",
-        "'ngfw'",
-        "c.envFrom",
-        "v.emptyDir",
-        "readOnlyRootFilesystem",
-        "'ALL'",
-        "'Never'",
-    ):
-        assert needle in expressions, f"{source_name} policy CEL must reference {needle!r}"
-
-    # Binding: hard deny, scoped to shifter-jobs, fail-closed on a missing param.
+    # Both forms deny violations and constrain the same jobs namespace.
     assert binding["spec"]["validationActions"] == ["Deny"], f"{source_name} binding must Deny"
-    param_ref = binding["spec"]["paramRef"]
-    assert param_ref["name"] == RUNTIME_PARAM_CONFIGMAP
-    assert param_ref["namespace"] == PLATFORM_NAMESPACE
-    assert param_ref["parameterNotFoundAction"] == "Deny", f"{source_name} binding param must fail closed"
     namespace_selector = binding["spec"]["matchResources"]["namespaceSelector"]["matchLabels"]
     assert namespace_selector.get("kubernetes.io/metadata.name") == JOBS_NAMESPACE, (
         f"{source_name} binding must be scoped to the {JOBS_NAMESPACE} namespace"
-    )
-
-
-def test_provisioner_job_admission_policy_base_helm_equivalent() -> None:
-    base_documents = _load_base_documents()
-    helm_documents = _load_helm_documents()
-
-    assert _policy(base_documents) == _policy(helm_documents), (
-        "the provisioner admission policy must be identical in the static base and the Helm chart"
-    )
-    assert _binding(base_documents) == _binding(helm_documents), (
-        "the provisioner admission policy binding must be identical in the static base and the Helm chart"
     )
 
 
@@ -445,7 +443,7 @@ def test_admission_environment_allowlists_match_task_runner_forwarding_contract(
     from engine.ecs import _GCP_PROVISIONER_ENV_KEYS
     from shared.cloud.sensitive_env import split_env
 
-    policy = _policy(_load_base_documents())
+    policy = _policy(_load_helm_documents())
     sensitive, plain = split_env(dict.fromkeys(_GCP_PROVISIONER_ENV_KEYS, "test-value"))
 
     assert set(ast.literal_eval(_policy_variable(policy, "allowedLiteralEnv"))) == set(plain)
@@ -487,9 +485,26 @@ def test_aws_admission_policy_binds_aws_task_runner_and_env_contract() -> None:
     assert set(ast.literal_eval(_policy_variable(policy, "allowedLiteralEnv"))) == set(plain)
     assert set(ast.literal_eval(_policy_variable(policy, "allowedSecretEnv"))) == set(sensitive)
 
-    expressions = _policy_expressions(policy)
-    assert "shifter.dev/task-runner'] == 'aws'" in expressions
-    assert "shifter.dev/task-runner'] == 'gcp'" not in expressions
+    def labels_allow(task_runner: str) -> bool:
+        job = _canonical_admission_job()
+        job["metadata"]["labels"]["shifter.dev/task-runner"] = task_runner
+        return _semantic_policy_allows(
+            policy,
+            PROVISIONER_LAUNCHER_USERNAME,
+            job,
+            parameter_data=_canonical_admission_parameters(),
+            validation_message=_LABELS_VALIDATION,
+        )
+
+    assert labels_allow("aws")
+    assert not labels_allow("gcp")
+
+
+def test_aws_launcher_does_not_enable_gcp_database_hydration() -> None:
+    launcher = _deployments(_load_helm_documents_aws())["worker-provisioner-launcher"]
+    container = _deployment_pod_spec(launcher)["containers"][0]
+
+    assert "SHIFTER_PROVISIONER_LAUNCHER" not in {entry["name"] for entry in container.get("env", [])}
 
 
 def test_helm_admission_principal_tracks_launcher_identity_values() -> None:
@@ -524,14 +539,29 @@ def test_helm_admission_principal_tracks_launcher_identity_values() -> None:
         text=True,
     )
     documents = _load_yaml_documents(rendered.stdout)
-    expressions = _policy_expressions(_policy(documents))
+    policy = _policy(documents)
     binding = _binding(documents)
     runtime_config = _documents_by_kind(documents, "ConfigMap")[RUNTIME_PARAM_CONFIGMAP]
     api_egress = _documents_by_kind(documents, "NetworkPolicy")["allow-provisioner-launcher-kubernetes-api-egress"]
 
-    assert "system:serviceaccount:custom-platform:custom-launcher" in expressions
-    assert "custom-provisioner" in expressions
-    assert binding["spec"]["paramRef"]["namespace"] == "custom-platform"
+    def caller_allows(username: str, service_account: str, validation_message: str) -> bool:
+        job = _canonical_admission_job()
+        job["spec"]["template"]["spec"]["serviceAccountName"] = service_account
+        return _semantic_policy_allows(
+            policy,
+            username,
+            job,
+            parameter_data=_canonical_admission_parameters(),
+            validation_message=validation_message,
+        )
+
+    custom_launcher = "system:serviceaccount:custom-platform:custom-launcher"
+    assert caller_allows(custom_launcher, "custom-provisioner", _LAUNCHER_TARGET_VALIDATION)
+    assert caller_allows(custom_launcher, "custom-provisioner", _PROVISIONER_CALLER_VALIDATION)
+    assert not caller_allows(custom_launcher, PROVISIONER_SERVICE_ACCOUNT, _LAUNCHER_TARGET_VALIDATION)
+    assert not caller_allows(PROVISIONER_LAUNCHER_USERNAME, "custom-provisioner", _PROVISIONER_CALLER_VALIDATION)
+    _assert_runtime_parameter_binding(documents, inline_params=True)
+    assert runtime_config["metadata"]["namespace"] == "custom-platform"
     assert (
         binding["spec"]["matchResources"]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
         == "custom-jobs"
@@ -546,48 +576,38 @@ def test_helm_admission_principal_tracks_launcher_identity_values() -> None:
     assert api_egress["spec"]["egress"][0]["ports"] == [{"protocol": "TCP", "port": 443}]
 
 
-@pytest.mark.parametrize("loader", [_load_base_documents, _load_helm_documents])
-def test_admission_policy_semantically_denies_spoofed_and_malformed_launches(loader: Any) -> None:
-    policy = _policy(loader())
+@pytest.mark.parametrize("inline_params", [True, False])
+def test_admission_policy_semantically_denies_spoofed_and_malformed_launches(inline_params: bool) -> None:
+    parameters = _canonical_admission_parameters()
+    policy = _policy(_load_helm_documents(runtime_env=parameters, inline_params=inline_params))
     assert _SEMANTIC_VALIDATION_MESSAGES.issubset(
         {validation.get("message", "") for validation in policy["spec"]["validations"]}
     )
     canonical = _canonical_admission_job()
-    image = "registry.example/provisioner:sha"
-    parameters = {
-        PROVISIONER_IMAGE_PARAM: image,
-        "ENGINE_TASK_IMAGE_PULL_POLICY": "Always",
-        "CLOUD_PROVIDER": "gcp",
-        "ENVIRONMENT": "gcp-dev",
-        "DB_HOST": "10.40.0.10",
-        "DB_PORT": "5432",
-        "DB_NAME": "shifter",
-        "DB_USER": "shifter",
-    }
-
-    assert _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, canonical, image, parameter_data=parameters)
+    assert _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, canonical, parameter_data=parameters)
     assert not _semantic_policy_allows(
         policy,
         "system:serviceaccount:shifter-platform:portal",
         canonical,
-        image,
         parameter_data=parameters,
     )
     non_provisioner = copy.deepcopy(canonical)
     non_provisioner["spec"]["template"]["spec"]["serviceAccountName"] = "default"
     assert not _semantic_policy_allows(
-        policy, PROVISIONER_LAUNCHER_USERNAME, non_provisioner, image, parameter_data=parameters
+        policy, PROVISIONER_LAUNCHER_USERNAME, non_provisioner, parameter_data=parameters
     )
 
-    malformed_jobs = []
     for mutation in (
         "operation",
         "extra-arg",
         "operation-id-flag",
         "operation-id-value",
         "task-identity",
+        "image",
+        "task-image",
         "image-pull-policy",
         "literal-tamper",
+        "database-user",
         "missing-required",
         "parallelism",
         "volume",
@@ -605,26 +625,26 @@ def test_admission_policy_semantically_denies_spoofed_and_malformed_launches(loa
         "duplicate",
         "backoff",
         "ttl",
+        "unknown-resource",
+        "container-name",
+        "command",
+        "env-from",
+        "host-path",
+        "writable-root",
+        "capabilities",
+        "restart-policy",
     ):
-        malformed_jobs.append(_malformed_admission_job(canonical, mutation))
-
-    assert all(
-        not _semantic_policy_allows(
-            policy,
-            PROVISIONER_LAUNCHER_USERNAME,
-            job,
-            image,
-            parameter_data=parameters,
+        job = _malformed_admission_job(canonical, mutation)
+        assert not _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, parameter_data=parameters), (
+            mutation
         )
-        for job in malformed_jobs
-    )
 
 
-@pytest.mark.parametrize("loader", [_load_base_documents, _load_helm_documents])
-def test_admission_policy_accepts_compatible_operation_id_command_forms(loader: Any) -> None:
-    policy = _policy(loader())
+@pytest.mark.parametrize("inline_params", [True, False])
+def test_admission_policy_accepts_compatible_operation_id_command_forms(inline_params: bool) -> None:
+    parameters = _canonical_admission_parameters()
+    policy = _policy(_load_helm_documents(runtime_env=parameters, inline_params=inline_params))
     canonical = _canonical_admission_job()
-    image = "registry.example/provisioner:sha"
     operation_id = "22222222-2222-2222-2222-222222222222"
     valid_args = (
         ["range", "provision", "--request-id", "11111111-1111-1111-1111-111111111111"],
@@ -652,112 +672,53 @@ def test_admission_policy_accepts_compatible_operation_id_command_forms(loader: 
     for args in valid_args:
         job = copy.deepcopy(canonical)
         job["spec"]["template"]["spec"]["containers"][0]["args"] = args
-        assert _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, image), args
+        assert _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, parameter_data=parameters), args
 
 
-@pytest.mark.parametrize(
-    ("source_name", "loader"),
-    [
-        ("base", _load_base_documents),
-        ("helm", _load_helm_documents),
-    ],
-)
-def test_only_gcp_job_launchers_mount_service_account_tokens(
-    source_name: str,
-    loader: Any,
-) -> None:
-    documents = loader()
-    deployments = _deployments(documents)
-    token_mounting_deployments = {
-        name
-        for name, deployment in deployments.items()
-        if _deployment_pod_spec(deployment).get("automountServiceAccountToken") is True
-    }
+@pytest.mark.parametrize("inline_params", [True, False])
+def test_admission_policy_admits_exactly_the_launcher_operation_grammar(inline_params: bool) -> None:
+    """Every operation the launcher may enqueue is admitted; nothing else is.
 
-    assert token_mounting_deployments == set(JOB_LAUNCHER_DEPLOYMENTS), (
-        f"{source_name} must mount service account tokens only on GCP job-launching Deployments"
-    )
-
-    for deployment_name, service_account_name in JOB_LAUNCHER_DEPLOYMENTS.items():
-        pod_spec = _deployment_pod_spec(deployments[deployment_name])
-        assert pod_spec["serviceAccountName"] == service_account_name
-        assert pod_spec["automountServiceAccountToken"] is True, (
-            f"{source_name} {deployment_name} must mount its service account token "
-            "so GCP task launching can use in-cluster Kubernetes auth"
-        )
-
-    for deployment_name, deployment in deployments.items():
-        if deployment_name in JOB_LAUNCHER_DEPLOYMENTS:
-            continue
-        pod_spec = _deployment_pod_spec(deployment)
-        assert pod_spec["automountServiceAccountToken"] is False, (
-            f"{source_name} {deployment_name} must remain tokenless because it does not launch Kubernetes Jobs"
-        )
-
-
-@pytest.mark.parametrize(
-    ("source_name", "loader"),
-    [
-        ("base", _load_base_documents),
-        ("helm", _load_helm_documents),
-    ],
-)
-def test_job_launcher_rbac_subjects_match_token_mounting_workloads(
-    source_name: str,
-    loader: Any,
-) -> None:
-    documents = loader()
-    deployments = _deployments(documents)
-    launcher_service_accounts = {
-        (_metadata_namespace(deployments[name]), _deployment_pod_spec(deployments[name])["serviceAccountName"])
-        for name in JOB_LAUNCHER_DEPLOYMENTS
-    }
-
-    assert _rbac_subjects(documents) == launcher_service_accounts, (
-        f"{source_name} job-launcher RBAC subjects must exactly match the workloads "
-        "that mount service account tokens for Kubernetes Job creation"
-    )
-
-
-@pytest.mark.parametrize("loader", [_load_base_documents, _load_helm_documents])
-def test_portal_scheduler_and_general_workers_cannot_mutate_provisioner_objects(loader: Any) -> None:
-    documents = loader()
-    subjects = _rbac_subjects(documents)
-    forbidden = {
-        (PLATFORM_NAMESPACE, "portal"),
-        (PLATFORM_NAMESPACE, "ctf-scheduler"),
-        (PLATFORM_NAMESPACE, "workers"),
-    }
-    assert subjects.isdisjoint(forbidden)
-
-    launcher = (PLATFORM_NAMESPACE, "provisioner-launcher")
-    assert subjects == {launcher}
-
-
-@pytest.mark.parametrize(
-    ("source_name", "loader"),
-    [
-        ("base", _load_base_documents),
-        ("helm", _load_helm_documents),
-    ],
-)
-def test_job_launcher_role_grants_per_job_secret_lifecycle(
-    source_name: str,
-    loader: Any,
-) -> None:
-    """The launcher Role must allow the per-Job Secret lifecycle (issue #1185).
-
-    The GCP task runner creates a per-Job Secret for sensitive env vars, patches
-    it with the Job ownerReference, and deletes it on the unwind path; it also
-    deletes the Job when owner-reference installation fails. Without these verbs
-    range launch fails at create_namespaced_secret with a 403.
+    Derived from ``engine.launch_commands._OPERATIONS`` so the admission grammar
+    cannot drift from the launcher again (warm-pool ``raes-range activate`` was
+    enqueued but denied at admission, #2467).
     """
-    role = _job_launcher_role(loader())
+    from engine.launch_commands import _OPERATIONS
 
-    assert _verbs_for(role, "", "secrets") == {"create", "patch", "delete"}, (
-        f"{source_name} job-launcher Role must grant create/patch/delete on secrets"
+    parameters = _canonical_admission_parameters()
+    policy = _policy(_load_helm_documents(runtime_env=parameters, inline_params=inline_params))
+    canonical = _canonical_admission_job()
+    ids = [
+        "--request-id",
+        "11111111-1111-1111-1111-111111111111",
+        "--operation-id",
+        "22222222-2222-2222-2222-222222222222",
+    ]
+
+    def allows(resource: str, operation: str) -> bool:
+        job = copy.deepcopy(canonical)
+        job["spec"]["template"]["spec"]["containers"][0]["args"] = [resource, operation, *ids]
+        return _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, parameter_data=parameters)
+
+    for resource, operations in _OPERATIONS.items():
+        for operation in operations:
+            assert allows(resource, operation), (resource, operation)
+    # activate is a raes-range-only (ownership-neutral) operation.
+    assert "activate" not in _OPERATIONS["range"]
+    assert not allows("range", "activate")
+    assert not allows("ngfw", "activate")
+
+
+@pytest.mark.parametrize("inline_params", [True, False])
+@pytest.mark.parametrize("deployed_image", ["", "registry.example/provisioner:replacement"])
+def test_admission_image_pin_is_independent_of_the_submitted_job(inline_params, deployed_image):
+    """Changing or removing the deployment pin cannot authorize the old Job image."""
+    parameters = {**_canonical_admission_parameters(), PROVISIONER_IMAGE_PARAM: deployed_image}
+    documents = _load_helm_documents(runtime_env=parameters, inline_params=inline_params)
+    _assert_runtime_parameter_binding(documents, inline_params=inline_params)
+    assert not _semantic_policy_allows(
+        _policy(documents),
+        PROVISIONER_LAUNCHER_USERNAME,
+        _canonical_admission_job(),
+        parameter_data=parameters,
     )
-    assert _verbs_for(role, "batch", "jobs") == {"create", "get", "delete"}, (
-        f"{source_name} job-launcher Role must grant only create/get/delete on jobs"
-    )
-    assert _verbs_for(role, "", "pods") == set(), f"{source_name} launcher must not receive Pod read access"

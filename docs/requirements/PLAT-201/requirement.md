@@ -17,19 +17,19 @@ The range provisioning engine shall consume event-level capacity declarations (s
 
 ## Rationale
 
-CTF-907 defers quota enforcement to the Engine/CMS layer "if needed." Polaris demonstrated the need is real and the concern is broader than static quotas: it is anticipatory planning for shared resources that don't surface in per-range provisioning (Bedrock throughput, NAT bandwidth, SSM concurrency, cross-account IAM capacity). Making the engine capacity-aware reduces operator firefighting and makes event feasibility assessable before participants arrive.
+Capacity planning must cover resources shared across ranges, including model throughput, network bandwidth and provider request budgets. Advance event intent and observed capacity let operators assess feasibility before participants arrive.
 
 ## Traceability
 
-- DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/shifter#680` (PLAT-201: Capacity-Aware Provisioning)
+- DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#680` (PLAT-201: Capacity-Aware Provisioning)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/capacity/contract.py` (Closed capacity-admission policy contract)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/capacity/catalog.py` (Deployment-owned partition and metric catalog)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/capacity/demand.py` (Demand derivation including per-AMI pre-bake counts)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/cloud/aws/capacity_inventory.py` (AWS quota-headroom reads with cross-account assume-role)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/cloud/gcp/capacity_inventory.py` (GCP quota-headroom reads via Cloud Monitoring)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/models/_capacity_assessment.py` (Assessment snapshot, event budget, and per-range draw ledger)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/services/_capacity_plan.py` (Engine capacity assessment and reservation)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/services/_capacity_admit.py` (Per-range admission draw-down against the event budget)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/services/_capacity/plan.py` (Engine capacity assessment and reservation)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/services/_capacity/admit.py` (Per-range admission draw-down against the event budget)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/scenarios/images.py` (Scenario image projection for pre-bake planning)
 - IMPLEMENTS → CONFIG `shifter/shifter_platform/config/_capacity_planning_settings.py` (Capacity catalog and read-identity settings)
 - TESTS → TEST `shifter/shifter_platform/tests/shared/capacity/test_contract.py` (Admission policy: outcome precedence, headroom arithmetic, indeterminate rules)

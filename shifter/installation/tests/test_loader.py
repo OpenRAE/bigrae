@@ -55,7 +55,7 @@ class TestLoadRootConfig:
             load_root_config(path)
         rendered = str(exc.value).lower()
         assert "duplicate" in rendered
-        assert "backend" in rendered
+        assert "mapping key" in rendered
 
     def test_duplicate_nested_key_raises(self, write_config):
         raw = "backend: aws\ndeployment:\n  name: shifter\n  name: other\n  domain: shifter.example.com\n"
@@ -186,7 +186,7 @@ class TestBackendSpecificValidation:
         path = write_config(self._aws_config(settings={"region": "us-east-2", "anything": True}))
         with pytest.raises(InstallationConfigError) as exc:
             load_root_config(path)
-        assert "settings.anything" in {issue.path for issue in exc.value.issues}
+        assert "settings.<unknown>" in {issue.path for issue in exc.value.issues}
 
     def test_real_aws_bundle_requires_region(self, write_config):
         # region is required operator intent for AWS (#728); an empty settings block fails.
@@ -223,13 +223,16 @@ class TestBackendSpecificValidation:
         )
         assert cfg.secrets["django_secret_key"] == "shifter/prod/django-secret-key"
 
-    def test_real_aws_bundle_accepts_the_proof_profile(self, write_config):
-        cfg = load_root_config(
-            write_config(
-                self._aws_config(deployment={"name": "shifter", "domain": "shifter.example.com", "profile": "proof"})
+    def test_real_aws_bundle_rejects_the_retired_profile(self, write_config):
+        with pytest.raises(InstallationConfigError) as exc:
+            load_root_config(
+                write_config(
+                    self._aws_config(
+                        deployment={"name": "shifter", "domain": "shifter.example.com", "profile": "proof"}
+                    )
+                )
             )
-        )
-        assert cfg.deployment.profile == "proof"
+        assert "deployment.profile" in {issue.path for issue in exc.value.issues}
 
     def test_real_aws_bundle_still_validates_range_egress_with_verbatim_cidr_errors(self, write_config):
         # range_egress stays owned by installation.range_egress even with a closed AWS
@@ -261,7 +264,7 @@ class TestBackendSpecificValidation:
         path = write_config(self._gcp_config({"project_id": "acme-shifter", "region": "us-central1", "anything": True}))
         with pytest.raises(InstallationConfigError) as exc:
             load_root_config(path)
-        assert "settings.anything" in {issue.path for issue in exc.value.issues}
+        assert "settings.<unknown>" in {issue.path for issue in exc.value.issues}
 
     def test_real_gcp_bundle_requires_project_id_and_region(self, write_config):
         path = write_config(self._gcp_config({}))
@@ -297,7 +300,7 @@ class TestBackendSpecificValidation:
         with pytest.raises(InstallationConfigError) as exc:
             load_root_config(path)
         paths = {issue.path for issue in exc.value.issues}
-        assert "settings.bogus" in paths
+        assert "settings.<unknown>" in paths
 
     def test_missing_required_backend_setting_is_reported(self, write_config, strict_aws):
         path = write_config(self._aws_config(settings={}))
@@ -348,7 +351,7 @@ class TestBackendSpecificValidation:
         path = write_config(bad)
         with pytest.raises(InstallationConfigError) as exc:
             load_root_config(path)
-        assert "secrets.django_secret" in {issue.path for issue in exc.value.issues}
+        assert "secrets.<unknown>" in {issue.path for issue in exc.value.issues}
 
     def test_settings_and_secret_problems_are_reported_together(self, write_config, strict_aws):
         bad = self._aws_config(
@@ -359,7 +362,7 @@ class TestBackendSpecificValidation:
         with pytest.raises(InstallationConfigError) as exc:
             load_root_config(path)
         paths = {issue.path for issue in exc.value.issues}
-        assert {"settings.bogus", "secrets.django_secret_key"} <= paths
+        assert {"settings.<unknown>", "secrets.django_secret_key"} <= paths
 
     def test_root_schema_and_backend_problems_are_reported_together(self, write_config, strict_aws):
         # A bad root field plus backend settings/secret problems: all surface in one error
@@ -375,7 +378,7 @@ class TestBackendSpecificValidation:
             load_root_config(path)
         paths = {issue.path for issue in exc.value.issues}
         assert "deployment.domain" in paths  # root-schema problem
-        assert {"settings.bogus", "settings.region", "secrets.django_secret_key", "secrets.db_password"} <= paths
+        assert {"settings.<unknown>", "settings.region", "secrets.django_secret_key", "secrets.db_password"} <= paths
 
     def test_good_secret_reference_for_backend_passes(self, write_config, strict_aws):
         cfg = load_root_config(write_config(self._aws_config()))

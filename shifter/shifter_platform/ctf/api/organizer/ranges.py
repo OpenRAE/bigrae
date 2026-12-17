@@ -7,10 +7,8 @@ Participant range status/access plus the organizer range operations
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import UUID
 
-from django.http import HttpResponse
-from django.utils.cache import patch_vary_headers
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
@@ -31,7 +29,7 @@ from ctf.api.organizer._base import (
     _RANGE_REQUEST_FAILED,
     _RECOVERY_REQUEST_FAILED,
     _SPARE_POOL_REQUEST_FAILED,
-    _actor,
+    _credential,
     _raise_bad_request,
     _raise_not_found,
     _resolve_active_participant,
@@ -40,7 +38,6 @@ from ctf.api.organizer._base import (
 )
 from ctf.api.serializers import (
     ParticipantRangeActionResultSerializer,
-    RangeAccessResponseSerializer,
     RangeListResponseSerializer,
     RangeProvisionQueuedSerializer,
     RangeRecoveryRequestSerializer,
@@ -50,13 +47,27 @@ from ctf.api.serializers import (
     SpareProvisionResultSerializer,
 )
 from ctf.enums import EventCapability
-from shared.api.schema import ApiErrorSerializer
+from ctf.exceptions import CTFNotFoundError, CTFRangeError, CTFValidationError
+from ctf.models import CTFParticipant
+from ctf.services.organizer_range_audit import audit_organizer_participant_range_action
+from ctf.services.range.lifecycle import (
+    destroy_participant_range,
+    restart_participant_range,
+    start_participant_range,
+    stop_participant_range,
+)
+from ctf.services.range.provision import provision_participant_range
+from ctf.services.range.recovery import recover_participant_range
+from ctf.services.range.spares import provision_event_spares
+from ctf.services.range.status import get_range_status
+from ctf.services.range.tasks import get_provision_progress, request_event_provisioning
+from ctf.views._parsing import _BodyParseError, _get_body_str
 from shared.api_tokens import scopes
-from shared.remote_access import OPENVPN_PROFILE_MEDIA_TYPE
+from shared.exceptions import CMSError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from uuid import UUID
+
 
 _VPN_PROFILE_READ = (scopes.CTF_VPN_PROFILE_READ,)
 _VPN_PROFILE_FILENAME = "shifter-ctf-range.ovpn"
@@ -72,8 +83,6 @@ def _parse_spare_range_instance_id(body: dict[str, object]) -> int | None:
     ``ctf.enums`` and resolves/validates the spare range itself. Mirrors
     ``ctf.views.api.ranges._parse_spare_range_instance_id``.
     """
-    from ctf.views._parsing import _BodyParseError
-
     if "spare_range_instance_id" not in body or body["spare_range_instance_id"] is None:
         return None
     value = body["spare_range_instance_id"]
@@ -87,8 +96,6 @@ def _parse_spare_pool_count(body: dict[str, object]) -> int:
 
     Mirrors ``ctf.views.api.ranges._parse_spare_pool_count``.
     """
-    from ctf.views._parsing import _BodyParseError
-
     if "count" not in body:
         raise _BodyParseError("count is required")
     value = body["count"]
@@ -102,21 +109,31 @@ def _parse_spare_pool_count(body: dict[str, object]) -> int:
 
 
 def _run_participant_range_action(
-    request: Request, participant_id: UUID, action_fn: Callable[[UUID], object]
+    request: Request, participant_id: UUID, action_fn: Callable[..., object], operation: str
 ) -> Response:
-    """Resolve+own the participant, run a range action, and map range errors to 400.
+    """Authorize the participant's event and map controlled range failures to 400.
 
-    Mirrors ``ctf.views.api.ranges._participant_range_action`` +
-    ``_run_participant_range_action``: 404 for an unknown participant, 403 when the
-    actor does not own the event, and 400 for ``CTFNotFoundError``/``CTFRangeError``
-    raised by the action itself.
+    Unknown participants return 404 and policy denials return 403. Owning-service
+    ``CTFNotFoundError``/``CTFRangeError`` failures return bounded 400 messages.
+    The native credential reaches the owning range
+    service unchanged. Event-scoped attribution and strict policy intent/outcome
+    records retain the requesting principal (ADR-052-R4, #2617).
     """
-    from ctf.exceptions import CTFNotFoundError, CTFRangeError
-
     try:
-        _resolve_owned_participant(request, participant_id, capability=EventCapability.RANGES)
+        participant = _resolve_owned_participant(request, participant_id, capability=EventCapability.RANGES)
+        credential = _credential(request)
+        captured = getattr(request, "_ctf_admin_authority", None)
+        audit_organizer_participant_range_action(
+            request=request,
+            credential=credential,
+            event=participant.event,
+            participant_id=participant_id,
+            operation=operation,
+            authority_source=str(captured[1]) if captured is not None else "",
+        )
         try:
-            result = action_fn(participant_id)
+            with admin_external_audit(request, operation):
+                result = action_fn(participant_id, actor=credential)
         except (CTFNotFoundError, CTFRangeError):
             _raise_bad_request(_RANGE_REQUEST_FAILED)
         return Response(result)
@@ -133,9 +150,6 @@ class ParticipantRangeStatusView(APIView):
     @extend_schema(responses=RangeStatusResponseSerializer)
     def get(self, request: Request) -> Response:
         """Return the participant's range status, or the not-assigned sentinel."""
-        from ctf.exceptions import CTFNotFoundError
-        from ctf.services import range as range_service
-
         try:
             participant = _resolve_active_participant(request)
             if participant is None:
@@ -144,128 +158,21 @@ class ParticipantRangeStatusView(APIView):
                         "status": "not_assigned",
                         "range_instance_id": None,
                         "vpn_profile_available": False,
+                        "scenario_name": None,
                     }
                 )
             try:
-                result = range_service.get_range_status(participant.pk)
+                result = get_range_status(participant.pk, credential=_credential(request))
             except CTFNotFoundError:
                 _raise_not_found(_PARTICIPANT_NOT_FOUND)
+            except CMSError as exc:
+                unavailable = exc.details.get("code") == "authority-unavailable"
+                raise _CtfApiError(
+                    code="dependency_unavailable" if unavailable else "forbidden",
+                    message="Service unavailable" if unavailable else "Permission denied",
+                    status_code=503 if unavailable else 403,
+                ) from None
             return Response(result)
-        except _CtfApiError as exc:
-            return exc.to_response(request)
-
-
-class ParticipantRangeAccessView(APIView):
-    """Deprecated single-endpoint range-access pointer (issue #1740).
-
-    Superseded by the per-box flow: the SPA reads ``target_instances`` from
-    ``ParticipantRangeStatusView`` and opens each box through the Mission Control
-    Guacamole bootstrap (``/api/v1/mission-control/guacamole/*``), which is now
-    admitted for live participants by ``CTFAccountBoundaryMiddleware``. This
-    route never carried an ``instance_uuid``, so a client could not actually
-    reach a box through it. It is retained only for backward compatibility —
-    ADR-040 forbids removing a published operation without a major/migration —
-    and is no longer called by any first-party client.
-    """
-
-    permission_classes = CTF_PARTICIPANT_PERMISSIONS
-    required_read_scopes = _PLAY_READ
-    required_write_scopes = _PLAY_READ
-
-    @extend_schema(request=None, responses=RangeAccessResponseSerializer, deprecated=True)
-    def post(self, request: Request) -> Response:
-        """Return the Guacamole RDP endpoint pointer (deprecated; see class docstring)."""
-        from django.urls import reverse
-
-        return Response(
-            {
-                "redirect": reverse("v1:mission_control:guacamole-rdp-url"),
-                "message": (
-                    "Deprecated: open each target box via the range-status "
-                    "target_instances and the Mission Control Guacamole flow."
-                ),
-            }
-        )
-
-
-class ParticipantVpnProfileView(APIView):
-    """Deliver the current participant's generation-bound OpenVPN profile."""
-
-    permission_classes = CTF_PARTICIPANT_PERMISSIONS
-    required_write_scopes = _VPN_PROFILE_READ
-
-    @extend_schema(
-        request=None,
-        responses={
-            (200, OPENVPN_PROFILE_MEDIA_TYPE): OpenApiTypes.BINARY,
-            400: ApiErrorSerializer,
-            404: ApiErrorSerializer,
-            409: ApiErrorSerializer,
-            429: ApiErrorSerializer,
-            503: ApiErrorSerializer,
-        },
-    )
-    def post(self, request: Request) -> HttpResponse | Response:
-        """Return a no-store credential after role, ownership, state and rate gates."""
-        from ctf.exceptions import CTFNotFoundError, CTFRangeError, CTFStateError
-        from ctf.services import range as range_service
-        from ctf.services.audit import audit_vpn_profile_download
-        from ctf.views._access import _check_credential_delivery_rate_limit
-
-        try:
-            if request.body or request.query_params:
-                raise _CtfApiError(
-                    code="invalid",
-                    message="VPN profile requests must not include a body or query parameters.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
-            participant = _resolve_active_participant(request)
-            if participant is None or participant.range_instance_id is None:
-                _raise_not_found(_VPN_PROFILE_NOT_FOUND)
-            try:
-                allowed = _check_credential_delivery_rate_limit(_actor(request).pk)
-            except Exception as exc:
-                raise _CtfApiError(
-                    code="vpn_profile_unavailable",
-                    message=_VPN_PROFILE_UNAVAILABLE,
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                ) from exc
-            if not allowed:
-                raise _CtfApiError(
-                    code="throttled",
-                    message="Too many VPN profile requests. Try again later.",
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    headers={"Retry-After": "3600"},
-                )
-            try:
-                profile = range_service.get_vpn_profile(participant.pk)
-            except CTFNotFoundError:
-                _raise_not_found(_VPN_PROFILE_NOT_FOUND)
-            except CTFStateError as exc:
-                raise _CtfApiError(
-                    code="vpn_not_ready",
-                    message=_VPN_PROFILE_NOT_READY,
-                    status_code=status.HTTP_409_CONFLICT,
-                ) from exc
-            except CTFRangeError as exc:
-                raise _CtfApiError(
-                    code="vpn_profile_unavailable",
-                    message=_VPN_PROFILE_UNAVAILABLE,
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                ) from exc
-            audit_vpn_profile_download(
-                actor_id=_actor(request).pk,
-                participant_id=participant.pk,
-                range_instance_id=participant.range_instance_id,
-                generation=profile.generation,
-                profile_version=profile.profile_version,
-            )
-            response = HttpResponse(profile.content, content_type=OPENVPN_PROFILE_MEDIA_TYPE)
-            response["Content-Disposition"] = f'attachment; filename="{_VPN_PROFILE_FILENAME}"'
-            response["Cache-Control"] = "private, no-store"
-            response["Content-Length"] = str(len(profile.content))
-            patch_vary_headers(response, ("Cookie", "Authorization"))
-            return response
         except _CtfApiError as exc:
             return exc.to_response(request)
 
@@ -279,9 +186,6 @@ class EventRangeListView(APIView):
     @extend_schema(responses=RangeListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return per-participant range rows and the provisioning-progress projection."""
-        from ctf.models import CTFParticipant
-        from ctf.services import range as range_service
-
         try:
             event = _resolve_owned_event(request, event_id, capability=EventCapability.RANGES)
         except _CtfApiError as exc:
@@ -297,7 +201,7 @@ class EventRangeListView(APIView):
             }
             for p in participants
         ]
-        progress = range_service.get_provision_progress(event_id)
+        progress = get_provision_progress(event_id)
         return Response({"event_id": str(event_id), "ranges": data, "progress": progress})
 
 
@@ -310,15 +214,13 @@ class EventRangeProvisionView(APIView):
     @extend_schema(request=None, responses={202: RangeProvisionQueuedSerializer})
     def post(self, request: Request, event_id: UUID) -> Response:
         """Enqueue (or coalesce onto) a background spin-up task and return 202 immediately."""
-        from ctf.services import range as range_service
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.RANGES)
         except _CtfApiError as exc:
             return exc.to_response(request)
         # Non-rollbackable provisioning: override intent before the enqueue, then outcome.
         with admin_external_audit(request, "range.provision"):
-            task = range_service.request_event_provisioning(event_id, source="manual", actor_id=_actor(request).pk)
+            task = request_event_provisioning(event_id, source="manual", actor_id=_credential(request))
         return Response(
             {
                 "event_id": str(event_id),
@@ -348,10 +250,6 @@ class EventSpareProvisionView(APIView):
     @staticmethod
     def _provision_spares(request: Request, event_id: UUID) -> Response:
         """Parse the spare-pool body, invoke the service, and map errors to the shared envelope."""
-        from ctf.exceptions import CTFNotFoundError
-        from ctf.services.range import provision_event_spares
-        from ctf.views._parsing import _BodyParseError
-
         body = request.data if isinstance(request.data, dict) else None
         try:
             if body is None:
@@ -362,7 +260,7 @@ class EventSpareProvisionView(APIView):
         try:
             # Non-rollbackable spare provisioning: override intent then outcome.
             with admin_external_audit(request, "range.spare_provision"):
-                result = provision_event_spares(event_id, count, operator=_actor(request))
+                result = provision_event_spares(event_id, count, operator=_credential(request))
         except CTFNotFoundError:
             _raise_not_found(_EVENT_NOT_FOUND)
         return Response(result)
@@ -377,9 +275,9 @@ class ParticipantRangeProvisionView(APIView):
     @extend_schema(request=None, responses=ParticipantRangeActionResultSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Provision the participant's range via the range service."""
-        from ctf.services import range as range_service
-
-        return _run_participant_range_action(request, participant_id, range_service.provision_participant_range)
+        return _run_participant_range_action(
+            request, participant_id, provision_participant_range, "range.participant.provision"
+        )
 
 
 class ParticipantRangeDestroyView(APIView):
@@ -391,9 +289,9 @@ class ParticipantRangeDestroyView(APIView):
     @extend_schema(request=None, responses=ParticipantRangeActionResultSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Destroy the participant's range via the range service."""
-        from ctf.services import range as range_service
-
-        return _run_participant_range_action(request, participant_id, range_service.destroy_participant_range)
+        return _run_participant_range_action(
+            request, participant_id, destroy_participant_range, "range.participant.destroy"
+        )
 
 
 class ParticipantRangeStopView(APIView):
@@ -405,9 +303,7 @@ class ParticipantRangeStopView(APIView):
     @extend_schema(request=None, responses=ParticipantRangeActionResultSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Stop the participant's range via the range service."""
-        from ctf.services import range as range_service
-
-        return _run_participant_range_action(request, participant_id, range_service.stop_participant_range)
+        return _run_participant_range_action(request, participant_id, stop_participant_range, "range.participant.stop")
 
 
 class ParticipantRangeStartView(APIView):
@@ -419,9 +315,9 @@ class ParticipantRangeStartView(APIView):
     @extend_schema(request=None, responses=ParticipantRangeActionResultSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Start the participant's range via the range service."""
-        from ctf.services import range as range_service
-
-        return _run_participant_range_action(request, participant_id, range_service.start_participant_range)
+        return _run_participant_range_action(
+            request, participant_id, start_participant_range, "range.participant.start"
+        )
 
 
 class ParticipantRangeRestartView(APIView):
@@ -433,9 +329,9 @@ class ParticipantRangeRestartView(APIView):
     @extend_schema(request=None, responses=ParticipantRangeActionResultSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Restart the participant's range via the range service."""
-        from ctf.services import range as range_service
-
-        return _run_participant_range_action(request, participant_id, range_service.restart_participant_range)
+        return _run_participant_range_action(
+            request, participant_id, restart_participant_range, "range.participant.restart"
+        )
 
 
 class ParticipantRangeRecoverView(APIView):
@@ -461,22 +357,19 @@ class ParticipantRangeRecoverView(APIView):
     @staticmethod
     def _recover(request: Request, participant_id: UUID) -> Response:
         """Parse the recovery body, invoke the service, and map errors to the shared envelope."""
-        from ctf.exceptions import CTFNotFoundError, CTFRangeError, CTFValidationError
-        from ctf.services.range import recover_participant_range
-        from ctf.views._parsing import _BodyParseError, _get_body_str
-
         body = request.data if isinstance(request.data, dict) else None
         try:
             if body is None:
                 raise _BodyParseError("Request body must be a JSON object")
             strategy = _get_body_str(body, "strategy", required=True)
             spare_range_instance_id = _parse_spare_range_instance_id(body)
-            result = recover_participant_range(
-                participant_id,
-                strategy=strategy,
-                operator=_actor(request),
-                spare_range_instance_id=spare_range_instance_id,
-            )
+            with admin_external_audit(request, "range.participant.recover"):
+                result = recover_participant_range(
+                    participant_id,
+                    strategy=strategy,
+                    operator=_credential(request),
+                    spare_range_instance_id=spare_range_instance_id,
+                )
         except _BodyParseError:
             _raise_bad_request(_RECOVERY_REQUEST_FAILED)
         except CTFNotFoundError:

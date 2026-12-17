@@ -210,8 +210,9 @@ class TestShapeValidation:
         assert result.observation is None
         assert result.reason_code is CapacityReasonCode.MEASUREMENT_UNAVAILABLE
 
-    def test_negative_quota_value_is_rejected(self):
-        factory = RecordingFactory(quotas=FakeQuotasClient({"Quota": {"Value": -1.0}}))
+    @pytest.mark.parametrize("value", [-1.0, True, "100", None])
+    def test_malformed_quota_value_is_rejected(self, value):
+        factory = RecordingFactory(quotas=FakeQuotasClient({"Quota": {"Value": value}}))
 
         result = _inventory(factory).observe(_spec(), _partition())
 
@@ -333,7 +334,7 @@ class TestDefaultClientFactory:
                 seen["kwargs"] = kwargs
                 return "client"
 
-        monkeypatch.setitem(__import__("sys").modules, "boto3", FakeBoto)
+        monkeypatch.setattr(mod, "boto3", FakeBoto)
 
         assert mod._default_client_factory("sts", region="us-east-2") == "client"
         assert seen["service"] == "sts"
@@ -351,7 +352,7 @@ class TestDefaultClientFactory:
                 seen.update(kwargs)
                 return "client"
 
-        monkeypatch.setitem(__import__("sys").modules, "boto3", FakeBoto)
+        monkeypatch.setattr(mod, "boto3", FakeBoto)
 
         mod._default_client_factory(
             "cloudwatch",

@@ -3,21 +3,21 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+import time
+from typing import TYPE_CHECKING, Any, Protocol
 
-import firebase_admin
 import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import BaseBackend
 from django.db import transaction
 from django.http import HttpRequest
-from firebase_admin import auth as firebase_auth
 
 from config.bootstrap_admin import apply_bootstrap_admin_flags
 from config.cognito_groups import sync_cognito_groups_from_claims
 from config.organizer_authority import reconcile_provider_privileged_groups
 from config.user_type_sync import sync_user_type
+from config.workspace_invitation_auth import attach_fresh_verified_identity
 from management.services import (
     BindingConflictError,
     BindOutcome,
@@ -34,6 +34,8 @@ from shared.audit import (
     audit_log,
     get_client_ip,
 )
+from shared.cloud.firebase_identity import ensure_firebase_app, firebase_user_state, verify_firebase_id_token
+from shared.identity_platform_email import identity_platform_email_domain, is_allowed_identity_email
 from shared.verified_identity import VerifiedIdentity
 
 if TYPE_CHECKING:
@@ -47,6 +49,12 @@ User = get_user_model()
 
 IDENTITY_PLATFORM_BASE_URL = "https://identitytoolkit.googleapis.com"
 IDENTITY_PLATFORM_ACCOUNT_LOOKUP_PATH = "/v1/accounts:lookup"
+
+# A new portal session needs a recent provider sign-in. The login page exchanges
+# the ID token right after the password and TOTP steps, so this window covers
+# that flow. An older sign-in, for example a stored provider session replayed
+# after the portal session ended, must sign in again.
+NEW_SESSION_MAX_AUTH_AGE_SECONDS = 900
 
 
 class IdentityPlatformAuthError(RuntimeError):
@@ -99,15 +107,9 @@ def _build_verified_identity(claims: dict[str, Any], *, source: str) -> Verified
     return VerifiedIdentity(issuer=issuer, subject=subject, email=email, email_verified=True, source=source)
 
 
-def _ensure_firebase_app() -> firebase_admin.App:
-    """Return a singleton Firebase Admin app using ADC/Workload Identity."""
-    try:
-        return firebase_admin.get_app()
-    except ValueError:
-        options: dict[str, str] = {}
-        if getattr(settings, "IDENTITY_PLATFORM_PROJECT_ID", ""):
-            options["projectId"] = settings.IDENTITY_PLATFORM_PROJECT_ID
-        return firebase_admin.initialize_app(options=options or None)
+def _ensure_firebase_app() -> None:
+    """Initialize the singleton Firebase Admin app for the configured project."""
+    ensure_firebase_app(getattr(settings, "IDENTITY_PLATFORM_PROJECT_ID", ""))
 
 
 def _identity_api_key() -> str:
@@ -151,26 +153,6 @@ def _lookup_identity_account(*, id_token: str) -> dict[str, Any]:
     return users[0]
 
 
-def _allowed_email_domain() -> str:
-    """Return the configured corporate email domain, lowercased."""
-    return getattr(settings, "IDENTITY_ALLOWED_EMAIL_DOMAIN", "paloaltonetworks.com").strip().lower()
-
-
-def _allowed_emails() -> set[str]:
-    """Return the configured per-address email allow-list, lowercased."""
-    return {email.strip().lower() for email in getattr(settings, "IDENTITY_ALLOWED_EMAILS", []) if email.strip()}
-
-
-def is_allowed_identity_email(email: str) -> bool:
-    """Return True when the email belongs to the configured corporate allow-list."""
-    normalized = email.strip().lower()
-    if not normalized:
-        return False
-    if normalized in _allowed_emails():
-        return True
-    return normalized.endswith(f"@{_allowed_email_domain()}")
-
-
 def identity_platform_client_config() -> dict[str, Any]:
     """Return the browser-side Identity Platform configuration."""
     project_id = getattr(settings, "IDENTITY_PLATFORM_PROJECT_ID", "")
@@ -187,8 +169,9 @@ def identity_platform_client_config() -> dict[str, Any]:
         "apiKey": _identity_api_key(),
         "authDomain": auth_domain,
         "projectId": project_id,
-        "issuer": getattr(settings, "IDENTITY_PLATFORM_ISSUER", "Shifter"),
-        "totpDisplayName": getattr(settings, "IDENTITY_PLATFORM_TOTP_DISPLAY_NAME", "Shifter Authenticator"),
+        "tenantId": settings.IDENTITY_PLATFORM_TENANT_ID or None,
+        "issuer": getattr(settings, "IDENTITY_PLATFORM_ISSUER", "BigRAE"),
+        "totpDisplayName": getattr(settings, "IDENTITY_PLATFORM_TOTP_DISPLAY_NAME", "BigRAE Authenticator"),
     }
 
 
@@ -196,11 +179,48 @@ def verify_identity_token(id_token: str) -> dict[str, Any]:
     """Verify the Identity Platform ID token using Firebase Admin SDK."""
     _ensure_firebase_app()
     try:
-        return firebase_auth.verify_id_token(id_token, check_revoked=True)
+        tenant_id = settings.IDENTITY_PLATFORM_TENANT_ID
+        claims = verify_firebase_id_token(id_token, tenant_id=tenant_id)
+        project = settings.IDENTITY_PLATFORM_PROJECT_ID
+        firebase = claims.get("firebase", {})
+        if (
+            not project
+            or claims.get("aud") != project
+            or claims.get("iss") != f"https://securetoken.google.com/{project}"
+            or not isinstance(firebase, dict)
+            or firebase.get("tenant", "") != tenant_id
+        ):
+            raise IdentityPlatformAuthError("Identity token configuration mismatch")
+        return claims
     except Exception as exc:
-        # firebase_admin's exception tree is broad; normalize any verification
+        # The Firebase Admin exception tree is broad; normalize any verification
         # failure to our single auth error type so callers handle one thing.
         raise IdentityPlatformAuthError("Unable to verify Identity Platform token") from exc
+
+
+class ProviderUserState(Protocol):
+    """Provider lifecycle fields required by the bounded session recheck."""
+
+    @property
+    def disabled(self) -> bool:
+        """Return True when the provider account is disabled."""
+        ...
+
+    @property
+    def email_verified(self) -> bool:
+        """Return True when the provider verified the email address."""
+        ...
+
+    @property
+    def tokens_valid_after_timestamp(self) -> int:
+        """Return the provider revocation cutoff timestamp."""
+        ...
+
+
+def provider_user_state(subject: str) -> ProviderUserState:
+    """Fetch native revocation/lifecycle state under the configured tenant."""
+    _ensure_firebase_app()
+    return firebase_user_state(subject, tenant_id=settings.IDENTITY_PLATFORM_TENANT_ID)
 
 
 def _assert_account_can_create_app_session(id_token: str) -> None:
@@ -272,7 +292,7 @@ class IdentityPlatformBackend(BaseBackend):
         identity = _build_verified_identity(identity_claims, source="identity_platform")
         if not is_allowed_identity_email(identity.email):
             raise IdentityPlatformAuthError(
-                f"Only corporate users from @{_allowed_email_domain()} may log in through the portal"
+                f"Only corporate users from @{identity_platform_email_domain()} may log in through the portal"
             )
 
         # Resolution, first-login user creation / email persistence, binding,
@@ -309,8 +329,6 @@ class IdentityPlatformBackend(BaseBackend):
             user_agent=user_agent,
             context="Identity Platform login" if not created else "User created via Identity Platform first login",
         )
-
-        from config.workspace_invitation_auth import attach_fresh_verified_identity
 
         attach_fresh_verified_identity(request, identity)
 
@@ -360,9 +378,21 @@ def login_with_identity_token(request: HttpRequest | None, id_token: str) -> Dja
     claims_payload = verify_identity_token(id_token)
     _build_verified_identity(claims_payload, source="identity_platform")
     _assert_account_can_create_app_session(id_token)
+    firebase_claims = claims_payload.get("firebase")
+    if not isinstance(firebase_claims, dict) or firebase_claims.get("sign_in_second_factor") not in ("totp", "phone"):
+        raise IdentityPlatformMFAEnrollmentRequired("Sign in using an enrolled second factor.")
+
+    auth_time = claims_payload.get("auth_time")
+    max_auth_age = min(NEW_SESSION_MAX_AUTH_AGE_SECONDS, settings.IDENTITY_SESSION_ABSOLUTE_SECONDS)
+    if type(auth_time) is not int or not 0 <= time.time() - auth_time < max_auth_age:
+        raise IdentityPlatformAuthError("Fresh provider authentication required")
 
     backend = IdentityPlatformBackend()
     user = backend.authenticate(request, identity_claims=claims_payload)
     if user is None:
         raise IdentityPlatformAuthError("Identity Platform login did not return a user")
+    if request is not None:
+        verified_claims = {key: claims_payload[key] for key in ("iss", "sub", "auth_time")}
+        verified_claims["tenant"] = settings.IDENTITY_PLATFORM_TENANT_ID
+        request.verified_session_claims = verified_claims  # type: ignore[attr-defined]
     return user

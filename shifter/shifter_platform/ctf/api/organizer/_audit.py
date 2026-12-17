@@ -18,7 +18,13 @@ import contextlib
 import functools
 from typing import TYPE_CHECKING, Any
 
+from django.db import transaction
 from rest_framework.request import Request
+
+from ctf.services._audit_attribution import EventMutationOutcome
+from ctf.services.audit import audit_platform_admin_event_action
+from shared.api.principals import authenticated_credential
+from shared.audit import AuditAction
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -72,21 +78,15 @@ def _audit_admin_mutation(
     one transaction; a non-rollbackable caller records ``outcome="intent"`` before
     its first side effect and a correlated outcome afterward.
     """
-    from ctf.api.organizer._base import _actor
-    from ctf.services.audit import audit_platform_admin_event_action
-    from ctf.services.authorization import EventAuthoritySource
-
-    if source is not EventAuthoritySource.PLATFORM_ADMIN:
-        return
-    kwargs: dict[str, Any] = {} if action is None else {"action": action}
     audit_platform_admin_event_action(
         request=request,
         event=event,
         operation=operation,
-        effective_actor_id=_actor(request).pk,
-        changed_fields=changed_fields,
-        outcome=outcome,
-        **kwargs,
+        effective_actor_id=authenticated_credential(request),
+        authority_source="policy" if source is None else source.value,
+        result=EventMutationOutcome(
+            action=action or AuditAction.UPDATE, changed_fields=tuple(changed_fields or ()), outcome=outcome
+        ),
     )
 
 
@@ -113,8 +113,6 @@ def audit_admin_event_mutation(operation: str, *, action: str | None = None) -> 
         @functools.wraps(method)
         def wrapper(self: APIView, request: Request, *args: Any, **kwargs: Any) -> Response:
             """Run the mutation and its override audit inside one transaction."""
-            from django.db import transaction
-
             with transaction.atomic():
                 response = method(self, request, *args, **kwargs)
                 if 200 <= getattr(response, "status_code", 500) < 300:

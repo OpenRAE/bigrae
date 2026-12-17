@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
-from config._runtime_env import required_runtime_env
+from django.core.exceptions import ImproperlyConfigured
+
+from config._runtime_env import is_test_run, required_runtime_env
 
 __all__ = [
     "DATABASES",
@@ -81,8 +84,6 @@ def _resolve_test_db_backend() -> str:
     the variable rather than silently falling back — the same fail-loud posture
     as ``required_runtime_env`` (#1524).
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     backend = os.environ.get("TEST_DB_BACKEND", "").strip().lower()
     if not backend:
         return "sqlite"
@@ -101,7 +102,7 @@ def _sqlite_database() -> dict[str, dict[str, object]]:
     }
 
 
-def _postgres_database(*, iam_auth: bool) -> dict[str, dict[str, object]]:
+def _postgres_database(*, iam_auth: bool, cloud_sql_proxy: bool = False) -> dict[str, dict[str, object]]:
     """Return the stock PostgreSQL DATABASES entry (optionally RDS IAM).
 
     When ``iam_auth`` is True the running app connects with an RDS IAM token
@@ -113,19 +114,32 @@ def _postgres_database(*, iam_auth: bool) -> dict[str, dict[str, object]]:
     ``"verify-full"`` with ``DB_SSL_ROOT_CERT`` pointing at the RDS CA bundle.
     """
     options: dict[str, object] = {"connect_timeout": 10}
+    ssl_root_cert = os.environ.get("DB_SSL_ROOT_CERT", "").strip()
     if iam_auth:
         engine = "config.db_backends.rds_iam"
         options["sslmode"] = os.environ.get("DB_SSLMODE", "require")
-        ssl_root_cert = os.environ.get("DB_SSL_ROOT_CERT", "").strip()
         if ssl_root_cert:
             options["sslrootcert"] = ssl_root_cert
     else:
         engine = "django.db.backends.postgresql"
+        # The AWS migration owner verifies the RDS server identity too (#2313).
+        if os.environ.get("DB_SSLMODE", "").strip():
+            options["sslmode"] = os.environ["DB_SSLMODE"].strip()
+            if ssl_root_cert:
+                options["sslrootcert"] = ssl_root_cert
     name = required_runtime_env("DB_NAME", dev_default="shifter")
     user = required_runtime_env("DB_USER", dev_default="postgres")
     host = required_runtime_env("DB_HOST", dev_default="localhost")
     port = required_runtime_env("DB_PORT", dev_default="5432")
-    password = None if iam_auth else required_runtime_env("DB_PASSWORD", dev_default="postgres")
+    if cloud_sql_proxy:
+        _validate_cloud_sql_proxy(host, user, iam_auth=iam_auth)
+        # Native proxy authentication deliberately carries no driver password.
+        password: str | None = ""
+        # The official proxy owns remote authentication/TLS and binds only to
+        # this Pod's loopback. Do not negotiate a second TLS session to it.
+        options["sslmode"] = "disable"
+    else:
+        password = None if iam_auth else required_runtime_env("DB_PASSWORD", dev_default="postgres")
     return {
         "default": {
             "ENGINE": engine,
@@ -143,21 +157,60 @@ def _postgres_database(*, iam_auth: bool) -> dict[str, dict[str, object]]:
     }
 
 
+def _validate_cloud_sql_proxy(host: str, user: str, *, iam_auth: bool) -> None:
+    """Require local native login metadata and refuse password/RDS selectors."""
+    if (
+        os.environ.get("CLOUD_PROVIDER", "").strip().lower() != "gcp"
+        or host != "127.0.0.1"
+        or not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam", user)
+        or os.environ.get("DB_PASSWORD", "")
+        or iam_auth
+    ):
+        raise ImproperlyConfigured(
+            "DB_AUTH_MODE cloud-sql-proxy requires GCP, loopback, a normalized GSA database user, "
+            "and no password or RDS IAM switch"
+        )
+
+
 def _build_databases() -> dict[str, dict[str, object]]:
     """Return the DATABASES setting.
 
-    Under ``TESTING=1`` the backend is chosen by the explicit ``TEST_DB_BACKEND``
+    Under a test run (``is_test_run()``) the backend is chosen by the explicit ``TEST_DB_BACKEND``
     selector (``sqlite`` default, or ``postgres`` for the CI production-semantics
     lane); the PostgreSQL test lane uses the stock backend (never RDS IAM). The
     deployed (non-testing) path is unchanged and honours ``DB_IAM_AUTH``.
     """
-    if os.environ.get("TESTING") == "1":
+    if is_test_run():
         if _resolve_test_db_backend() == "sqlite":
             return _sqlite_database()
         return _postgres_database(iam_auth=False)
 
     iam_auth = os.environ.get("DB_IAM_AUTH", "false").lower() == "true"
-    return _postgres_database(iam_auth=iam_auth)
+    mode = os.environ.get("DB_AUTH_MODE", "password").strip().lower()
+    provider = os.environ.get("CLOUD_PROVIDER", "").strip().lower()
+    if mode not in {"password", "cloud-sql-proxy", "rds-iam"} or (iam_auth and provider == "gcp"):
+        raise ImproperlyConfigured("DB_AUTH_MODE must select the provider's supported database authentication")
+    if mode == "rds-iam":
+        _validate_rds_iam_runtime(provider)
+        iam_auth = True
+    return _postgres_database(iam_auth=iam_auth, cloud_sql_proxy=mode == "cloud-sql-proxy")
+
+
+def _validate_rds_iam_runtime(provider: str) -> None:
+    """Require AWS, no stored password and a verified TLS server identity.
+
+    A runtime workload connects with its own RDS IAM login from container
+    start, so it holds no database password (#2313).
+    """
+    if (
+        provider != "aws"
+        or os.environ.get("DB_PASSWORD", "")
+        or os.environ.get("DB_SSLMODE", "").strip() != "verify-full"
+        or not os.environ.get("DB_SSL_ROOT_CERT", "").strip()
+    ):
+        raise ImproperlyConfigured(
+            "DB_AUTH_MODE rds-iam requires AWS, no database password and verify-full TLS with the RDS CA bundle"
+        )
 
 
 DATABASES = _build_databases()

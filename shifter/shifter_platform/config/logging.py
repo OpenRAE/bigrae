@@ -17,6 +17,8 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from django.conf import settings
+
 # ECS version we're conforming to
 ECS_VERSION = "8.11"
 
@@ -60,19 +62,14 @@ class ECSFormatter(logging.Formatter):
         "csp_document_origin",
     )
 
-    def __init__(self, environment: str = "unknown"):
+    def __init__(self, environment: str = "unknown") -> None:
         super().__init__()
         self._environment = environment
 
     def format(self, record: logging.LogRecord) -> str:
         """Format a log record as ECS-compliant JSON."""
-        # Import settings lazily to avoid circular imports
-        try:
-            from django.conf import settings
-
-            environment = getattr(settings, "ENVIRONMENT", self._environment)
-        except Exception:
-            environment = self._environment
+        # Standalone processes (no DJANGO_SETTINGS_MODULE) keep the constructor value.
+        environment = getattr(settings, "ENVIRONMENT", self._environment) if settings.configured else self._environment
 
         # Core ECS fields (order matters per spec: @timestamp, log.level, message)
         log_obj = {
@@ -99,8 +96,10 @@ class ECSFormatter(logging.Formatter):
                     log_obj["url.path"] = req.path
                 if hasattr(req, "user") and req.user.is_authenticated:
                     log_obj["user.id"] = str(req.user.id)
-            except Exception:  # noqa: S110  # nosec B110
-                pass  # Intentional: don't fail logging if request context is malformed
+            except Exception:  # noqa: BLE001, S110  # nosec B110
+                # Intentional: a formatter must never raise, so a malformed
+                # request context leaves the HTTP fields out of the record.
+                pass
 
         # Add custom fields as labels (ECS convention for custom data)
         for key in self.LABEL_FIELDS:

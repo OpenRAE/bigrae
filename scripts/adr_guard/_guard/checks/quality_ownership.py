@@ -5,6 +5,7 @@ routing-reachability invariant in ``_quality_ownership_routing`` (split out to
 keep each module under the file-length limit); both are re-exported here, so
 this module remains the single import site for the check.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -16,30 +17,27 @@ from .._common import (
     _walk_all_files,
 )
 from .._workflow_model import (
-    _DwShapeError,
     _dw_jobs,
     _dw_load_workflow,
     _dw_truthy,
+    _DwShapeError,
 )
 from ._quality_ownership_model import (
     _QUALITY_CONTRACT_REL,
     _QUALITY_WORKFLOW_REL,
+    _load_quality_module,
+    _quality_load_contract,
     _QualityContract,
     _QualityJobRef,
     _QualityJobs,
     _QualityUnit,
     _QualityViol,
-    _load_quality_module,
-    _quality_load_contract,
 )
 from ._quality_ownership_routing import (
     _QUALITY_INPUT_VALUES,
-    _QUALITY_MATRIX_OUTPUT,
-    _QualityProbe,
     _quality_docs_only_violations,
     _quality_eval_if,
     _quality_job_reachable,
-    _quality_matrix_reachable,
     _quality_output_wiring_violations,
     _quality_probe_path,
     _quality_ref_routing_violations,
@@ -47,11 +45,11 @@ from ._quality_ownership_routing import (
     _quality_routing_reachability,
     _quality_strip_if,
     _quality_unit_routing_violations,
+    _QualityProbe,
 )
-from .layer_imports import (
+from .installed_apps import (
     _classified_packages,
 )
-
 
 # --------------------------------------------------------------------------- #
 # Production-path quality-ownership conformance (#1530, GEN-002, ADR-004-R24)
@@ -62,10 +60,11 @@ from .layer_imports import (
 #      typed exclusion (unknown fails closed);
 #   2. ownership completeness - every production PATH is covered, across the
 #      union of its matching units, by a blocking lint AND security AND test
-#      job (advisory / continue-on-error / missing jobs do not count); genuine
-#      gaps are recorded as time-bounded docs/adr/exceptions.yaml entries;
+#      job (advisory / continue-on-error / missing jobs do not count, nor a
+#      job that calls a missing, non-local or soft-failing reusable workflow);
+#      genuine gaps are recorded as time-bounded docs/adr/exceptions.yaml entries;
 #   3. routing reachability  - a representative change to each unit makes its
-#      declared jobs (and matrix members) run in the real _quality.yml, while a
+#      declared jobs run in the real _quality.yml, while a
 #      docs-only change does not select production jobs.
 # The schema itself is parsed once by scripts/quality_ownership/contract.py -
 # the same module the _quality.yml `paths` job uses - so there is no second
@@ -76,61 +75,135 @@ _QUALITY_CHECK = "quality-path-ownership"
 _QUALITY_RESPONSIBILITIES = ("lint", "security", "test")
 # Evidence-only jobs: soft-fail, always-run, or advisory scanners that cannot
 # by themselves own a required responsibility (per the #1530 preflight).
+# security-k8s (#2558) and security-trivy-config (#2566) are blocking gates, so
+# they are not listed here.
 _QUALITY_ADVISORY_JOBS = frozenset(
     {
-        "security-trivy-advisory",
         "security-osv-advisory",
         "secrets-gitleaks",
         "sonarcloud",
-        "security-k8s",
     }
 )
 
 
-def _quality_job_blocking(jobref: _QualityJobRef, jobs: _QualityJobs) -> tuple[bool, str]:
+def _quality_job_steps(job: object) -> list[dict[str, object]]:
+    """Return a job's mapping steps, or [] when it declares none."""
+    steps = job.get("steps") if isinstance(job, dict) else None
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
+_QUALITY_LOCAL_WORKFLOW_PREFIX = "./.github/workflows/"
+# Job id -> why its reusable workflow cannot own a responsibility.
+_QualityCalleeFaults = dict[str, str]
+
+
+def _quality_workflow_soft_fails(workflow: dict[str, object]) -> bool:
+    """True when any job or step of a called workflow sets continue-on-error."""
+    jobs = workflow.get("jobs")
+    for job in (jobs or {}).values() if isinstance(jobs, dict) else ():
+        if not isinstance(job, dict):
+            continue
+        if _dw_truthy(job.get("continue-on-error")):
+            return True
+        steps = job.get("steps")
+        if isinstance(steps, list) and any(
+            isinstance(step, dict) and _dw_truthy(step.get("continue-on-error")) for step in steps
+        ):
+            return True
+    return False
+
+
+def _quality_load_callee(repo_root: Path, uses: str) -> tuple[dict[str, object] | None, str]:
+    """Load a local reusable workflow, or return ``None`` and why it is unverifiable."""
+    if not uses.startswith(_QUALITY_LOCAL_WORKFLOW_PREFIX):
+        return None, "non-local reusable workflow"
+    try:
+        return _dw_load_workflow(repo_root, uses[2:]), ""
+    except _DwShapeError:
+        return None, "missing reusable workflow"
+
+
+def _quality_callee_fault(repo_root: Path, job: dict[str, object]) -> str:
+    """Why a job's reusable workflow cannot own a responsibility, or "".
+
+    A caller job has no steps of its own, so the blocking property belongs to
+    the called workflow: it must be a local reviewed file with a
+    ``workflow_call`` trigger and no ``continue-on-error``."""
+    uses = job.get("uses")
+    if not isinstance(uses, str):
+        return ""
+    callee, why = _quality_load_callee(repo_root, uses)
+    if callee is None:
+        return why
+    trigger = callee.get("on")
+    reusable = trigger == "workflow_call" or (isinstance(trigger, dict) and "workflow_call" in trigger)
+    faults = (
+        (not reusable, "non-reusable workflow"),
+        (_quality_workflow_soft_fails(callee), "continue-on-error"),
+    )
+    return next((fault for failed, fault in faults if failed), "")
+
+
+def _quality_callee_faults(repo_root: Path, jobs: _QualityJobs) -> _QualityCalleeFaults:
+    """Map each job that calls an unverifiable reusable workflow to the fault."""
+    faults = {job_id: _quality_callee_fault(repo_root, job) for job_id, job in jobs.items() if isinstance(job, dict)}
+    return {job_id: why for job_id, why in faults.items() if why}
+
+
+def _quality_job_blocking(
+    jobref: _QualityJobRef, jobs: _QualityJobs, callee_faults: _QualityCalleeFaults | None = None
+) -> tuple[bool, str]:
     """Return ``(is_blocking, why_not)`` for a declared job reference: only a
-    present, non-advisory, non-continue-on-error job can own a responsibility."""
+    present, non-advisory, non-continue-on-error job can own a responsibility.
+    A job that calls a reusable workflow also needs a verifiable callee."""
     if jobref.job not in jobs:
         why = "missing"
     elif jobref.job in _QUALITY_ADVISORY_JOBS:
         why = "advisory"
     elif _dw_truthy(jobs[jobref.job].get("continue-on-error")):
         why = "continue-on-error"
+    elif any(_dw_truthy(step.get("continue-on-error")) for step in _quality_job_steps(jobs[jobref.job])):
+        # A step that cannot fail lets the job pass with its check skipped (#2877).
+        why = "continue-on-error step in"
     else:
-        why = ""
+        why = (callee_faults or {}).get(jobref.job, "")
     return (not why, why)
 
 
 def _quality_reference_violations(
-    contract: _QualityContract, jobs: _QualityJobs, viol: _QualityViol
+    contract: _QualityContract,
+    jobs: _QualityJobs,
+    viol: _QualityViol,
+    callee_faults: _QualityCalleeFaults | None = None,
 ) -> list[Violation]:
     """Flag every responsibility whose declared job cannot own it."""
     violations = []
     for unit in contract.units:
         for resp, refs in unit.responsibilities.items():
             for ref in refs:
-                ok, why = _quality_job_blocking(ref, jobs)
+                ok, why = _quality_job_blocking(ref, jobs, callee_faults)
                 if not ok:
                     violations.append(
                         viol(
                             f"{_QUALITY_CONTRACT_REL}#{unit.id}:{resp}",
                             f"quality unit {unit.id!r} {resp} references {why} job "
                             f"{ref.job!r}; an advisory / continue-on-error / missing "
-                            "job cannot own a responsibility",
+                            "job, or a job whose reusable workflow is missing, non-local "
+                            "or soft-failing, cannot own a responsibility",
                         )
                     )
     return violations
 
 
 def _quality_satisfied_responsibilities(
-    contract: _QualityContract, jobs: _QualityJobs
+    contract: _QualityContract, jobs: _QualityJobs, callee_faults: _QualityCalleeFaults | None = None
 ) -> dict[str, set[str]]:
     """Map each unit id to the responsibilities a blocking job actually owns."""
     return {
         unit.id: {
             resp
             for resp, refs in unit.responsibilities.items()
-            if any(_quality_job_blocking(ref, jobs)[0] for ref in refs)
+            if any(_quality_job_blocking(ref, jobs, callee_faults)[0] for ref in refs)
         }
         for unit in contract.units
     }
@@ -166,11 +239,12 @@ def _quality_ownership_completeness(
     tracked: list[str],
     jobs: _QualityJobs,
     viol: _QualityViol,
+    callee_faults: _QualityCalleeFaults | None = None,
 ) -> list[Violation]:
     """Ownership completeness: every production path must be covered by a
     blocking lint AND security AND test job across its matching units."""
-    violations = _quality_reference_violations(contract, jobs, viol)
-    satisfies = _quality_satisfied_responsibilities(contract, jobs)
+    violations = _quality_reference_violations(contract, jobs, viol, callee_faults)
+    satisfies = _quality_satisfied_responsibilities(contract, jobs, callee_faults)
     gaps = _quality_coverage_gaps(contract, module, tracked, satisfies)
     for (unit_id, resp), path in sorted(gaps.items()):
         violations.append(
@@ -184,14 +258,12 @@ def _quality_ownership_completeness(
     return violations
 
 
-def _quality_package_reconciliation(
-    contract: _QualityContract, repo_root: Path, viol: _QualityViol
-) -> list[Violation]:
+def _quality_package_reconciliation(contract: _QualityContract, repo_root: Path, viol: _QualityViol) -> list[Violation]:
     """Reconcile the units' declared packages against the #1523 classification:
     neither side may reference a package the other does not know about."""
     try:
         classified = _classified_packages(repo_root)
-    except Exception as exc:
+    except ValueError as exc:
         return [
             viol(
                 _QUALITY_CONTRACT_REL,
@@ -207,7 +279,7 @@ def _quality_package_reconciliation(
             viol(
                 _QUALITY_CONTRACT_REL,
                 f"quality unit references package {pkg!r} that is not in the #1523 "
-                "classification (scripts/check_layer_imports/layer_imports.yaml)",
+                "classification ([shifter_layers] in .importlinter)",
             )
         )
     for pkg in sorted(classified - declared):
@@ -239,17 +311,17 @@ def check_quality_path_ownership(repo_root: Path, files: list[str] | None) -> li
         tracked = _walk_all_files(repo_root)
 
     violations: list[Violation] = [
-        viol(_QUALITY_CONTRACT_REL, err)
-        for err in module.estate_violations(contract, tracked)
+        viol(_QUALITY_CONTRACT_REL, err) for err in module.estate_violations(contract, tracked)
     ]
 
     try:
         workflow = _dw_load_workflow(repo_root, _QUALITY_WORKFLOW_REL)
         jobs = _dw_jobs(workflow, _QUALITY_WORKFLOW_REL)
     except _DwShapeError as exc:
-        return violations + [viol(_QUALITY_WORKFLOW_REL, str(exc))]
+        return [*violations, viol(_QUALITY_WORKFLOW_REL, str(exc))]
 
-    violations += _quality_ownership_completeness(contract, module, tracked, jobs, viol)
+    callee_faults = _quality_callee_faults(repo_root, jobs)
+    violations += _quality_ownership_completeness(contract, module, tracked, jobs, viol, callee_faults)
     violations += _quality_output_wiring_violations(contract, module, jobs, viol)
     violations += _quality_routing_reachability(contract, module, jobs, viol)
     violations += _quality_package_reconciliation(contract, repo_root, viol)
@@ -263,7 +335,6 @@ __all__ = [
     "_QUALITY_CHECK",
     "_QUALITY_CONTRACT_REL",
     "_QUALITY_INPUT_VALUES",
-    "_QUALITY_MATRIX_OUTPUT",
     "_QUALITY_RESPONSIBILITIES",
     "_QUALITY_RULE",
     "_QUALITY_WORKFLOW_REL",
@@ -274,13 +345,15 @@ __all__ = [
     "_QualityUnit",
     "_QualityViol",
     "_load_quality_module",
+    "_quality_callee_fault",
+    "_quality_callee_faults",
     "_quality_coverage_gaps",
     "_quality_docs_only_violations",
     "_quality_eval_if",
     "_quality_job_blocking",
     "_quality_job_reachable",
+    "_quality_load_callee",
     "_quality_load_contract",
-    "_quality_matrix_reachable",
     "_quality_output_wiring_violations",
     "_quality_ownership_completeness",
     "_quality_package_reconciliation",

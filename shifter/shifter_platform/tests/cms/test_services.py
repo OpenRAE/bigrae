@@ -10,7 +10,6 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from cms.models import RangeInstance, Request
@@ -18,10 +17,10 @@ from cms.services import get_active_range, get_range_by_request_id
 from shared.constants import USER_CANNOT_BE_NONE
 from shared.enums import RequestType, ResourceStatus
 from shared.schemas import RangeContext
+from tests.factories import EngineRangeFactory
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
 
 _NESTED_SPEC = {
     "subnets": [
@@ -35,11 +34,6 @@ _NESTED_SPEC = {
     ]
 }
 _FLAT_SPEC = {"instances": [{"uuid": "leg-att", "role": "attacker", "os_type": "kali", "join_domain": False}]}
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="svc@example.com", email="svc@example.com")
 
 
 def _request(user) -> Request:
@@ -74,7 +68,7 @@ def _engine_range(user, *, provisioned_instances):
     from engine.models import Range as EngineRange
     from workspaces.services import resolve_personal_workspace
 
-    return EngineRange.objects.create(
+    return EngineRangeFactory(
         workspace_id=resolve_personal_workspace(user).workspace_id,
         user=user,
         status=EngineRange.Status.READY,

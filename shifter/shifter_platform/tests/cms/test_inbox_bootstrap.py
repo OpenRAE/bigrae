@@ -18,22 +18,26 @@ from django.contrib.auth import get_user_model
 
 from cms.exceptions import CMSError
 from cms.models import RaesPackageSource
-from cms.scenarios.inbox import SHIPPED_INBOX_MANIFEST, load_inbox_manifest, register_inbox_packs
 from cms.scenarios.pack_validation import PackDigestError, pack_digest
 from cms.scenarios.registry import get_catalog_entry
+from cms.services import load_inbox_manifest
+from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, register_inbox_packs
+from shared.identity_scope import ResourceScope
+from tests.cms._native_catalog import native_catalog as native_catalog
 
 User = get_user_model()
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture
-def admin_actor(db):
-    return User.objects.create_user(
-        username="inbox-bootstrap@example.com",
-        email="inbox-bootstrap@example.com",
-        is_staff=True,
-    )
+def admin_actor(native_catalog):
+    return native_catalog.credential
+
+
+@pytest.fixture
+def credential_file(native_catalog):
+    return str(native_catalog.path)
 
 
 def _write_manifest(path: Path, entries: list[object]) -> Path:
@@ -50,7 +54,7 @@ def _inbox_entry(package_ref: str, **overrides) -> dict:
         "package_ref": package_ref,
         "package_version": "0.1.0",
         "package_digest": "sha256:" + "a" * 64,
-        "provenance": {"repo": "Brad-Edwards/shifter"},
+        "provenance": {"repo": "example-org/example-repo"},
     }
     entry.update(overrides)
     if "package_digest" not in overrides and entry["source_kind"] == "repo":
@@ -66,9 +70,25 @@ class TestShippedManifest:
         packs = load_inbox_manifest(SHIPPED_INBOX_MANIFEST)
         assert isinstance(packs, list)
 
-    def test_shipped_manifest_contains_the_smoke_linux_pack(self):
+    def test_shipped_manifest_contains_the_smoke_linux_packs(self):
         packs = load_inbox_manifest(SHIPPED_INBOX_MANIFEST)
-        assert [pack.scenario_id for pack in packs] == ["smoke-linux"]
+        # smoke-linux is the GCP-authored scenario; smoke-linux-aws is its
+        # portable-addressing variant for the AWS EC2 range backend (#1826).
+        assert [pack.scenario_id for pack in packs] == ["smoke-linux", "smoke-linux-aws"]
+
+    def test_shipped_packs_register_and_pass_release_conformance(self, admin_actor, shipped_pack_root, credential_file):
+        """Every shipped in-box pack has a valid byte-bound digest and conforms.
+
+        Registering the real shipped manifest under an image-shaped package root
+        exercises each pack's digest verification and the trusted
+        release-conformance gate (RAES load + plan + Shifter target +
+        apply-contract) that the deploy's bootstrap_inbox_catalog runs -- so a
+        bad pack fails here, not at deploy.
+        """
+        register_inbox_packs(actor=admin_actor, manifest_path=SHIPPED_INBOX_MANIFEST)
+
+        assert RaesPackageSource.objects.filter(scenario_id="smoke-linux").exists()
+        assert RaesPackageSource.objects.filter(scenario_id="smoke-linux-aws").exists()
 
 
 class TestRegisterInboxPacks:
@@ -83,7 +103,7 @@ class TestRegisterInboxPacks:
 
         assert [r.scenario_id for r in registered] == ["inbox-fixture"]
         assert RaesPackageSource.objects.filter(scenario_id="inbox-fixture").exists()
-        assert get_catalog_entry("inbox-fixture") is not None
+        assert get_catalog_entry("inbox-fixture", user=admin_actor, scope=ResourceScope("installation")) is not None
 
     def test_is_idempotent(self, admin_actor, make_pack, tmp_path, monkeypatch):
         from django.conf import settings
@@ -170,11 +190,29 @@ class TestRegisterInboxPacks:
 
 
 class TestBootstrapCommand:
-    def test_shipped_upgrade_replaces_only_the_declared_previous_digest(self, admin_actor, monkeypatch):
-        from django.conf import settings
+    def test_command_requires_proof_without_creating_a_user(self):
         from django.core.management import CommandError, call_command
 
-        monkeypatch.setattr(settings, "RAES_PACKAGE_ROOT", str(SHIPPED_INBOX_MANIFEST.parents[3]))
+        before = User.objects.count()
+        with pytest.raises(CommandError):
+            call_command("bootstrap_inbox_catalog")
+        assert User.objects.count() == before
+
+    def test_command_rejects_invalid_proof(self, tmp_path):
+        from django.core.management import CommandError, call_command
+
+        proof = tmp_path / "invalid-proof"
+        proof.write_text("not-a-proof")
+        proof.chmod(0o600)
+        with pytest.raises(CommandError, match="initialization incomplete"):
+            call_command("bootstrap_inbox_catalog", "--credential-file", str(proof))
+        assert not RaesPackageSource.objects.exists()
+
+    def test_shipped_upgrade_replaces_only_the_declared_previous_digest(
+        self, admin_actor, shipped_pack_root, credential_file
+    ):
+        from django.core.management import CommandError, call_command
+
         request = load_inbox_manifest()[0]
         source = RaesPackageSource.objects.create(
             scenario_id=request.scenario_id,
@@ -187,45 +225,91 @@ class TestBootstrapCommand:
             provenance=request.provenance,
             conformance_status="passed",
             conformance_report_ref="release://previous-version",
-            registered_by=admin_actor,
+            scope_kind="installation",
+            owner_principal_uuid=admin_actor.principal.uuid,
         )
         original_id = source.id
-        call_command("bootstrap_inbox_catalog", "--actor", admin_actor.username)
+        call_command("bootstrap_inbox_catalog", "--credential-file", credential_file)
         source.refresh_from_db()
         assert source.id == original_id
         assert source.package_digest == request.package_digest
-        assert source.package_version == "0.2.0"
+        assert source.package_version == request.package_version
         assert source.conformance_status == "passed"
         # A later customized tenant revision must not be overwritten by deploy.
         source.package_digest = "sha256:" + "f" * 64
         source.save()
-        with pytest.raises(CommandError, match="conflicts"):
-            call_command("bootstrap_inbox_catalog", "--actor", admin_actor.username)
+        with pytest.raises(CommandError, match="initialization incomplete"):
+            call_command("bootstrap_inbox_catalog", "--credential-file", credential_file)
 
-    def test_command_registers_and_promotes_the_shipped_smoke_linux_pack(self, admin_actor, monkeypatch):
-        from django.conf import settings
+    def test_source_relocation_keeps_existing_release_registrations(
+        self, admin_actor, shipped_pack_root, credential_file
+    ):
+        """Rows persisted before the #2550 source move stay valid on the next deploy.
+
+        The prior release stored image-relative refs under
+        ``cms/scenarios/inbox_packs/``. The source move keeps those runtime
+        destinations and the pack bytes, so bootstrap is an exact idempotent
+        retry instead of a conflicting catalog revision.
+        """
         from django.core.management import call_command
 
-        # The shipped pack lives under shifter_platform/ so it bakes into the
-        # container image at /app, where RAES_PACKAGE_ROOT defaults. In a source
-        # checkout RAES_PACKAGE_ROOT defaults to the repo root, so point it at the
-        # shifter_platform root (manifest parents[3]) where the pack resolves.
-        monkeypatch.setattr(settings, "RAES_PACKAGE_ROOT", str(SHIPPED_INBOX_MANIFEST.parents[3]))
-        call_command("bootstrap_inbox_catalog", "--actor", admin_actor.username)
+        seeded = {}
+        for request in load_inbox_manifest():
+            row = RaesPackageSource.objects.create(
+                scenario_id=request.scenario_id,
+                source_kind=request.source_kind,
+                contract_kind=request.contract_kind,
+                contract_profile=request.contract_profile,
+                package_ref=f"cms/scenarios/inbox_packs/{request.scenario_id}",
+                package_version=request.package_version,
+                package_digest=request.package_digest,
+                provenance=request.provenance,
+                conformance_status="passed",
+                conformance_report_ref=f"release://cms/scenarios/inbox_packs/{request.scenario_id}@"
+                f"{request.package_version}",
+                scope_kind="installation",
+                owner_principal_uuid=admin_actor.principal.uuid,
+            )
+            seeded[row.scenario_id] = (row.id, row.package_ref, row.package_digest)
+
+        assert call_command("bootstrap_inbox_catalog", "--credential-file", credential_file) is None
+        assert {
+            row.scenario_id: (row.id, row.package_ref, row.package_digest) for row in RaesPackageSource.objects.all()
+        } == seeded
+
+    def test_command_registers_and_promotes_the_shipped_smoke_linux_pack(
+        self, admin_actor, shipped_pack_root, credential_file
+    ):
+        from django.core.management import call_command
+
+        # The portal image copies each shipped pack from shifter/environment-packs/
+        # to its manifest package_ref under /app, where RAES_PACKAGE_ROOT
+        # defaults. The fixture stages that same image layout (#2550).
+        call_command("bootstrap_inbox_catalog", "--credential-file", credential_file)
         source = RaesPackageSource.objects.get(scenario_id="smoke-linux")
         assert source.conformance_status == RaesPackageSource.ConformanceStatus.PASSED
-        assert source.conformance_report_ref == "release://cms/scenarios/inbox_packs/smoke-linux@0.2.0"
-        assert get_catalog_entry("smoke-linux")["launchable"] is True
+        assert source.conformance_report_ref.startswith("urn:shifter:pack-conformance:")
+        assert (
+            get_catalog_entry("smoke-linux", user=admin_actor, scope=ResourceScope("installation"))["launchable"]
+            is True
+        )
 
     def test_command_errors_on_unknown_actor(self, db):
         from django.core.management import CommandError, call_command
 
         with pytest.raises(CommandError):
-            call_command("bootstrap_inbox_catalog", "--actor", "nobody@example.com")
+            call_command("bootstrap_inbox_catalog", "--credential-file", "/missing-proof")
 
-    def test_command_surfaces_missing_shipped_manifest(self, admin_actor, tmp_path, monkeypatch):
+    def test_command_surfaces_missing_shipped_manifest(self, admin_actor, tmp_path, monkeypatch, credential_file):
         from django.core.management import CommandError, call_command
 
-        monkeypatch.setattr("cms.scenarios.inbox.SHIPPED_INBOX_MANIFEST", tmp_path / "missing.yaml")
-        with pytest.raises(CommandError, match="manifest is missing"):
-            call_command("bootstrap_inbox_catalog", "--actor", admin_actor.username)
+        monkeypatch.setattr("cms.services._inbox_catalog.SHIPPED_INBOX_MANIFEST", tmp_path / "missing.yaml")
+        with pytest.raises(CommandError, match="initialization incomplete"):
+            call_command("bootstrap_inbox_catalog", "--credential-file", credential_file)
+
+
+def test_environment_packs_have_one_canonical_source() -> None:
+    """Retired pack locations hold no maintained copies (#2550)."""
+    repo_root = Path(__file__).resolve().parents[4]
+    retired = [repo_root / "scenario-dev", *(path for path in SHIPPED_INBOX_MANIFEST.parent.iterdir() if path.is_dir())]
+    assert [str(path.relative_to(repo_root)) for path in retired if path.exists()] == []

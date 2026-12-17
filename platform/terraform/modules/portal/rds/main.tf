@@ -59,49 +59,9 @@ resource "aws_security_group_rule" "ingress_postgres_sg" {
   description              = "PostgreSQL access (SG-based)"
 }
 
-resource "aws_security_group_rule" "egress_all" {
-  type              = "egress"
-  from_port         = 0
-  to_port           = 0
-  protocol          = "-1"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_security_group.this.id
-  description       = "Allow all outbound"
-}
-
-# ------------------------------------------------------------------------------
-# Secrets Manager - DB Credentials
-# ------------------------------------------------------------------------------
-
-resource "random_password" "db_password" {
-  length           = 32
-  special          = true
-  override_special = "!#$%&*()-_=+[]{}<>:?"
-}
-
-resource "aws_secretsmanager_secret" "db_credentials" {
-  name                    = "shifter-${var.name_prefix}-db-credentials"
-  description             = "RDS PostgreSQL credentials"
-  recovery_window_in_days = 0 # Immediate deletion, avoids naming conflicts on recreate
-  kms_key_id              = var.secrets_kms_key_arn
-
-  tags = merge(var.tags, {
-    Name   = "shifter-${var.name_prefix}-db-credentials"
-    Module = "rds"
-  })
-}
-
-resource "aws_secretsmanager_secret_version" "db_credentials" {
-  secret_id = aws_secretsmanager_secret.db_credentials.id
-  secret_string = jsonencode({
-    username = var.db_username
-    password = random_password.db_password.result
-    host     = aws_db_instance.this.address
-    port     = aws_db_instance.this.port
-    dbname   = var.db_name
-    engine   = "postgresql"
-  })
-}
+# No egress rules. RDS does not open outbound connections from this
+# security group. Security groups are stateful, so replies to allowed
+# inbound connections do not need an egress rule.
 
 # ------------------------------------------------------------------------------
 # RDS PostgreSQL Instance
@@ -109,7 +69,8 @@ resource "aws_secretsmanager_secret_version" "db_credentials" {
 
 resource "aws_db_instance" "this" {
   # checkov:skip=CKV_AWS_157:Multi-AZ controlled by var.multi_az; environments choose
-  # checkov:skip=CKV_AWS_293:Deletion protection controlled by var.deletion_protection (dev false / prod true)
+  # checkov:skip=CKV_AWS_293:Deletion protection is var.deletion_protection; dev and prod set it to true (#2566), and aws_env_destroy.py lifts it for an intended teardown. See ADR-004-R11 exception rds-deletion-protection-input.
+  # checkov:skip=CKV2_AWS_30:Statement-level logging can capture participant data, submitted flags, and credentials embedded in queries. Connection, duration, and lock-wait logging remain enabled. See ADR-004-R11 exception (#537).
   identifier = "${var.name_prefix}-db"
 
   # Engine
@@ -129,8 +90,13 @@ resource "aws_db_instance" "this" {
   # Database
   db_name  = var.db_name
   username = var.db_username
-  password = random_password.db_password.result
   port     = 5432
+
+  # RDS owns the master password in Secrets Manager and rotates it (#3032). The
+  # secret holds the username and the password; consumers take the host, port,
+  # and database name from configuration.
+  manage_master_user_password   = true
+  master_user_secret_kms_key_id = var.secrets_kms_key_arn
 
   # Network
   db_subnet_group_name   = aws_db_subnet_group.this.name

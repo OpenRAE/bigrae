@@ -242,8 +242,8 @@ class TestBackendBundle:
     def test_minimal_bundle_parses(self):
         bundle = _minimal_bundle()
         assert bundle.name == "example"
-        assert bundle.supports_profile("prod")
-        assert not bundle.supports_profile("dev")
+        assert "prod" in bundle.supported_profiles
+        assert "dev" not in bundle.supported_profiles
         # Optional collections default to empty.
         assert bundle.required_tools == ()
         assert bundle.generated_outputs == ()
@@ -254,11 +254,11 @@ class TestBackendBundle:
 
     def test_typed_lifecycle_entrypoints_are_optional_and_structured(self):
         deploy = CommandSpec(
-            argv=("python3", "scripts/bootstrap/deploy.py", "eks-deploy", "--config", "shifter.yaml"),
+            argv=("python3", "scripts/bootstrap/deploy.py", "example-deploy", "--config", "shifter.yaml"),
             description="Deploy the selected backend bundle.",
         )
         teardown = CommandSpec(
-            argv=("python3", "scripts/bootstrap/deploy.py", "eks-teardown", "--config", "shifter.yaml"),
+            argv=("python3", "scripts/bootstrap/deploy.py", "example-teardown", "--config", "shifter.yaml"),
             description="Tear down the selected backend bundle.",
         )
         bundle = _minimal_bundle(
@@ -311,7 +311,7 @@ class TestBackendBundle:
         with pytest.raises(ValidationError):
             _minimal_bundle(supported_profiles=supported_profiles)
 
-    @pytest.mark.parametrize("bad_version", [0, 2, 99, True, "1", 1.0, None])
+    @pytest.mark.parametrize("bad_version", [0, 3, 99, True, "1", 1.0, None])
     def test_unsupported_contract_version_fails_closed(self, bad_version):
         with pytest.raises(ValidationError):
             _minimal_bundle(contract_version=bad_version)
@@ -453,7 +453,7 @@ class TestSettingsIssues:
         issues = bundle.settings_issues({"region": "us-east-2", "leaked": sensitive})
         assert issues
         assert all(issue.path.startswith("settings") for issue in issues)
-        assert any(issue.path == "settings.leaked" for issue in issues)
+        assert any(issue.path == "settings.<unknown>" for issue in issues)
         assert all(sensitive not in issue.render() for issue in issues)
 
     def test_missing_required_setting_is_reported_at_its_path(self):
@@ -488,12 +488,12 @@ class TestSecretReferenceIssues:
         # A typo: the bundle declares ``api_key``, the user supplied ``api_keys``.
         bundle = _bundle_with_secrets(_API_KEY)
         issues = bundle.secret_reference_issues({"api_key": "x", "api_keys": "y"})
-        assert [issue.path for issue in issues] == ["secrets.api_keys"]
+        assert [issue.path for issue in issues] == ["secrets.<unknown>"]
 
     def test_bundle_with_no_required_secrets_rejects_every_supplied_key(self):
         # A backend that needs no secret should not have any in shifter.yaml.
         issues = _minimal_bundle().secret_reference_issues({"anything": "x"})
-        assert [issue.path for issue in issues] == ["secrets.anything"]
+        assert [issue.path for issue in issues] == ["secrets.<unknown>"]
 
     def test_pattern_mismatch_is_reported_without_echoing_the_value(self):
         bundle = _bundle_with_secrets(_API_KEY_WITH_PATTERN)

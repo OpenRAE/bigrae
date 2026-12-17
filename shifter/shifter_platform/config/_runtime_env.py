@@ -11,16 +11,30 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+from installation.registry import KNOWN_BACKENDS, get_backend_bundle
+
 __all__ = [
     "AUTH_PROVIDER",
     "IS_TEST_RUN",
+    "is_test_run",
     "require_environment",
     "required_runtime_env",
     "resolve_cloud_provider",
     "runtime_allows_dev_defaults",
 ]
 
-IS_TEST_RUN = os.environ.get("TESTING") == "1" or Path(sys.argv[0]).name == "pytest"
+
+def is_test_run() -> bool:
+    """Return True when ``TESTING=1`` is set or pytest is the entry point.
+
+    pytest-django loads the settings before the root conftest sets ``TESTING``,
+    so the entry point alone marks a bare in-process pytest run.
+    """
+    return os.environ.get("TESTING") == "1" or Path(sys.argv[0]).name == "pytest"
+
+
+IS_TEST_RUN = is_test_run()
 AUTH_PROVIDER = os.environ.get("AUTH_PROVIDER", "oidc").strip().lower()
 
 
@@ -40,8 +54,6 @@ def runtime_allows_dev_defaults(env: Mapping[str, str] | None = None) -> bool:
 
 def required_runtime_env(name: str, *, dev_default: str | None = None, env: Mapping[str, str] | None = None) -> str:
     """Return a required environment value or an explicit dev/test/build default."""
-    from django.core.exceptions import ImproperlyConfigured
-
     source = env if env is not None else os.environ
     raw = source.get(name, "").strip()
     if raw:
@@ -66,15 +78,15 @@ def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
     :func:`runtime_allows_dev_defaults`) or names an unsupported backend, so a
     misconfigured deploy cannot silently behave as AWS.
     """
-    from django.core.exceptions import ImproperlyConfigured
-    from installation.registry import KNOWN_BACKENDS
-
     provider = required_runtime_env("CLOUD_PROVIDER", dev_default="aws", env=env).lower()
     if provider not in KNOWN_BACKENDS:
         raise ImproperlyConfigured(
             f"CLOUD_PROVIDER '{provider}' is not a supported backend; "
             f"supported backends: {', '.join(sorted(KNOWN_BACKENDS))}"
         )
+    bundle = get_backend_bundle(provider)
+    if bundle is None or not bundle.capabilities:
+        raise ImproperlyConfigured("Selected installation backend has no implemented runtime capabilities")
     return provider
 
 
@@ -84,8 +96,6 @@ def require_environment(env: Mapping[str, str] | None = None) -> str:
     Refuses the silent ``production`` default that made AWS dev deployments
     indistinguishable from prod and hid the dev-login posture from operators.
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     source = env if env is not None else os.environ
     raw = source.get("ENVIRONMENT", "").strip()
     if not raw:

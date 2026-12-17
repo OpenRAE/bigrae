@@ -1,11 +1,10 @@
 # Substrate-neutral Shifter provisioner IAM (#1826).
 #
-# The Shifter provisioner performs identical AWS work whether it runs as an ECS
-# Fargate task (legacy) or an EKS Kubernetes Job (the management-plane default).
-# This module is the single source of truth for the privileged provisioner's AWS
-# permission set, attached to a caller-supplied role: the ECS task role
-# (modules/engine-provisioner) or the EKS provisioner IRSA role
-# (modules/portal/eks). The large EC2 / RunInstances / GWLB policies are managed
+# The Shifter provisioner runs as an EKS Kubernetes Job (the AWS management-plane
+# runtime). This module is the single source of truth for the privileged
+# provisioner's AWS permission set, attached to a caller-supplied role: the EKS
+# provisioner IRSA role (modules/portal/eks-provisioner-env). The large EC2 /
+# RunInstances / GWLB policies are managed
 # (attached by ARN) to stay under the 10,240-byte per-role inline aggregate; the
 # smaller policies are inline on the caller's role. Both together stay under the
 # per-role managed-policy count limit.
@@ -22,6 +21,10 @@ locals {
 # Managed policy - EC2 provisioning (lifecycle + networking)
 # ------------------------------------------------------------------------------
 
+# Every iam:PassRole grant here names a role namespace and a target service;
+# check_tf_iam_role_naming enforces that. See ADR-004-R11 exception
+# passrole-scoped-grants.
+#trivy:ignore:AWS-0342:exp:2027-11-25
 resource "aws_iam_policy" "ec2_provisioning" {
   name        = "${var.name_prefix}-pulumi-ec2-provisioning-managed"
   description = "Shifter provisioner EC2 lifecycle and networking permissions (managed to stay under the role inline-policy size limit)."
@@ -160,9 +163,16 @@ resource "aws_iam_policy" "ec2_provisioning" {
         Resource = "*"
       },
       {
+        # Pass the range and NGFW instance roles only to EC2 (instance
+        # profiles at RunInstances).
         Effect   = "Allow"
         Action   = "iam:PassRole"
         Resource = compact([var.range_instance_role_arn, var.ngfw_instance_role_arn])
+        Condition = {
+          StringEquals = {
+            "iam:PassedToService" = "ec2.amazonaws.com"
+          }
+        }
       }
     ]
   })
@@ -524,11 +534,29 @@ resource "aws_iam_role_policy" "s3_agent" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:ListBucket"]
-      Resource = [var.agent_s3_bucket_arn, "${var.agent_s3_bucket_arn}/*"]
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = "${var.agent_s3_bucket_arn}/*"
+      },
+      {
+        # The bucket encrypts objects with SSE-KMS: reading one (delivered RAES
+        # content, agents) decrypts with its key, and the NGFW bootstrap upload
+        # generates a data key. Only through S3.
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Resource = var.agent_s3_kms_key_arn
+        Condition = {
+          StringEquals = { "kms:ViaService" = "s3.${local.region}.amazonaws.com" }
+        }
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.agent_s3_bucket_arn
+      },
+    ]
   })
 }
 
@@ -702,46 +730,6 @@ resource "aws_iam_role_policy" "kms" {
             "kms:ViaService" = "secretsmanager.${local.region}.amazonaws.com"
           }
         }
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "polaris_agent_role_management" {
-  name = "polaris-agent-role-management"
-  role = var.role_id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "CreatePolarisAgentRoleWithBoundary"
-        Effect   = "Allow"
-        Action   = "iam:CreateRole"
-        Resource = "arn:aws:iam::${local.account_id}:role/shifter-${var.environment}-*-polaris-agent"
-        Condition = {
-          StringEquals = {
-            "iam:PermissionsBoundary" = var.permissions_boundary_arn
-          }
-        }
-      },
-      {
-        Sid    = "ManagePolarisAgentRole"
-        Effect = "Allow"
-        Action = [
-          "iam:DeleteRole",
-          "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy",
-          "iam:TagRole",
-          "iam:UntagRole",
-          "iam:GetRole",
-          "iam:GetRolePolicy",
-          "iam:ListRolePolicies",
-          "iam:ListAttachedRolePolicies",
-          "iam:ListInstanceProfilesForRole",
-          "iam:ListRoleTags"
-        ]
-        Resource = "arn:aws:iam::${local.account_id}:role/shifter-${var.environment}-*-polaris-agent"
       }
     ]
   })

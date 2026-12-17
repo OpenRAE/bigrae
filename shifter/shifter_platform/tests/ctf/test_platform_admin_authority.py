@@ -1,8 +1,8 @@
 """Platform-admin CTF authority: predicate, resolver, discovery, service gate (#1923, ADR-052).
 
 Proves the superuser-only global override, its least-authority precedence behind
-owner and delegated staff, authority-aware discovery, and the defense-in-depth
-service gate. API-surface parity is covered in ``test_platform_admin_api.py``.
+owner and delegated staff, and authority-aware discovery. API-surface parity is
+covered in ``test_platform_admin_api.py``.
 """
 
 from __future__ import annotations
@@ -14,11 +14,9 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from ctf.enums import EventStatus
-from ctf.exceptions import CTFPermissionError
 from ctf.models import CTFEvent, CTFEventStaff
 from ctf.services.authorization import (
     EventAuthoritySource,
-    assert_actor_owns_event,
     is_ctf_platform_admin,
     resolve_event_authority,
 )
@@ -128,21 +126,6 @@ class TestResolveEventAuthority:
         event = _event(organizer_user)
         assert resolve_event_authority(second_organizer_user, event) is None
         assert resolve_event_authority(second_organizer_user, event, capability="participants") is None
-
-
-class TestAssertActorOwnsEvent:
-    def test_owner_passes(self, organizer_user):
-        event = _event(organizer_user)
-        assert_actor_owns_event(organizer_user.pk, event)  # no raise
-
-    def test_platform_admin_passes(self, organizer_user, superuser):
-        event = _event(organizer_user)
-        assert_actor_owns_event(superuser.pk, event)  # no raise
-
-    def test_unrelated_actor_raises(self, organizer_user, second_organizer_user):
-        event = _event(organizer_user)
-        with pytest.raises(CTFPermissionError):
-            assert_actor_owns_event(second_organizer_user.pk, event)
 
 
 class TestAuthorityAwareDiscovery:

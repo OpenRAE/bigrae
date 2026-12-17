@@ -1,37 +1,47 @@
-# Key Concepts
+# Key concepts
 
-## Agent
+This explanation describes the objects used in the first-range tutorial.
 
-Your XDR or XSIAM installer. Download it from your console, upload it to Shifter. Gets deployed to victim machines when you launch a range.
+## Release
 
-## Range
+A release identifies one published source revision and its available artifacts.
+The GCP container installation route requires control-plane images, a deployer image, and verified provenance.
+The latest release checked on 2026-11-09, `v4.1.1`, predates that deployer.
+See [release selection](install-gcp.md#3-select-and-verify-a-release).
 
-An isolated demo environment. Contains attacker machines and victim machines in a private network. Each range is independent - your attacks don't affect other users.
+## Deployment
+
+A deployment is one installation of BigRAE with its own configuration and portal address.
+Cloud IAM authorizes cloud operations.
+Application policies separately authorize actions inside BigRAE.
 
 ## Scenario
 
-A template that defines what a range contains. Different scenarios for different demo needs:
+A scenario defines the intended devices, networks, and access for a range.
+An administrator installs scenario content as an environment pack.
+The catalog reports availability and realizability for the configured backend.
+Those results do not prove live qualification.
 
-| Scenario | What It Includes | Use Case |
-|----------|------------------|----------|
-| Basic Range | Kali + 1 victim | Quick demos, simple attacks |
-| AD Attack Lab | Kali + DC + domain victim | Active Directory attacks |
-| Basic Range with NGFW | Basic Range + firewall | Traffic logging to XDR/XSIAM |
-| Cortex BYOT | Full enterprise setup | Complex multi-machine scenarios |
+The public `smoke-linux` scenario declares a Kali attacker and an Ubuntu victim.
+Other scenarios depend on the deployment's installed catalog and image mappings.
+See [scenario selection](../scenarios/index.md).
+
+## Range
+
+A range is one realized scenario with its own identity, owner, scope, and lifecycle.
+A workspace groups resources; membership alone does not grant access to another principal's range.
+The platform checks current permissions and credential limits for each operation.
+Cleanup is complete only when the platform verifies the terminal result.
+
+## Agent
+
+An endpoint agent is an uploaded installer, such as an XDR/XSIAM package.
+A scenario can require that installer for selected guests.
+A no-agent scenario can launch without one.
+An executable runtime adapter is a separate administrator-managed component.
 
 ## Terminal
 
-Browser-based access to your range instances. SSH for command line, RDP for graphical access (Windows, Kali desktop).
-
-## Credentials
-
-Authentication info for integrations:
-
-- **SCM Credentials** - For Strata Cloud Manager device association
-- **Deployment Profiles** - For software NGFW deployment
-
-Only needed for NGFW scenarios.
-
-## NGFW
-
-Next-Generation Firewall. A persistent firewall instance that logs traffic to your XDR/XSIAM. Set it up once, reuse across range launches.
+The terminal provides browser access to authorized range devices.
+SSH, RDP, and file-transfer capabilities depend on the guest and its access contract.
+See [terminal tasks](../features/terminal.md) and the [architecture explanation](../technical/architecture.md).

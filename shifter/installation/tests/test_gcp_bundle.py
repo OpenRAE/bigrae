@@ -24,13 +24,13 @@ _GCP_SECRET_ID_KEYS = frozenset(
     {
         "APP_SECRET_ID",
         "DB_SECRET_ID",
+        "PROVISIONER_DB_SECRET_ID",
         "REDIS_SECRET_ID",
         "GUACAMOLE_SECRET_ID",
         "GDC_ACCESS_SECRET_ID",
         "GDC_VM_IMAGE_GCS_SECRET_ID",
         "GDC_VMSERIES_BOOTSTRAP_XML_TEMPLATE_SECRET_ID",
         "GDC_VMSERIES_IMAGE_GCS_SECRET_ID",
-        "GCP_RANGE_VERTEX_SHARED_KEY_SECRET_ID",
         "DC_DOMAIN_PASSWORD_SECRET_ID",
         "EMAIL_API_KEY_SECRET_ID",
     }
@@ -116,12 +116,20 @@ class TestGcpGeneratedOutputs:
         # The GeneratedOutput RUNTIME_ENV projection is the single, drift-proof mirror of
         # runtime_inventory's authoritative GCP key set (required + optional).
         names = {o.name for o in _gcp().generated_outputs if o.kind is OutputKind.RUNTIME_ENV}
-        expected = set(runtime_inventory_gcp.GCP_GENERATED_RUNTIME_ENV_KEYS) | set(
-            runtime_inventory_gcp.GCP_OPTIONAL_GENERATED_RUNTIME_ENV_KEYS
+        expected = (
+            set(runtime_inventory_gcp.GCP_GENERATED_RUNTIME_ENV_KEYS)
+            | set(runtime_inventory_gcp.GCP_OPTIONAL_GENERATED_RUNTIME_ENV_KEYS)
+            | set(runtime_inventory_gcp.GCP_CAPACITY_RUNTIME_ENV_KEYS)
+            | set(runtime_inventory_gcp.GCP_HELM_RENDERED_RUNTIME_ENV_KEYS)
         )
-        from installation.gcp_model_broker import BROKER_RUNTIME_ENV_KEYS
+        assert names == expected
 
-        assert names == expected | BROKER_RUNTIME_ENV_KEYS
+    def test_capacity_outputs_publish_their_actual_projection_owner(self):
+        outputs = self._by_name()
+        for name in runtime_inventory_gcp.GCP_CAPACITY_RUNTIME_ENV_KEYS:
+            output = outputs[name]
+            assert output.owner == "canonical GCP shared-service capacity profile Helm projection"
+            assert "capacity profile" in output.source
 
     def test_secret_id_outputs_are_classified_as_secret_references(self):
         outputs = self._by_name()
@@ -146,16 +154,11 @@ class TestGcpGeneratedOutputs:
         # The standalone provisioner reads CLOUD_PROVIDER to select its adapter family.
         assert ProcessRole.PROVISIONER in outputs["CLOUD_PROVIDER"].process_roles
 
-    def test_static_vertex_key_source_is_provisioner_only_not_range_task_input(self):
-        roles = set(self._by_name()["GCP_RANGE_VERTEX_SHARED_KEY_SECRET_ID"].process_roles)
-        assert ProcessRole.PROVISIONER in roles
-        assert ProcessRole.RANGE_TASK not in roles
+    def test_guest_provider_credentials_are_not_published(self):
+        assert not any("VERTEX" in name or "ANTHROPIC" in name for name in self._by_name())
 
     def test_runtime_outputs_declare_their_isolated_consumers(self):
         for output in _gcp().generated_outputs:
-            if ProcessRole.MODEL_BROKER in output.process_roles:
-                assert output.process_roles == (ProcessRole.MODEL_BROKER,)
-                continue
             assert ProcessRole.PORTAL in output.process_roles, output.name
             assert ProcessRole.WORKER in output.process_roles, output.name
 
@@ -218,11 +221,10 @@ class TestGcpValidationChecks:
         return {c.name for c in _gcp().validation_checks}
 
     def test_declares_the_canonical_gcp_validation_front_doors(self):
-        assert self._check_names() >= {
+        assert self._check_names() == {
             "root-config",
             "terraform-fmt",
             "helm-template",
-            "kustomize-render",
             "kube-linter",
         }
 
@@ -234,8 +236,25 @@ class TestGcpValidationChecks:
     def test_kube_linter_is_a_required_tool(self):
         assert "kube-linter" in {t.name for t in _gcp().required_tools}
 
+    def test_github_less_deploy_tools_replace_the_image_build(self):
+        # The deploy builds no images (#2571): it copies and scans release digests.
+        tool_names = {t.name for t in _gcp().required_tools}
+        assert {"oras", "trivy"} <= tool_names
+        assert "docker" not in tool_names
+
     def test_checks_target_gcp_owned_paths(self):
+        # The chart is the only GCP Kubernetes renderer (#2571), so both Kubernetes
+        # front doors read it with the GCP profile values or the chart defaults.
         checks = {c.name: c.command.argv for c in _gcp().validation_checks}
         assert "platform/terraform/gcp" in checks["terraform-fmt"]
         assert "platform/charts/shifter" in checks["helm-template"]
-        assert "platform/k8s/gcp/overlays/gcp-dev" in checks["kustomize-render"]
+        assert "platform/charts/shifter/values-gcp-dev.yaml" in checks["helm-template"]
+        assert "platform/charts/shifter" in checks["kube-linter"]
+        assert _gcp().owned_files.kubernetes == ("platform/charts/shifter",)
+
+    def test_owned_workflows_exclude_retired_ci_deploy_adapter(self):
+        assert _gcp().owned_files.workflows == (
+            ".github/workflows/release-gcp.yml",
+            ".github/workflows/packer-gcp.yml",
+            ".github/workflows/packer-gcp-validate.yml",
+        )

@@ -92,7 +92,7 @@ class Runner:
         started = time.monotonic()
         try:
             response = await client.get(targets.RANGE_PATH, headers={"Accept": "application/json"})
-        except Exception:
+        except Exception:  # noqa: BLE001  # stage boundary: an authored ERROR check records the failure
             self.results.record(CheckCode.RANGE_OWNED_READY, Status.ERROR, "range projection request failed")
             return None
         if response.status_code >= 400:
@@ -144,7 +144,7 @@ class Runner:
                     CheckCode.TERMINAL_SOCKET_OPEN, Status.PASSED, "consumer accepted the socket", _ms(started)
                 )
                 await self._nonce_exchange(socket, nonce)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # stage boundary: an authored FAILED check keeps only the close code
             code = getattr(getattr(exc, "rcvd", None), "code", None) or getattr(exc, "code", None)
             detail = f"terminal socket did not open (close code {code})" if code else "terminal socket did not open"
             self.results.record(CheckCode.TERMINAL_SOCKET_OPEN, Status.FAILED, detail, _ms(started))
@@ -160,7 +160,7 @@ class Runner:
             observed = await asyncio.wait_for(self._await_nonce(socket, nonce), timeout=deadline)
         except TimeoutError:
             observed = False
-        except Exception:
+        except Exception:  # noqa: BLE001  # stage boundary: an authored FAILED check records the failure
             self.results.record(
                 CheckCode.TERMINAL_NONCE_EXCHANGE, Status.FAILED, "terminal closed during the exchange", _ms(started)
             )
@@ -215,7 +215,7 @@ class Runner:
                 json={"instance_uuid": target.instance_uuid},
                 headers=await self._csrf_headers(client),
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  # stage boundary: an authored ERROR check records the failure
             self.results.record(CheckCode.GUACAMOLE_BOOTSTRAP_ACCEPTED, Status.ERROR, "bootstrap request failed")
             return None
 
@@ -256,7 +256,7 @@ class Runner:
         while time.monotonic() < deadline:
             try:
                 response = await client.get(status_url, headers={"Accept": "application/json"})
-            except Exception:
+            except Exception:  # noqa: BLE001  # stage boundary: an authored FAILED check records the failure
                 last = "status poll request failed"
                 break
             poll = guacamole.classify_poll(response.status_code, _safe_json(response))
@@ -307,10 +307,10 @@ class Runner:
                 open_timeout=deadline,
                 close_timeout=5,
             ) as tunnel:
-                outcome = await asyncio.wait_for(self._await_ready(tunnel), timeout=deadline)
+                outcome = await asyncio.wait_for(self._await_connected(tunnel), timeout=deadline)
         except TimeoutError:
             outcome = "no ready instruction before the deadline"
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # stage boundary: an authored FAILED check keeps only the close code
             code = getattr(getattr(exc, "rcvd", None), "code", None) or getattr(exc, "code", None)
             outcome = f"tunnel refused ({code})" if code else "tunnel could not be opened"
 
@@ -318,24 +318,24 @@ class Runner:
             self.results.record(
                 CheckCode.GUACAMOLE_SESSION_CONNECTED,
                 Status.PASSED,
-                "guacd completed the handshake and opened the session",
+                "browser tunnel completed acknowledged display synchronization",
                 _ms(started),
             )
             return
         self.results.record(CheckCode.GUACAMOLE_SESSION_CONNECTED, Status.FAILED, str(outcome), _ms(started))
 
     @staticmethod
-    async def _await_ready(tunnel) -> object:
-        """Read the protocol stream until guacd says ``ready`` (or errors)."""
-        stream = ""
-        while len(stream) < 65536:
-            frame = await tunnel.recv()
-            stream += frame if isinstance(frame, str) else frame.decode("utf-8", "replace")
-            if guacamole.has_ready_instruction(stream):
+    async def _await_connected(tunnel) -> bool:
+        """Follow the browser protocol through two acknowledged display updates."""
+        parser = guacamole.GuacamoleInstructionParser()
+        synchronization = guacamole.BrowserSynchronization()
+        while True:
+            for instruction in parser.feed(await tunnel.recv()):
+                reply = synchronization.observe(instruction)
+                if reply is not None:
+                    await tunnel.send(reply)
+            if synchronization.connected:
                 return True
-            if guacamole.is_error_instruction(stream):
-                return "guacd returned an error instruction instead of opening the session"
-        return "protocol stream ended without a ready instruction"
 
     def _block_remaining_guacamole_checks(self, *_codes: CheckCode) -> None:
         self.results.record(CheckCode.GUACAMOLE_BOOTSTRAP_SUCCEEDED, Status.BLOCKED, "bootstrap was never accepted")
@@ -347,6 +347,7 @@ class Runner:
     async def _csrf_headers(self, client: httpx.AsyncClient) -> dict[str, str]:
         """Session-authenticated POSTs keep CSRF; prime the token if absent."""
         if not client.cookies.get("csrftoken"):
+            # Best-effort CSRF priming: without the cookie the bootstrap POST fails and records its own check.
             with contextlib.suppress(Exception):
                 await client.get("/dashboard/", headers={"Accept": "text/html"})
         headers = {"Referer": f"{self.profile.origin}/"}

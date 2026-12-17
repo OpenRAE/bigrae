@@ -12,7 +12,6 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 import cms.services as services
@@ -21,8 +20,7 @@ from cms.services._non_user_range_launch import NonUserWorkflow, create_non_user
 from cms.services._range_backend_admission import assert_backend_admitted
 from shared.enums import RangeSource
 from shared.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
-
-User = get_user_model()
+from tests.factories import UserFactory
 
 NON_USER_PURPOSES = (
     InstantiationPurpose.NON_USER_DEMO,
@@ -107,20 +105,24 @@ class TestPurposeIsAClosedTrustedValue:
         with _gcp(settings, "gdc"), pytest.raises(CMSError):
             assert_backend_admitted(unknown_purpose)
 
-    def test_non_gcp_returns_no_binding(self, settings):
+    def test_aws_returns_explicit_ec2_binding(self, settings):
         settings.CLOUD_PROVIDER = "aws"
-        assert assert_backend_admitted(InstantiationPurpose.NON_USER_DEMO) is None
+        admission = assert_backend_admitted(InstantiationPurpose.NON_USER_DEMO)
+        assert admission is not None
+        assert admission.admitted is True
+        assert admission.backend == "ec2"
+        assert admission.purpose is InstantiationPurpose.NON_USER_DEMO
 
 
 @pytest.mark.django_db
 class TestOperatorGateOnTheDedicatedEntryPoint:
     @pytest.fixture
     def participant(self, db):
-        return User.objects.create_user(username="player@example.com", email="player@example.com")
+        return UserFactory(username="player@example.com", email="player@example.com")
 
     @pytest.fixture
     def operator(self, db):
-        return User.objects.create_user(username="operator@example.com", email="operator@example.com", is_staff=True)
+        return UserFactory(username="operator@example.com", email="operator@example.com", is_staff=True)
 
     @pytest.mark.parametrize("workflow", list(NonUserWorkflow))
     def test_a_non_operator_is_refused_before_any_purpose_is_minted(
@@ -174,10 +176,6 @@ class TestOperatorGateOnTheDedicatedEntryPoint:
 
 @pytest.mark.django_db
 class TestCreateRangeFacadeStaysLiveFire:
-    @pytest.fixture
-    def user(self, db):
-        return User.objects.create_user(username="purpose@example.com", email="purpose@example.com")
-
     def test_default_launch_binds_live_fire(self, settings, user, make_agent, hydratable_scenario):
         from engine.models import Range as EngineRange
 

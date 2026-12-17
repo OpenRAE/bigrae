@@ -298,3 +298,82 @@ class TestIdentityIsRetryStable:
             digest=canonical_payload_digest(second),
         )
         assert identity == replay
+
+
+@pytest.mark.parametrize(
+    "change,message",
+    [
+        ("not-list", "must be a list"),
+        ("not-object", "must be an object"),
+        ("duplicate", "duplicate uuid"),
+        ("overflow", "more than"),
+    ],
+)
+def test_ready_members_preserve_closed_bounds_and_unique_identity(change, message):
+    """The public ready-result parser rejects malformed and ambiguous guest lists."""
+    from shared.operation_result_payloads import MAX_RAES_MEMBERS
+
+    member = {
+        "uuid": "worker",
+        "name": "node",
+        "os_type": "linux",
+        "private_ip": "10.0.0.2",
+        "instance_id": "vm",
+        "subnet_name": "lan",
+        "participant_access_channels": [],
+        "participant_access_usernames": {},
+    }
+
+    def parse(members):
+        return parse_result_payload(
+            "raes-range",
+            "provision",
+            step=ResultStep.RAES_TERMINAL_READY,
+            payload={"raes_status": RAES_STATE_SUCCEEDED, "members": members},
+        )
+
+    assert parse([member])["members"] == [member]
+    invalid = {
+        "not-list": {},
+        "not-object": [None],
+        "duplicate": [member, member],
+        "overflow": [dict(member, uuid=str(index)) for index in range(MAX_RAES_MEMBERS + 1)],
+    }
+    with pytest.raises(OperationResultError, match=message):
+        parse(invalid[change])
+
+
+class TestReadyVpnAccess:
+    """The owner-free OpenVPN realization rides the terminal result (#2030)."""
+
+    _REALIZATION = {
+        "generation": _OPERATION_ID,
+        "target_ref": "provision.node.kali#0",
+        "endpoint": "34.1.2.3",
+        "port": 1194,
+        "secret_ref": "projects/p/secrets/profile",
+    }
+
+    def _parse(self, vpn_access: object) -> dict:
+        return parse_result_payload(
+            "raes-range",
+            "provision",
+            step=ResultStep.RAES_TERMINAL_READY,
+            payload={"raes_status": RAES_STATE_SUCCEEDED, "members": [], "vpn_access": vpn_access},
+        )
+
+    def test_a_realization_is_parsed_into_the_result(self):
+        assert self._parse(dict(self._REALIZATION))["vpn_access"] == self._REALIZATION
+
+    @pytest.mark.parametrize(
+        "vpn_access",
+        [
+            pytest.param({**_REALIZATION, "owner_user_id": 7}, id="carries-ownership"),
+            pytest.param({**_REALIZATION, "port": 0}, id="invalid-port"),
+            pytest.param({**_REALIZATION, "target_ref": "kali"}, id="invalid-target"),
+            pytest.param("profile", id="not-an-object"),
+        ],
+    )
+    def test_a_malformed_realization_is_refused(self, vpn_access):
+        with pytest.raises(OperationResultError, match="vpn_access"):
+            self._parse(vpn_access)

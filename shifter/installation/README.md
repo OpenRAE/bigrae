@@ -1,39 +1,46 @@
 # installation
 
-This package validates the root Shifter installation config, `shifter.yaml`.
+This reference describes the BigRAE installation parser and its contributor commands.
+For operator installation, use [Install on Google Cloud](../../docs/getting-started/install-gcp.md)
+or [Deploy BigRAE on AWS](../../docs/dev/aws-deployment.md).
 
-`shifter.yaml` is a user-authored file at the repository root. It selects one
+`bigrae-config` and `bigrae.yaml` are the current names.
+`shifter-config` and `shifter.yaml` remain compatibility aliases.
+Conflicting root configuration files are rejected.
+The `.shifter.yaml` operations policy is a separate file.
+
+`bigrae.yaml` is a user-authored file at the repository root. It selects one
 backend bundle and provides deployment-level settings. The installation package
 is the authoritative parser for that file.
 
-## AWS EKS lifecycle
+## AWS lifecycle
 
-The canonical AWS platform package is the shared Helm chart on EKS. After
-validating `backend: aws`, deploy through the typed bundle entrypoint:
-
-```console
-./scripts/bootstrap/deploy.py eks-deploy --config shifter.yaml \
-  --images .shifter/images.json --profile operator
-```
-
-The images JSON contains attested `repository@sha256:<digest>` identities, not
-tags. Teardown is explicit and scoped to the isolated EKS root:
+The canonical AWS platform package is the shared Helm chart on EKS. An AWS
+deployment installs from a published release and a deployment input bundle
+that holds `bigrae.yaml` (ADR-073):
 
 ```console
-./scripts/bootstrap/deploy.py eks-teardown --config shifter.yaml --profile operator
+./scripts/bootstrap/deploy.py aws-deploy --store s3://<config-bucket> --profile <deploy-profile>
+./scripts/bootstrap/deploy.py aws-destroy --store s3://<config-bucket> --confirm <environment> --profile <deploy-profile>
 ```
+
+See [Deploy BigRAE on AWS](../../docs/dev/aws-deployment.md).
 
 ## Supported Backends
 
 | Backend | Profiles | Required secrets | Settings validation |
 | --- | --- | --- | --- |
-| `aws` | `prod`, `dev`, `proof` | `django_secret_key`, `db_password` | Closed model: `region` (required). |
-| `gcp` | `prod`, `dev` | `django_secret_key` | Any mapping (provisional until #729). |
+| `aws` | `prod`, `dev` | `django_secret_key`, `db_password` | Closed model: `region` (required). |
+| `gcp` | `prod`, `dev` | `django_secret_key` | Closed model: `project_id` and `region` (required), plus the optional deployment-input blocks below. |
 
 Both the `aws` (#728) and `gcp` (#729) entries validate their `settings` against a closed
 model and each secret reference against a machine-readable grammar; unknown keys fail fast.
-For AWS, `region` is required (`proof` is an internal new-tenant readiness tier alongside
-`prod`/`dev`). For GCP, `project_id` and `region` are required.
+For AWS, `region` is required. For GCP, `project_id` and `region` are required.
+
+The experimental `onprem/dedicated` contract recognizes settings and release data only.
+It has no runtime capabilities, deploy command, or qualified support.
+See the [dedicated contract reference](../../docs/technical/dev/onprem-installation-contract.md)
+and [local validation guide](../../docs/how-to/validate-onprem-contract.md).
 
 ### GCP settings
 
@@ -41,52 +48,48 @@ For AWS, `region` is required (`proof` is an internal new-tenant readiness tier 
 | --- | --- | --- |
 | `project_id` | yes | GCP project id (6-30 chars, a lowercase letter then lowercase letters/digits/hyphens, no trailing hyphen). |
 | `region` | yes | GCP region/location, for example `us-central1`. |
+| `range_cells` | no | GCE range-cell placement: `backend` (`gce` default or `gdc`), `zone`, `zones`, `project_id`, `host_identity_pool_size`, `private_google_access`, and `image_key_profiles` (32,768 bytes maximum). |
+| `participant_openvpn` | no | `enabled` (default `false`) deploys the shared participant OpenVPN pool. |
+| `ctf_content_bucket` | no | The private CTF content bucket name. |
+| `operator_bootstrap` | no | The first Identity Platform operator: `enabled` (default `true`), `admin_email`, `admin_password_secret_ref` (`projects/<project>/secrets/<id>`), `staff_emails`, and `superuser_emails`. `enabled` requires `admin_email`. |
+| `post_deploy_smoke` | no | `user_email`: the existing portal account for the advisory post-deploy smoke. Empty skips the smoke. |
+| `release_trust` | no | `github_repository_id` and `github_owner_id`: the numeric IDs of the repository that signs the release provenance. The GitHub-less deploy requires it. |
+
+The deployment-input blocks hold the GCP deploy inputs that GitHub variables and
+secrets held before #2571 (`settings_gcp_deploy.py`). The GCP deploy command
+(`scripts/bootstrap/deploy.py gcp-deploy`) projects them onto the runtime
+environment and the platform Terraform values. The values are public
+identifiers or secret references, never secret values.
 
 The GCP `django_secret_key` reference must be a Google Secret Manager resource name
 (`projects/<project>/secrets/<name>/versions/<version>`), a GitHub Actions secret name, an
 environment variable, or the literal `prompt`.
 
-`range_egress` is the shared, cross-backend egress policy (see [Render](#render)); it is
-validated the same way for every backend and is not part of a backend's own settings model.
-`model_access` is also cross-backend. Its catalog is checked against the generated
-canonical v1 schema and bundled canonical semantic validator, then normalized before
-rendering. It remains disabled until its runtime consumers are deployed.
-
-### GCP model broker package
-
-`settings.model_broker` defaults to `{enabled: false}`. Enabling requires the
-complete private transport and dedicated model-project inventory described in
-[the deployment package](../../docs/architecture/model-access/gcp-packaging.md).
-The installer validates the closed block and projects applied Terraform output
-into the canonical chart. TLS values stay in separately managed versioned
-Secrets. The broker receives its own runtime role and mounted catalog, without
-portal/worker secrets. M06 supplies infrastructure; executable, admission and
-live qualification milestones must land before enablement.
-
+`range_egress` is the shared cross-backend egress policy (see [Render](#render)). Validation is the same for every backend. It is separate from backend-specific settings.
 ## Config File
 
 Start from one of the checked examples:
 
 ```bash
-cp shifter/installation/examples/aws.yaml shifter.yaml
-uv run --project shifter/installation shifter-config validate shifter.yaml
+cp shifter/installation/examples/aws.yaml bigrae.yaml
+uv run --project shifter/installation bigrae-config validate bigrae.yaml
 ```
 
 Use `examples/gcp.yaml` for GCP.
 
 ## Init
 
-`shifter-config init` scaffolds a starting `shifter.yaml` from the checked example
+`bigrae-config init` scaffolds a starting `bigrae.yaml` from the checked example
 for a backend, so you begin from a valid, backend-shaped config instead of a blank
 file. It is local-only: it copies committed example text, authenticates to nothing,
 writes no secrets, and touches no cloud API.
 
 ```bash
 # List the backends that ship an example.
-uv run --project shifter/installation shifter-config init
+uv run --project shifter/installation bigrae-config init
 
-# Scaffold ./shifter.yaml for a backend (add --force to overwrite an existing file).
-uv run --project shifter/installation shifter-config init --backend aws
+# Scaffold ./bigrae.yaml for a backend (add --force to overwrite an existing file).
+uv run --project shifter/installation bigrae-config init --backend aws
 ```
 
 Edit the scaffolded file, then run `doctor` to validate it.
@@ -118,7 +121,7 @@ the value must be supplied during deployment.
 Run validation from the repository root:
 
 ```bash
-uv run --project shifter/installation shifter-config validate shifter.yaml
+uv run --project shifter/installation bigrae-config validate bigrae.yaml
 ```
 
 The command exits `0` when the config is valid. It exits `1` and prints all
@@ -145,8 +148,8 @@ Validation messages are path-based and do not echo rejected input values.
 
 ## Doctor
 
-`shifter-config doctor` validates the selected backend before infrastructure is
-applied. Where `validate` checks only the shape of `shifter.yaml`, `doctor` runs the
+`bigrae-config doctor` validates the selected backend before infrastructure is
+applied. Where `validate` checks only the shape of `bigrae.yaml`, `doctor` runs the
 checks the selected backend bundle *declares* (required tools on PATH, secret
 references, generated-output classification, owned repository paths, and the bundle's
 credential-free validation checks) and, opt-in, read-only health probes. It adds no
@@ -156,13 +159,13 @@ metadata.
 ```bash
 # Local-only checks (default): config, tools, secret references, and the backend's
 # non-mutating validation checks. No network, no cloud calls.
-uv run --project shifter/installation shifter-config doctor shifter.yaml
+uv run --project shifter/installation bigrae-config doctor bigrae.yaml
 
 # Also run read-only health probes of the deployment endpoint.
-uv run --project shifter/installation shifter-config doctor shifter.yaml --checks cloud
+uv run --project shifter/installation bigrae-config doctor bigrae.yaml --checks cloud
 
 # Machine-readable report.
-uv run --project shifter/installation shifter-config doctor shifter.yaml --json
+uv run --project shifter/installation bigrae-config doctor bigrae.yaml --json
 ```
 
 Each check is labelled by side-effect tier:
@@ -182,66 +185,65 @@ runtime health gates.
 
 ## Render
 
-`shifter-config render` turns the validated `settings.range_egress` policy into
-the provider-specific Terraform bridge variables for the config's backend, so
-the deployed firewall rules are generated from `shifter.yaml` rather than
-hand-copied into a second allowlist (ADR-017-R4, issue #958).
+`bigrae-config render` projects validated `settings.range_egress` into the selected backend's Terraform bridge variables. Firewall rules come from `bigrae.yaml`, without a second hand-copied allowlist (ADR-017-R4, issue #958).
 
 ```bash
 # AWS: emits `victim_allowed_cidrs = [...]`
-uv run --project shifter/installation shifter-config render shifter.yaml \
+uv run --project shifter/installation bigrae-config render bigrae.yaml \
   --output platform/terraform/environments/<env>/range/victim_allowed_cidrs.auto.tfvars
 
 # GCP: emits `range_egress_mode` + `range_egress_allowed_cidrs`
-uv run --project shifter/installation shifter-config render shifter.yaml \
-  --output platform/terraform/gcp/environments/gcp-dev/range_egress.auto.tfvars
+uv run --project shifter/installation bigrae-config render bigrae.yaml \
+  --output /private/staging/range_egress.auto.tfvars
 ```
 
-The backend is read from `shifter.yaml`; the renderer emits the matching bridge
+The GCP deploy command runs this render itself into its private var files, so a
+GCP deploy needs no manual render.
+
+The backend is read from `bigrae.yaml`; the renderer emits the matching bridge
 variables. Without `--output` the rendered tfvars is written to stdout. The
 command exits `1` and prints the same sanitized issues as `validate` when the
 config is invalid. See
 [`docs/architecture/range-egress-ip-allowlist.md`](../../docs/architecture/range-egress-ip-allowlist.md)
 for the full operator workflow.
 
-### Model-access artifact
-
-`settings.model_access` has a closed envelope: `enabled` and an optional
-`catalog`. An enabled envelope requires a complete catalog and valid canonical
-digest. Catalogs contain provider, project/account, identity, quota, price, and
-policy references; they never contain credential values.
-
-Render the catalog body to its protected mounted artifact separately from the
-runtime environment:
-
-```bash
-uv run --project shifter/installation shifter-config render-model-access-catalog \
-  shifter.yaml --output /protected/staging/catalog.json
-uv run --project shifter/installation shifter-config render-model-access-env \
-  shifter.yaml --output /protected/staging/model-access.env
-```
-
-The environment output carries only activation, the fixed runtime mount path
-`/etc/shifter/model-access/catalog.json`, and the expected SHA-256 digest. The
-deployment layer owns mounting the protected artifact at that path. The portal
-reparses the file and refuses startup on shape, version, digest, or size
-mismatch. The complete disabled example and deterministic allocation vectors
-live under `docs/architecture/model-access/`.
-
 ## Runtime Inventory
 
 Check the checked-in runtime-env inventory from the repository root:
 
 ```bash
-uv run --project shifter/installation shifter-config runtime-inventory --check
+uv run --project shifter/installation bigrae-config runtime-inventory --check
 ```
 
 The runtime-inventory check compares file paths and env-key names only. It
-does not print values. Today it guards the GCP static runtime env, keeps the
-tracked generated runtime stub assignment-free, records the generated renderer
-key contract, and documents the boundary between the public `shifter.yaml`
-installation config, the checked-in `.shifter.yaml` MCP ops policy, and
-gitignored local `.env` files.
+does not print values. It checks committed GCP chart values and rejects committed values for renderer-owned runtime keys. It records the generated renderer key contract. It distinguishes public `bigrae.yaml` installation inputs, the checked-in `.shifter.yaml` operations policy, and gitignored local `.env` files.
+
+## GCP Release Manifest
+
+`bigrae-config gcp-release-manifest` writes one built revision's `bigrae.gcp-release.v1` manifest to standard output. It includes the version, source revision, chart version, and exact `repository@sha256` image identities. Images are `portal`, `provisioner`, `guacd`, `guacamole-client`, and `openvpn`. The release workflow and the CI deploy write it; the GCP deploy
+command reads it. The command opens no output file. Use a shell redirect to
+write the manifest to a file.
+
+Each `--base-image ROLE=REPOSITORY@sha256:DIGEST` adds the exact guest image
+that tenants import for one role (`kali`, `ubuntu`, `dc`). The manifest names
+all three roles or none. `--authorization-model-stdin` reads the OpenFGA
+authorization model from standard input. The release workflow takes the newest
+published guest images and verifies their build provenance before it writes the
+manifest (#2668).
+
+```bash
+uv run --project shifter/installation bigrae-config gcp-release-manifest \
+  --version 1.2.3 --source-revision <40-hex revision> --chart-version <chart version> \
+  --image portal=<registry>/portal@sha256:<digest> \
+  --image provisioner=<registry>/provisioner@sha256:<digest> \
+  --image guacd=<registry>/guacd@sha256:<digest> \
+  --image guacamole-client=<registry>/guacamole-client@sha256:<digest> \
+  --image openvpn=<registry>/openvpn@sha256:<digest> \
+  --base-image kali=<registry>/gce-kali@sha256:<digest> \
+  --base-image ubuntu=<registry>/gce-ubuntu@sha256:<digest> \
+  --base-image dc=<registry>/gce-dc@sha256:<digest> \
+  > release.json
+```
 
 ## Backend Bundle Contract
 
@@ -268,17 +270,15 @@ internal whitespace.
 
 ## Published Contract
 
-The contract is published as a committed, versioned JSON artifact under
-`published_contract/` so downstream backend-bundle authors and tooling can build
-against it without reading Shifter internals (issue #1323). `publication.py`
+The versioned JSON contract is committed under `published_contract/`. Backend-bundle authors and tools can use it without reading Shifter internals (issue #1323). `publication.py`
 generates the artifact from `contract.py` and `registry.py`; it is never hand-edited.
 
 ```bash
 # Regenerate the committed artifact from the code.
-uv run --project shifter/installation shifter-config contract export
+uv run --project shifter/installation bigrae-config contract export
 
 # Fail on drift, unversioned breaking changes, or non-conformant backends.
-uv run --project shifter/installation shifter-config contract check
+uv run --project shifter/installation bigrae-config contract check
 ```
 
 The `installation` test lane enforces the same three gates: drift (committed artifact
@@ -305,13 +305,15 @@ express), so a bundle it accepts is one the internal contract accepts too.
 | `registry.py` | Supported backend bundle registry. |
 | `settings_aws.py` | Closed AWS operator settings model and secret-reference grammar. |
 | `settings_gcp.py` | Closed GCP operator settings model. |
+| `settings_gcp_deploy.py` | Closed GCP deployment-input settings and their runtime and Terraform projections. |
+| `gcp_release.py` | GCP release manifest model, parser, and writer. |
 | `publication.py` | Generate and check the published, versioned contract artifact. |
 | `runtime_inventory.py` | Runtime config surface inventory and env-key drift checker. |
 | `runtime_inventory_aws.py` | AWS backend runtime-env key inventories (required, renderer-owned, provisioner-forwarded). |
 | `runtime_inventory_gcp.py` | GCP backend runtime-env key inventories. |
-| `cli.py` | `shifter-config init`, `validate`, `doctor`, `render`, `runtime-inventory`, and `contract`. |
+| `cli.py` | `bigrae-config init`, `validate`, `doctor`, `render`, `runtime-inventory`, `contract`, and `gcp-release-manifest`. |
 | `doctor.py` | Backend-aware `doctor` executor: tier-classified checks over the selected bundle. |
-| `scaffold.py` | `init` scaffolding: copy a checked example to a starting `shifter.yaml`. |
+| `scaffold.py` | `init` scaffolding: copy a checked example to a starting `bigrae.yaml`. |
 | `render.py` | Render `settings.range_egress` into provider Terraform bridge tfvars. |
 | `errors.py` | Sanitized validation issue model. |
 | `published_contract/` | Committed contract artifact, frozen per-version snapshots, and migration notes. |

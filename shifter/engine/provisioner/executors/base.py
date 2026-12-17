@@ -34,7 +34,7 @@ class ExecutorConnectionError(ExecutorError):
 class ExecutorCommandError(ExecutorError):
     """Raised when a command fails (non-zero exit code)."""
 
-    def __init__(self, message: str, exit_code: int = -1, stderr: str = ""):
+    def __init__(self, message: str, exit_code: int = -1, stderr: str = "") -> None:
         self.exit_code = exit_code
         self.stderr = stderr
         super().__init__(f"{message} (exit_code={exit_code})")
@@ -42,6 +42,15 @@ class ExecutorCommandError(ExecutorError):
 
 class ExecutorTimeoutError(ExecutorError):
     """Raised when an operation times out."""
+
+
+class GuestReadinessTimeoutError(ExecutorTimeoutError):
+    """A guest's management transport never became ready.
+
+    The message is authored: the wait and one fixed category of the last probe
+    failure, never an address or raw transport output, so it may cross the
+    operation-result boundary for triage.
+    """
 
 
 # =============================================================================
@@ -126,6 +135,53 @@ class CommandExecutor(Protocol):
         document_name: str = "AWS-RunShellScript",
     ) -> bool:
         """Reboot the target and wait for it to accept commands again."""
+        ...
+
+
+@runtime_checkable
+class StreamingCommandExecutor(Protocol):
+    """Optional guest port: run a script whose stdin streams from a local file.
+
+    Feeds ``stdin_prefix`` and then the bytes of ``stdin_path`` to the script's
+    stdin with constant memory, so a payload of any size can travel over the
+    authenticated guest channel (ADR-032-R9). Transports that cannot stream do
+    not implement it, and callers fail closed.
+    """
+
+    def run_command_streaming(
+        self,
+        instance_id: str,
+        script: str,
+        *,
+        stdin_path: str,
+        stdin_prefix: str = "",
+        timeout_seconds: int = 300,
+        document_name: str = "AWS-RunShellScript",
+    ) -> CommandResult:
+        """Execute ``script`` with ``stdin_prefix`` + the file's bytes on stdin."""
+        ...
+
+
+@runtime_checkable
+class FileOutputCommandExecutor(Protocol):
+    """Optional guest port: run a script and write its bounded stdout to a local file.
+
+    The guest is untrusted, so the transport stops the copy when the output
+    exceeds ``max_bytes`` or the deadline passes. Transports that cannot copy
+    output to a file do not implement it, and callers fail closed.
+    """
+
+    def run_command_to_file(
+        self,
+        instance_id: str,
+        script: str,
+        *,
+        output_path: str,
+        max_bytes: int,
+        timeout_seconds: int = 300,
+        document_name: str = "AWS-RunShellScript",
+    ) -> int:
+        """Execute ``script``, write its stdout to ``output_path``, and return the exit status."""
         ...
 
 

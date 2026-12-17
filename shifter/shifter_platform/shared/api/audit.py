@@ -1,4 +1,4 @@
-"""Staff-session-only read API for durable audit events."""
+"""Native policy audit reads for the administration API."""
 
 from __future__ import annotations
 
@@ -7,24 +7,25 @@ from datetime import datetime
 
 from django.db.models import QuerySet
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.request import Request
-from rest_framework.views import APIView
+from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.response import Response
 
-from shared.api.permissions import IsStaffSession
+from shared.api.permissions import IsAuthenticatedSessionOrApiToken
+from shared.api.principals import authenticated_credential
 from shared.api_tokens.authentication import ApiTokenAuthentication
-from shared.audit import AuditAction, AuditEntityType, audit_log_from_request
+from shared.audit import (
+    AuditAction,
+    AuditEntityType,
+    AuditTarget,
+    audit_log_from_request,
+)
+from shared.audit.query import authorized_audit_events
+from shared.authorization import AuthorizationProviderBindingError, configured_authorization_provider
 from shared.models import AuditLog
 
 logger = logging.getLogger(__name__)
-
-# Bearer-first, fail-closed authentication chain (matches the Administer surface).
-# ApiTokenAuthentication runs first so an invalid or revoked ``shf_`` bearer
-# credential is rejected outright and never falls through to the session; a valid
-# platform token authenticates as an ApiToken principal, which the session-only
-# permission then rejects. The audit read is deliberately not token-capable.
-_AUDIT_AUTHENTICATION = [ApiTokenAuthentication, SessionAuthentication]
 
 # Validated query parameter -> AuditLog queryset lookup. Exact scalar filters over
 # indexed fields; the time bounds map to the timestamp range.
@@ -34,6 +35,7 @@ _AUDIT_FILTERS = {
     "action": "action",
     "actor_type": "actor_type",
     "actor_id": "actor_id",
+    "actor_principal_uuid": "actor_principal_uuid",
     "request_id": "request_id",
     "from_date": "timestamp__gte",
     "to_date": "timestamp__lte",
@@ -59,6 +61,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "action",
             "actor_type",
             "actor_id",
+            "actor_principal_uuid",
             "timestamp",
             "previous_state",
             "new_state",
@@ -88,6 +91,7 @@ class AuditLogQuerySerializer(serializers.Serializer):
     action = serializers.CharField(required=False, allow_blank=True, max_length=20)
     actor_type = serializers.CharField(required=False, allow_blank=True, max_length=10)
     actor_id = serializers.IntegerField(required=False, min_value=0)
+    actor_principal_uuid = serializers.UUIDField(required=False)
     request_id = serializers.CharField(required=False, allow_blank=True, max_length=64)
     from_date = serializers.DateTimeField(required=False)
     to_date = serializers.DateTimeField(required=False)
@@ -101,52 +105,18 @@ class AuditLogQuerySerializer(serializers.Serializer):
         return attrs
 
 
-class IsStaffAuditSession(permissions.BasePermission):
-    """Admit staff browser sessions and audit every denial.
-
-    The staff/superuser session-only authority decision is the canonical
-    :class:`IsStaffSession` rule (no second staff-authority rule); this class only
-    adds denied-read auditing on top so a rejected audit-read is itself recorded.
-    """
-
-    message = IsStaffSession.message
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        allowed = IsStaffSession().has_permission(request, view)
-        if not allowed:
-            try:
-                audit_log_from_request(
-                    request,
-                    entity_type=AuditEntityType.CONFIG,
-                    entity_id=0,
-                    action=AuditAction.ACCESS_DENIED,
-                    context=f"Permission denied: {type(view).__name__} - audit read requires staff session",
-                )
-            except Exception:
-                logger.exception("Failed to record denied audit-read request")
-        return allowed
-
-
-# The published contract advertises only the credential the endpoint accepts.
-# The runtime authenticates bearer-first purely to fail closed (see
-# ``_AUDIT_AUTHENTICATION``), but ``IsStaffAuditSession`` rejects every token
-# principal, so the OpenAPI security requirement is session-cookie only rather
-# than listing ApiTokenAuth as an accepted alternative. ``extend_schema(auth=...)``
-# is passed through verbatim as the operation's ``security`` list (drf-spectacular
-# openapi.py), so it must be security-requirement objects; the stub types the
-# parameter narrowly as ``Sequence[str]``, hence the argument-type ignores below.
-_AUDIT_SCHEMA_AUTH: list[dict[str, list[str]]] = [{"cookieAuth": []}]
+_POLICY_AUDIT_SCHEMA_AUTH: list[dict[str, list[str]]] = [{"ApiTokenAuth": []}, {"cookieAuth": []}]
 
 
 @extend_schema_view(
-    list=extend_schema(parameters=[AuditLogQuerySerializer], auth=_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
-    retrieve=extend_schema(auth=_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
+    list=extend_schema(parameters=[AuditLogQuerySerializer], auth=_POLICY_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
+    retrieve=extend_schema(auth=_POLICY_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
 )
-class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
-    """List and retrieve audit events with the existing filter surface."""
+class PolicyAuditLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """List and retrieve audit events under current native policy."""
 
-    authentication_classes = _AUDIT_AUTHENTICATION
-    permission_classes = [IsStaffAuditSession]
+    authentication_classes = [ApiTokenAuthentication, SessionAuthentication]
+    permission_classes = [IsAuthenticatedSessionOrApiToken]
     serializer_class = AuditLogSerializer
     # Opt out of the global SearchFilter/OrderingFilter: this endpoint defines no
     # truthful search or ordering fields, so the generated contract must not
@@ -154,12 +124,36 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     # actor/entity/time/action filters below are the authoritative search surface.
     filter_backends: list[object] = []
 
+    def handle_exception(self, exc: Exception) -> Response:
+        """Record denied-read evidence before the shared error envelope."""
+        if isinstance(exc, PermissionDenied):
+            try:
+                audit_log_from_request(
+                    self.request,
+                    AuditTarget(AuditEntityType.CONFIG, 0, type(self).__name__),
+                    action=AuditAction.ACCESS_DENIED,
+                    context="Permission denied: audit read",
+                )
+            except Exception:
+                logger.exception("Failed to record denied audit-read request")
+        return super().handle_exception(exc)
+
+    def _base_queryset(self) -> QuerySet[AuditLog]:
+        try:
+            return authorized_audit_events(authenticated_credential(self.request), configured_authorization_provider())
+        except AuthorizationProviderBindingError:
+            raise _AuditUnavailable() from None
+        # AuditReadDenied is a ValueError.
+        except ValueError:
+            raise PermissionDenied("Audit read denied") from None
+
     def get_queryset(self) -> QuerySet[AuditLog]:
+        """Validate filters and apply them to the principal's authorized events."""
         query = AuditLogQuerySerializer(data=self.request.query_params)
         query.is_valid(raise_exception=True)
         data = query.validated_data
 
-        queryset = AuditLog.objects.all()
+        queryset = self._base_queryset()
         for parameter, field in _AUDIT_FILTERS.items():
             if parameter not in data:
                 continue
@@ -172,3 +166,11 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
         # Deterministic ordering: newest first, tie-broken by id so pages are
         # stable when rows share a timestamp.
         return queryset.order_by("-timestamp", "-id")
+
+
+class _AuditUnavailable(APIException):
+    """Safe fail-closed response when the policy evaluator cannot be bound."""
+
+    status_code = 503
+    default_detail = "Audit read unavailable"
+    default_code = "authorization_unavailable"

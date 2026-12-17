@@ -30,6 +30,14 @@ export type NavAudience = "participant" | "organizer" | "both" | "system";
 
 export type NavGroupName = "Participate" | "Operate" | "Author" | "Administer";
 
+/** Event mode that shows an entry; an entry without one shows in every event. */
+export type NavEventMode = "solo" | "team";
+
+/** Advisory event presentation facts for nav filtering (not authorization). */
+export interface NavContext {
+  readonly teamMode: boolean;
+}
+
 /**
  * Advisory permission policy keys. The shell maps each to bootstrap flags in
  * `isNavEntryVisible`; the backend endpoints remain the authority.
@@ -40,7 +48,12 @@ export type PermissionPolicy =
   | "ctf_organizer"
   | "ctf_admin"
   | "ctf_participant"
-  | "staff";
+  | "adapter_admin"
+  | "account_admin"
+  | "platform_admin"
+  | "audit_admin"
+  | "operations_inspection"
+  | "lease_admin";
 
 export type NavIconKey =
   | "home"
@@ -50,6 +63,7 @@ export type NavIconKey =
   | "trophy"
   | "users"
   | "help-circle"
+  | "inbox"
   | "boxes"
   | "bot"
   | "shield"
@@ -84,6 +98,8 @@ export interface NavEntry {
   readonly iconKey: NavIconKey;
   /** Optional active range/event context this surface reads. */
   readonly activeContext?: "range" | "event";
+  /** Optional event mode that shows this entry (advisory, #2968). */
+  readonly eventMode?: NavEventMode;
   /** True when the entry links to a legacy Django route via full-page nav. */
   readonly external?: boolean;
   /** Optional nested/contextual entries. */
@@ -107,6 +123,7 @@ interface EntrySpec {
   permissionPolicy: PermissionPolicy;
   audience: NavAudience;
   activeContext?: "range" | "event";
+  eventMode?: NavEventMode;
   external?: boolean;
   children?: EntrySpec[];
 }
@@ -130,6 +147,7 @@ function toEntry(mode: UxMode, group: NavGroupName, spec: EntrySpec): NavEntry {
     routePath: spec.routePath,
     iconKey: spec.iconKey,
     ...(spec.activeContext ? { activeContext: spec.activeContext } : {}),
+    ...(spec.eventMode ? { eventMode: spec.eventMode } : {}),
     ...(spec.external ? { external: true } : {}),
     ...(spec.children ? { children: spec.children.map((child) => toEntry(mode, group, child)) } : {}),
   };
@@ -172,8 +190,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { surface: "Event Home", routeName: "ctf:dashboard", purpose: "Event entry point with current participant state.", routePath: "/ctf/", iconKey: "home", activeContext: "event" },
       { surface: "Challenges", routeName: "ctf:challenges", purpose: "Browse available challenges and progression.", routePath: "/ctf/challenges/", iconKey: "flag" },
       { surface: "Range", routeName: "ctf:range", purpose: "Access range status and participant resources.", routePath: "/ctf/range/", iconKey: "server", activeContext: "range" },
-      { surface: "Scoreboard", routeName: "ctf:scoreboard", purpose: "Compare event scoring and rank.", routePath: "/ctf/scoreboard/", iconKey: "trophy" },
+      { surface: "Scoreboard", routeName: "ctf:scoreboard", purpose: "Compare event scoring and rank.", routePath: "/ctf/scoreboard/", iconKey: "trophy", eventMode: "solo" },
+      { surface: "Individual scoreboard", routeName: "ctf:individual_scoreboard", purpose: "Compare participant rank in a team-mode event.", routePath: "/ctf/individual-scoreboard/", iconKey: "trophy", eventMode: "team" },
+      { surface: "Team scoreboard", routeName: "ctf:team_scoreboard", purpose: "Compare team rank in a team-mode event.", routePath: "/ctf/team-scoreboard/", iconKey: "trophy", eventMode: "team" },
       { surface: "Team", routeName: "ctf:team", purpose: "Inspect team membership and status.", routePath: "/ctf/team/", iconKey: "users" },
+      { surface: "Inbox", routeName: "ctf:participant_inbox", purpose: "Read and acknowledge event messages.", routePath: "/ctf/inbox/", iconKey: "inbox", activeContext: "event" },
       { surface: "Help", routeName: "ctf:help", purpose: "Get CTF-specific help.", routePath: "/ctf/help/", iconKey: "help-circle" },
     ],
   ),
@@ -183,16 +204,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     { audience: "organizer", permissionPolicy: "authenticated", ownerApp: "mission_control", external: true },
     [
       { surface: "Overview", routeName: "home", ownerApp: "config", purpose: "Role-aware operational dashboard.", routePath: "/", iconKey: "layout-dashboard", external: false },
+      { surface: "Access credentials", routeName: "access_credentials", ownerApp: "management", purpose: "Manage personal tokens and independent service identities.", routePath: "/access-credentials/", iconKey: "key-round", external: false },
       { surface: "Ranges", routeName: "mission_control:dashboard", purpose: "Launch and monitor ranges.", routePath: "/mission-control/", iconKey: "server", activeContext: "range", external: false },
       { surface: "CTF Events", routeName: "ctf:admin_dashboard", ownerApp: "ctf", permissionPolicy: "ctf_admin", purpose: "Monitor and manage CTF operations.", routePath: "/ctf/admin/", iconKey: "flag", activeContext: "event", external: false },
       {
         surface: "Assets",
         routeName: "mission_control:agents",
-        purpose: "Operational resources: agents, NGFW, credentials.",
+        purpose: "Operational resources: agents, files, NGFW, credentials.",
         routePath: "/mission-control/agents/",
         iconKey: "boxes",
         children: [
           { surface: "Agents", routeName: "mission_control:agents", purpose: "Inspect or delete available agents.", routePath: "/mission-control/agents/", iconKey: "bot", external: false },
+          { surface: "Files", routeName: "mission_control:files", purpose: "Upload and manage named adapter files.", routePath: "/mission-control/files/", iconKey: "scroll-text", external: false },
           { surface: "NGFW", routeName: "mission_control:ngfw_list", purpose: "List NGFW instances.", routePath: "/mission-control/ngfw/", iconKey: "shield", external: false },
           { surface: "Credentials", routeName: "mission_control:credentials", purpose: "List reusable credentials.", routePath: "/mission-control/credentials/", iconKey: "key-round", external: false },
         ],
@@ -226,27 +249,28 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   makeGroup(
     "Administer",
     "operator",
-    { audience: "organizer", permissionPolicy: "staff", ownerApp: "management" },
+    { audience: "organizer", permissionPolicy: "platform_admin", ownerApp: "management" },
     [
       {
-        surface: "Users",
+        surface: "Platform",
         routeName: "administer:users",
-        purpose: "Manage users and access.",
+        purpose: "Manage identities, policy, credentials, audit, and platform settings.",
         routePath: "/administer",
         iconKey: "user-cog",
         external: false,
       },
       // Organization/workspace admin console (#1938, PLAT-231). First-class entry the per-capability org/workspace admin
-      // slices (PLAT-232–240) hang off; staff-gated like the rest of the group.
+      // slices (PLAT-232–240) hang off; visibility follows live policy decisions.
       {
-        surface: "Organization",
+        surface: "Accounts",
         routeName: "administer:organization",
         purpose: "Administer organizations and workspaces.",
-        routePath: "/administer/organization",
+        routePath: "/administer/accounts",
+        permissionPolicy: "account_admin",
         iconKey: "boxes",
         external: false,
       },
-      // Administrator audit / activity history (#1947, PLAT-240). Deployment-global, staff-only read over shared.audit; a
+      // Administrator audit / activity history (#1947, PLAT-240). Deployment-global policy read over shared.audit; a
       // top-level surface (not workspace-scoped) since the store carries no
       // per-row tenant scope. The /api/v1/audit/ endpoint remains the authority.
       {
@@ -254,6 +278,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         routeName: "administer:audit",
         purpose: "Search and filter administrative activity history.",
         routePath: "/administer/audit",
+        permissionPolicy: "audit_admin",
         iconKey: "scroll-text",
         external: false,
       },
@@ -270,16 +295,28 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         routeName: "administer:settings",
         purpose: "Read-only platform configuration.",
         routePath: "/administer/settings",
+        permissionPolicy: "lease_admin",
         iconKey: "settings",
         external: false,
       },
-      // Django admin escape hatch: always available, linked as a full-page legacy
-      // handoff and never wrapped or described as a SPA-native workflow.
+      {
+        surface: "Adapters",
+        routeName: "administer:adapters",
+        purpose: "Install content packs and manage your organization’s executable adapters.",
+        routePath: "/administer/adapters",
+        permissionPolicy: "adapter_admin",
+        iconKey: "boxes",
+        external: false,
+      },
+      // Read-only operator inspection in the policy-aware Django admin, linked
+      // as a full-page handoff. The site admits only installation.inspect_operations,
+      // the action behind can_inspect_operations, so the link shows to the same principals.
       {
         surface: "Django Admin",
         routeName: "admin:index",
-        purpose: "Full Django administration.",
+        purpose: "Read-only operator inspection of installation records.",
         routePath: "/admin/",
+        permissionPolicy: "operations_inspection",
         iconKey: "shield",
         external: true,
       },
@@ -302,16 +339,32 @@ export function permissionAllows(policy: PermissionPolicy, bootstrap: Bootstrap)
       return bootstrap.permissions.can_administer_ctf;
     case "ctf_participant":
       return bootstrap.permissions.is_ctf_participant;
-    case "staff":
-      return bootstrap.principal.is_staff;
+    case "account_admin":
+      return bootstrap.permissions.can_administer_accounts;
+    case "platform_admin":
+      return bootstrap.permissions.can_administer_platform;
+    case "audit_admin":
+      return bootstrap.permissions.can_read_audit;
+    case "operations_inspection":
+      return bootstrap.permissions.can_inspect_operations;
+    case "lease_admin":
+      return bootstrap.permissions.can_manage_lease_policy;
+    case "adapter_admin":
+      return bootstrap.permissions.can_manage_adapters === true;
     default:
       return false;
   }
 }
 
-/** True when an entry should be shown by its advisory permission policy. */
-export function isNavEntryVisible(entry: NavEntry, bootstrap: Bootstrap): boolean {
-  return permissionAllows(entry.permissionPolicy, bootstrap);
+/** True when an entry's event mode matches the context; no context means a solo event. */
+function eventModeAllows(eventMode: NavEventMode | undefined, context: NavContext | undefined): boolean {
+  if (!eventMode) return true;
+  return (eventMode === "team") === (context?.teamMode ?? false);
+}
+
+/** True when an entry should be shown by its advisory permission policy and event mode. */
+export function isNavEntryVisible(entry: NavEntry, bootstrap: Bootstrap, context?: NavContext): boolean {
+  return permissionAllows(entry.permissionPolicy, bootstrap) && eventModeAllows(entry.eventMode, context);
 }
 
 /**
@@ -319,15 +372,15 @@ export function isNavEntryVisible(entry: NavEntry, bootstrap: Bootstrap): boolea
  * each group's entries (and any children) filtered by advisory visibility, and
  * empty groups dropped.
  */
-export function visibleNavGroups(mode: UxMode, bootstrap: Bootstrap): NavGroup[] {
+export function visibleNavGroups(mode: UxMode, bootstrap: Bootstrap, context?: NavContext): NavGroup[] {
   return NAV_GROUPS.filter((group) => group.mode === mode)
     .map((group) => ({
       ...group,
       entries: group.entries
-        .filter((entry) => isNavEntryVisible(entry, bootstrap))
+        .filter((entry) => isNavEntryVisible(entry, bootstrap, context))
         .map((entry) => ({
           ...entry,
-          children: entry.children?.filter((child) => isNavEntryVisible(child, bootstrap)),
+          children: entry.children?.filter((child) => isNavEntryVisible(child, bootstrap, context)),
         })),
     }))
     .filter((group) => group.entries.length > 0);

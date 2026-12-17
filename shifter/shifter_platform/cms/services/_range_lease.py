@@ -8,23 +8,31 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
-from shared.audit import AuditAction, AuditActorType, AuditEntityType, AuditEvent
+from cms.services._range_destroy import destroy_expired_range
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
+from shared.credentials import CredentialContext, resolve_current_credential
 from shared.enums import RangeSource, ResourceStatus
+from shared.identity_scope import PrincipalRef
 from shared.log_sanitize import safe_log_id
 from shared.mission_control_lease import DEFAULT_EXTENSION_DAYS, MissionControlLeasePolicy
-from workspaces.services import WorkspaceOperation
 
-from ._range_workspace import authorize_range_workspace, authorized_range_workspace_ids
+from ._range_lease_policy import resolve_mission_control_lease_policy
+from ._unified_authorization import require_range_action
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
+
+
+_LEASE_UNAVAILABLE = "Range lease is unavailable"
+_RANGE_NOT_FOUND = "Range not found"
 
 
 def _effective_lease_policy() -> MissionControlLeasePolicy:
@@ -34,18 +42,20 @@ def _effective_lease_policy() -> MissionControlLeasePolicy:
     config composition root (avoids a cms->config import cycle) and tests can
     override the policy with ``@override_settings`` or an injected ``policy``.
     """
-    from django.conf import settings
 
     return settings.MISSION_CONTROL_LEASE_POLICY
 
 
-def _extensions_enabled() -> bool:
+def _extensions_enabled(user: PrincipalRef | CredentialContext | None = None, *, for_update: bool = False) -> bool:
     """Whether the live deployment policy currently admits lease extensions.
 
     This is a live admission switch: it applies to every Mission Control generation
     after a rollout, independent of the per-generation duration snapshots.
     """
-    return _effective_lease_policy().extensions_enabled
+    if user is None:
+        return _effective_lease_policy().extensions_enabled
+    owner = user.principal if isinstance(user, CredentialContext) else user
+    return resolve_mission_control_lease_policy(owner, for_update=for_update).policy.extensions_enabled
 
 
 def _generation_increment(instance: RangeInstance) -> int:
@@ -73,6 +83,11 @@ class RangeLease:
     expires_at: datetime
     maximum_expires_at: datetime
     extension_days: int
+    initial_days: int | None = None
+    maximum_days: int | None = None
+    policy_source: str = ""
+    tenant_revision: int | None = None
+    group_revisions: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -99,6 +114,9 @@ def build_range_lease(
     now: datetime | None = None,
     enforced_deadline: datetime | None = None,
     policy: MissionControlLeasePolicy | None = None,
+    policy_source: str = "deployment",
+    tenant_revision: int = 0,
+    group_revisions: tuple[tuple[int, int], ...] = (),
 ) -> RangeLease:
     """Return the product-authoritative lease for a new range generation.
 
@@ -110,7 +128,13 @@ def build_range_lease(
     if range_source is RangeSource.CTF:
         if enforced_deadline is None or enforced_deadline <= current:
             raise RangeLeaseConflict("CTF range cleanup deadline must be in the future")
-        return RangeLease(enforced_deadline, enforced_deadline, 0)
+        return RangeLease(
+            enforced_deadline,
+            enforced_deadline,
+            0,
+            policy_source="ctf_event",
+            tenant_revision=None,
+        )
     if range_source is not RangeSource.MISSION_CONTROL:
         raise RangeLeaseConflict("Unsupported range source")
     effective = policy or _effective_lease_policy()
@@ -118,16 +142,39 @@ def build_range_lease(
         current + timedelta(days=effective.initial_days),
         current + timedelta(days=effective.maximum_days),
         effective.extension_days,
+        initial_days=effective.initial_days,
+        maximum_days=effective.maximum_days,
+        policy_source=policy_source,
+        tenant_revision=tenant_revision,
+        group_revisions=group_revisions,
     )
 
 
-def _projection(instance: RangeInstance) -> RangeLeaseProjection:
+def build_resolved_mission_control_range_lease(
+    user: User | PrincipalRef,
+    *,
+    now: datetime | None = None,
+    for_update: bool = False,
+) -> RangeLease:
+    """Resolve and build a Mission Control lease with bounded provenance."""
+    resolved = resolve_mission_control_lease_policy(user, for_update=for_update)
+    return build_range_lease(
+        RangeSource.MISSION_CONTROL,
+        now=now,
+        policy=resolved.policy,
+        policy_source=resolved.source,
+        tenant_revision=resolved.tenant_revision,
+        group_revisions=tuple((item.group_id, item.revision) for item in resolved.group_revisions),
+    )
+
+
+def _projection(instance: RangeInstance, *, extensions_enabled: bool | None = None) -> RangeLeaseProjection:
     """Build a lease projection from a fully leased range instance."""
     if instance.expires_at is None or instance.maximum_expires_at is None:
-        raise RangeLeaseConflict("Range lease is unavailable")
+        raise RangeLeaseConflict(_LEASE_UNAVAILABLE)
     can_extend = (
         instance.range_source == RangeSource.MISSION_CONTROL.value
-        and _extensions_enabled()
+        and (_extensions_enabled() if extensions_enabled is None else extensions_enabled)
         and instance.status
         not in {ResourceStatus.DESTROYING.value, ResourceStatus.DESTROYED.value, ResourceStatus.FAILED.value}
         and instance.expires_at > timezone.now()
@@ -141,54 +188,74 @@ def _projection(instance: RangeInstance) -> RangeLeaseProjection:
     )
 
 
-def get_range_lease_projection(instance: RangeInstance) -> RangeLeaseProjection | None:
-    """Return the safe lease projection, or None for a legacy unleased row."""
-    if instance.expires_at is None or instance.maximum_expires_at is None:
-        return None
-    return _projection(instance)
-
-
-def get_mission_control_range_lease(user: User) -> RangeLeaseProjection | None:
+def get_mission_control_range_lease(user: CredentialContext) -> RangeLeaseProjection | None:
     """Return the caller's active Mission Control lease projection."""
-    if getattr(user, "id", None) is None:
+    if not isinstance(user, CredentialContext):
         return None
-    instance = (
-        RangeInstance.objects.filter(user_id=user.id, range_source=RangeSource.MISSION_CONTROL.value)
-        .filter(workspace_id__in=authorized_range_workspace_ids(user, WorkspaceOperation.MANAGE_RANGE))
-        .exclude(status=ResourceStatus.DESTROYING.value)
-        .first()
-    )
-    return get_range_lease_projection(instance) if instance is not None else None
+    instance = _principal_mission_control_range(user, "range.read")
+    if instance is None or instance.expires_at is None or instance.maximum_expires_at is None:
+        return None
+    return _projection(instance, extensions_enabled=_extensions_enabled(user))
 
 
-def extend_mission_control_range(user: User) -> RangeLeaseProjection:
+def extend_mission_control_range(user: CredentialContext) -> RangeLeaseProjection:
     """Advance the caller's active Mission Control lease by one bounded increment."""
-    if getattr(user, "id", None) is None:
-        raise RangeLeaseNotFound("Range not found")
-    with transaction.atomic():
-        instance = (
-            RangeInstance.objects.select_for_update()
-            .filter(user_id=user.id, range_source=RangeSource.MISSION_CONTROL.value)
-            .filter(workspace_id__in=authorized_range_workspace_ids(user, WorkspaceOperation.MANAGE_RANGE))
-            .exclude(
-                status__in=(
-                    ResourceStatus.DESTROYING.value,
-                    ResourceStatus.DESTROYED.value,
-                    ResourceStatus.FAILED.value,
-                )
+    if not isinstance(user, CredentialContext):
+        raise RangeLeaseNotFound(_RANGE_NOT_FOUND)
+    return _extend_principal_mission_control_range(user)
+
+
+def _principal_mission_control_range(credential: CredentialContext, operation: str) -> RangeInstance | None:
+    """Resolve the principal's unique active range and authorize its exact leaf."""
+
+    try:
+        current = resolve_current_credential(credential)
+        candidate = (
+            RangeInstance.objects.filter(
+                owner_principal_uuid=current.principal.uuid,
+                range_source=RangeSource.MISSION_CONTROL.value,
             )
+            .exclude(status=ResourceStatus.DESTROYING.value)
+            .order_by("-created_at")
             .first()
         )
+        if candidate is None:
+            return None
+        return require_range_action(current, candidate.uuid, operation)
+    except CMSError:
+        raise
+    except Exception:  # noqa: BLE001  # fail-closed authority boundary; suppress private causes
+        raise RangeLeaseNotFound(_RANGE_NOT_FOUND) from None
+
+
+def _extend_principal_mission_control_range(credential: CredentialContext) -> RangeLeaseProjection:
+    """Extend an admitted principal-owned lease while fencing the SQL projection."""
+    current = resolve_current_credential(credential)
+    snapshot = _principal_mission_control_range(current, "range.manage")
+    if snapshot is None:
+        raise RangeLeaseNotFound(_RANGE_NOT_FOUND)
+    binding = {
+        "owner_principal_uuid": snapshot.owner_principal_uuid,
+        "scope_kind": snapshot.scope_kind,
+        "account_id": snapshot.account_id,
+        "organization_id": snapshot.organization_id,
+        "workspace_id": snapshot.workspace_id,
+        "status": snapshot.status,
+        "expires_at": snapshot.expires_at,
+        "maximum_expires_at": snapshot.maximum_expires_at,
+    }
+    with transaction.atomic():
+        instance = RangeInstance.objects.select_for_update().filter(pk=snapshot.pk, **binding).first()
         if instance is None:
-            raise RangeLeaseNotFound("Range not found")
-        authorize_range_workspace(user, instance.workspace_id, WorkspaceOperation.MANAGE_RANGE)
+            raise RangeLeaseConflict("Range lease changed")
         if instance.expires_at is None or instance.maximum_expires_at is None:
-            raise RangeLeaseConflict("Range lease is unavailable")
+            raise RangeLeaseConflict(_LEASE_UNAVAILABLE)
         if instance.expires_at <= timezone.now():
             raise RangeLeaseConflict("Range lease has expired")
         if instance.expires_at >= instance.maximum_expires_at:
             raise RangeLeaseConflict("Range has reached its maximum lifetime")
-        if not _extensions_enabled():
+        extensions_enabled = _extensions_enabled(current.principal, for_update=True)
+        if not extensions_enabled:
             raise RangeLeaseConflict("Range lease extensions are disabled")
         previous = instance.expires_at
         instance.expires_at = min(
@@ -196,22 +263,20 @@ def extend_mission_control_range(user: User) -> RangeLeaseProjection:
             instance.maximum_expires_at,
         )
         instance.save(update_fields=["expires_at", "updated_at"])
-        from cms import services as cms_services
 
-        cms_services.audit_log(
+        audit_log(
             AuditEvent(
                 entity_type=AuditEntityType.RANGE,
                 entity_id=instance.pk,
                 action=AuditAction.UPDATE,
-                actor_type=AuditActorType.USER,
-                actor_id=user.id,
+                **principal_actor_fields(current.principal),
                 previous_state={"expires_at": previous.isoformat()},
                 new_state={"expires_at": instance.expires_at.isoformat()},
                 request_id=str(instance.request.request_id) if instance.request else "",
                 context="mission_control_range_lease_extension",
             )
         )
-        return _projection(instance)
+        return _projection(instance, extensions_enabled=extensions_enabled)
 
 
 def reconcile_ctf_range_leases(range_instance_ids: Iterable[int], enforced_deadline: datetime) -> int:
@@ -247,7 +312,6 @@ def reconcile_ctf_range_leases(range_instance_ids: Iterable[int], enforced_deadl
 
 def _dispatch_expired_range(instance: RangeInstance) -> None:
     """Use the canonical system-attributed destroy boundary for one due range."""
-    from cms.services._range_destroy import destroy_expired_range
 
     destroy_expired_range(instance)
 

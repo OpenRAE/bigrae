@@ -1,21 +1,23 @@
 """Tests for CTF scoring service.
 
 Unit tests covering all public functions in ctf/services/scoring.py
-and scoring-related model edge cases. All ORM calls are mocked.
+and scoring-related model edge cases.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
 
 import pytest
+from django.utils import timezone
 
-from ctf.services.scoring import (
-    get_scoreboard,
-    get_team_scoreboard,
-)
+from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus, ParticipantStatus
+from ctf.models import CTFAward, CTFChallenge, CTFEvent, CTFParticipant, CTFSubmission, CTFTeam
+from ctf.services.scoring._maintenance import recompute_event_leaderboard
+from ctf.services.scoring._read import get_scoreboard, get_team_scoreboard
+from ctf.services.scoring._stats import get_score_timeline
+from tests.ctf.conftest import individual_event_scope
 
 # -----------------------------------------------------------------------------
 # Helpers
@@ -24,402 +26,157 @@ from ctf.services.scoring import (
 _NOW = datetime(2026, 1, 15, 12, 0, 0, tzinfo=UTC)
 
 
-def _make_participant(
-    name: str,
-    computed_score: int = 0,
-    solve_count: int = 0,
-    last_solve_time: datetime | None = None,
-    team: MagicMock | None = None,
-    pid: str | None = None,
-) -> MagicMock:
-    """Build a mock participant with annotated attributes."""
-    p = MagicMock()
-    p.id = pid or str(uuid4())
-    p.name = name
-    p.computed_score = computed_score
-    p.solve_count = solve_count
-    p.last_solve_time = last_solve_time
-    p.team = team
-    return p
-
-
-def _make_team(
-    name: str,
-    computed_score: int = 0,
-    solve_count: int = 0,
-    computed_member_count: int = 0,
-    last_solve_time: datetime | None = None,
-    tid: str | None = None,
-) -> MagicMock:
-    """Build a mock team with annotated attributes."""
-    t = MagicMock()
-    t.id = tid or str(uuid4())
-    t.name = name
-    t.computed_score = computed_score
-    t.solve_count = solve_count
-    t.computed_member_count = computed_member_count
-    t.last_solve_time = last_solve_time
-    return t
-
-
-# -----------------------------------------------------------------------------
-# Shared fixtures
-# -----------------------------------------------------------------------------
+_EVENT_START = timezone.now().replace(microsecond=0) - timedelta(hours=8)
 
 
 @pytest.fixture
-def mock_submission_objects():
-    """Patch CTFSubmission.objects for calculate_score tests."""
-    with patch("ctf.services.scoring.CTFSubmission.objects") as mock_objects:
-        yield mock_objects
+def scoring_event(organizer_user) -> CTFEvent:
+    """An active event that started eight hours ago."""
+    return CTFEvent.objects.create(
+        name="Scoring Event",
+        created_by=organizer_user,
+        **individual_event_scope(organizer_user),
+        status=EventStatus.ACTIVE.value,
+        event_start=_EVENT_START,
+        event_end=_EVENT_START + timedelta(hours=12),
+        scenario_id="basic",
+    )
 
 
-@pytest.fixture
-def mock_award_objects():
-    """Patch CTFAward.objects for calculate_score and statistics tests."""
-    with patch("ctf.services.scoring.CTFAward.objects") as mock_objects:
-        yield mock_objects
+def _participant(event: CTFEvent, name: str, team: CTFTeam | None = None) -> CTFParticipant:
+    return CTFParticipant.objects.create(
+        event=event,
+        email=f"{name.lower()}@example.com",
+        name=name,
+        team=team,
+        status=ParticipantStatus.ACTIVE.value,
+        registered_at=timezone.now(),
+    )
 
 
-@pytest.fixture
-def mock_participant_objects():
-    """Patch CTFParticipant.objects for scoreboard tests."""
-    with patch("ctf.services.scoring.CTFParticipant.objects") as mock_objects:
-        yield mock_objects
+def _solve(participant: CTFParticipant, name: str, points: int, at, *, correct: bool = True) -> None:
+    challenge = CTFChallenge.objects.create(
+        event=participant.event,
+        name=name,
+        description=name,
+        category=ChallengeCategory.WEB.value,
+        points=points,
+        difficulty=ChallengeDifficulty.EASY.value,
+    )
+    submission = CTFSubmission.objects.create(
+        participant=participant,
+        challenge=challenge,
+        submitted_flag="FLAG{x}",
+        is_correct=correct,
+        points_awarded=points if correct else 0,
+        attempt_number=1,
+    )
+    CTFSubmission.objects.filter(pk=submission.pk).update(submitted_at=at)
 
 
-@pytest.fixture
-def mock_team_objects():
-    """Patch CTFTeam.objects for team scoreboard tests."""
-    with patch("ctf.services.scoring.CTFTeam.objects") as mock_objects:
-        yield mock_objects
+def _award(participant: CTFParticipant, points: int, reason: str, at) -> None:
+    award = CTFAward.objects.create(
+        event=participant.event,
+        participant=participant,
+        points=points,
+        reason=reason,
+        granted_by=participant.event.created_by,
+    )
+    CTFAward.objects.filter(pk=award.pk).update(created_at=at)
 
 
-# -----------------------------------------------------------------------------
-# calculate_score tests
-# -----------------------------------------------------------------------------
-
-
+@pytest.mark.django_db
 class TestGetScoreTimeline:
-    """Tests for get_score_timeline().
+    """get_score_timeline() returns the chronological, cumulative score of one participant."""
 
-    Verifies the chronological score progression (submissions + awards)
-    with cumulative totals for a single participant.
-    """
+    def test_solves_are_ordered_and_cumulative(self, scoring_event):
+        alice = _participant(scoring_event, "Alice")
+        _solve(alice, "Crypto 201", 200, _EVENT_START + timedelta(hours=4))
+        _solve(alice, "Web 101", 100, _EVENT_START + timedelta(hours=2))
 
-    @pytest.fixture
-    def mock_models(self):
-        """Patch all ORM objects used by get_score_timeline."""
-        with (
-            patch("ctf.services.scoring.CTFParticipant.objects") as mock_part,
-            patch("ctf.services.scoring.CTFSubmission.objects") as mock_sub,
-            patch("ctf.services.scoring.CTFAward.objects") as mock_award,
-        ):
-            yield mock_part, mock_sub, mock_award
+        timeline = get_score_timeline(alice.pk)
 
-    def _setup(self, mock_models, submissions=None, awards=None):
-        """Configure mocks for a standard timeline query.
+        assert [(e["type"], e["cumulative"]) for e in timeline] == [("start", 0), ("solve", 100), ("solve", 300)]
 
-        Args:
-            mock_models: Tuple of (participant, submission, award) mocks.
-            submissions: List of (submitted_at, points_awarded, challenge_name) tuples.
-            awards: List of (created_at, points, reason) tuples.
+    def test_awards_and_penalties_merge_by_time(self, scoring_event):
+        alice = _participant(scoring_event, "Alice")
+        _solve(alice, "Pwn 301", 200, _EVENT_START + timedelta(hours=2))
+        _award(alice, 25, "Bonus", _EVENT_START + timedelta(hours=3))
+        _award(alice, -50, "Penalty", _EVENT_START + timedelta(hours=4))
 
-        Returns:
-            UUID used as participant_id.
-        """
-        mock_part, mock_sub, mock_award = mock_models
-        pid = uuid4()
+        timeline = get_score_timeline(alice.pk)
 
-        # Mock participant lookup
-        participant = MagicMock()
-        participant.event.event_start = _NOW - timedelta(hours=8)
-        mock_part.select_related.return_value.get.return_value = participant
+        assert [e["type"] for e in timeline] == ["start", "solve", "award", "award"]
+        assert [e["cumulative"] for e in timeline] == [0, 200, 225, 175]
+        assert timeline[3]["points"] == -50
 
-        # Mock submissions query chain
-        sub_data = [
-            {"submitted_at": s[0], "points_awarded": s[1], "challenge__name": s[2]} for s in (submissions or [])
+    def test_empty_activity_returns_the_origin_at_event_start(self, scoring_event):
+        alice = _participant(scoring_event, "Alice")
+
+        timeline = get_score_timeline(alice.pk)
+
+        assert timeline == [
+            {
+                "timestamp": _EVENT_START.isoformat(),
+                "points": 0,
+                "cumulative": 0,
+                "label": timeline[0]["label"],
+                "type": "start",
+            }
         ]
-        mock_sub.filter.return_value.values.return_value.order_by.return_value = sub_data
 
-        # Mock awards query chain
-        award_data = [{"created_at": a[0], "points": a[1], "reason": a[2]} for a in (awards or [])]
-        mock_award.filter.return_value.values.return_value.order_by.return_value = award_data
+    def test_incorrect_submissions_are_excluded(self, scoring_event):
+        alice = _participant(scoring_event, "Alice")
+        _solve(alice, "Web 101", 100, _EVENT_START + timedelta(hours=1), correct=False)
 
-        return pid
+        assert len(get_score_timeline(alice.pk)) == 1
 
-    def test_timeline_correct_submissions_ordered(self, mock_models):
-        """Two solves produce correct cumulative sequence."""
-        from ctf.services.scoring import get_score_timeline
+    def test_labels_are_truncated_to_fifty_characters(self, scoring_event):
+        alice = _participant(scoring_event, "Alice")
+        _solve(alice, "A" * 60, 100, _EVENT_START + timedelta(hours=1))
 
-        t1 = _NOW - timedelta(hours=6)
-        t2 = _NOW - timedelta(hours=4)
-        pid = self._setup(
-            mock_models,
-            submissions=[
-                (t1, 100, "Web 101"),
-                (t2, 200, "Crypto 201"),
-            ],
-        )
+        assert len(get_score_timeline(alice.pk)[1]["label"]) == 50
 
-        timeline = get_score_timeline(pid)
+    def test_pre_start_awards_fold_into_the_origin(self, scoring_event):
+        alice = _participant(scoring_event, "Alice")
+        _award(alice, 50, "Early bonus", _EVENT_START - timedelta(hours=2))
+        _solve(alice, "Web 101", 100, _EVENT_START + timedelta(hours=2))
 
-        assert len(timeline) == 3  # origin + 2 solves
-        assert timeline[0]["cumulative"] == 0
-        assert timeline[0]["type"] == "start"
-        assert timeline[1]["cumulative"] == 100
-        assert timeline[1]["type"] == "solve"
-        assert timeline[2]["cumulative"] == 300
-        assert timeline[2]["type"] == "solve"
+        timeline = get_score_timeline(alice.pk)
 
-    def test_timeline_includes_awards(self, mock_models):
-        """Solve + award are merged and sorted by timestamp."""
-        from ctf.services.scoring import get_score_timeline
-
-        t1 = _NOW - timedelta(hours=6)
-        t2 = _NOW - timedelta(hours=5)
-        pid = self._setup(
-            mock_models,
-            submissions=[(t1, 100, "Web 101")],
-            awards=[(t2, 50, "Bonus for style")],
-        )
-
-        timeline = get_score_timeline(pid)
-
-        assert len(timeline) == 3
-        assert timeline[1]["type"] == "solve"
-        assert timeline[1]["cumulative"] == 100
-        assert timeline[2]["type"] == "award"
-        assert timeline[2]["cumulative"] == 150
-
-    def test_timeline_negative_award(self, mock_models):
-        """Penalty (negative award) reduces cumulative score."""
-        from ctf.services.scoring import get_score_timeline
-
-        t1 = _NOW - timedelta(hours=6)
-        t2 = _NOW - timedelta(hours=5)
-        pid = self._setup(
-            mock_models,
-            submissions=[(t1, 200, "Pwn 301")],
-            awards=[(t2, -50, "Penalty")],
-        )
-
-        timeline = get_score_timeline(pid)
-
-        assert timeline[2]["cumulative"] == 150
-        assert timeline[2]["points"] == -50
-
-    def test_timeline_empty_activity(self, mock_models):
-        """No submissions or awards returns only the origin point."""
-        from ctf.services.scoring import get_score_timeline
-
-        pid = self._setup(mock_models)
-
-        timeline = get_score_timeline(pid)
-
-        assert len(timeline) == 1
-        assert timeline[0]["cumulative"] == 0
-        assert timeline[0]["type"] == "start"
-
-    def test_timeline_origin_at_event_start(self, mock_models):
-        """First entry timestamp matches event_start."""
-        from ctf.services.scoring import get_score_timeline
-
-        pid = self._setup(mock_models)
-        expected_start = (_NOW - timedelta(hours=8)).isoformat()
-
-        timeline = get_score_timeline(pid)
-
-        assert timeline[0]["timestamp"] == expected_start
-
-    def test_timeline_excludes_incorrect_submissions(self, mock_models):
-        """Only correct submissions appear — filter is in the query."""
-        from ctf.services.scoring import get_score_timeline
-
-        _mock_part, mock_sub, _mock_award = mock_models
-
-        pid = self._setup(
-            mock_models,
-            submissions=[
-                (_NOW - timedelta(hours=6), 100, "Web 101"),
-            ],
-        )
-
-        get_score_timeline(pid)
-
-        # Verify the filter was called with is_correct=True
-        call_kwargs = mock_sub.filter.call_args[1]
-        assert call_kwargs["is_correct"] is True
-
-    def test_timeline_labels_truncated(self, mock_models):
-        """Labels exceeding 50 characters are truncated."""
-        from ctf.services.scoring import get_score_timeline
-
-        long_name = "A" * 60
-        pid = self._setup(
-            mock_models,
-            submissions=[
-                (_NOW - timedelta(hours=6), 100, long_name),
-            ],
-        )
-
-        timeline = get_score_timeline(pid)
-
-        assert len(timeline[1]["label"]) == 50
-
-    def test_timeline_type_field(self, mock_models):
-        """Solve entries have type 'solve', award entries have type 'award'."""
-        from ctf.services.scoring import get_score_timeline
-
-        t1 = _NOW - timedelta(hours=6)
-        t2 = _NOW - timedelta(hours=5)
-        pid = self._setup(
-            mock_models,
-            submissions=[(t1, 100, "Web")],
-            awards=[(t2, 25, "Bonus")],
-        )
-
-        timeline = get_score_timeline(pid)
-
-        types = [e["type"] for e in timeline]
-        assert types == ["start", "solve", "award"]
-
-    def test_timeline_pre_start_awards_folded_into_origin(self, mock_models):
-        """Awards granted before event_start are folded into the origin point."""
-        from ctf.services.scoring import get_score_timeline
-
-        # event_start is _NOW - 8h; award at _NOW - 10h is before start
-        pre_start = _NOW - timedelta(hours=10)
-        post_start = _NOW - timedelta(hours=6)
-        pid = self._setup(
-            mock_models,
-            submissions=[(post_start, 100, "Web 101")],
-            awards=[(pre_start, 50, "Early bonus")],
-        )
-
-        timeline = get_score_timeline(pid)
-
-        # Origin includes the pre-start award
-        assert timeline[0]["type"] == "start"
-        assert timeline[0]["cumulative"] == 50
-        assert timeline[0]["points"] == 50
-        # Post-start solve adds on top
-        assert timeline[1]["cumulative"] == 150
-        # No entry for the pre-start award itself
-        assert len(timeline) == 2
+        assert [(e["type"], e["points"], e["cumulative"]) for e in timeline] == [
+            ("start", 50, 50),
+            ("solve", 100, 150),
+        ]
 
 
+@pytest.mark.django_db
 class TestScoreboardFreeze:
-    """Tests for the freeze_at parameter on get_scoreboard / get_team_scoreboard.
+    """freeze_at limits a board to submissions and awards made before the cutoff."""
 
-    Each "with freeze_at" test pins the chained ``CTFSubmission.objects.filter(...).filter(submitted_at__lt=…)``
-    / ``CTFAward.objects.filter(...).filter(created_at__lt=…)`` calls so a refactor
-    that silently drops the freeze cutoff would fail here. The bare-call tests
-    pin the converse: when ``freeze_at`` is ``None``, no ``submitted_at__lt`` /
-    ``created_at__lt`` kwarg appears on the chained filter.
-    """
+    def test_individual_board_counts_only_rows_before_the_freeze(self, scoring_event):
+        freeze = _EVENT_START + timedelta(hours=4)
+        alice = _participant(scoring_event, "Alice")
+        _solve(alice, "Early", 100, freeze - timedelta(hours=1))
+        _solve(alice, "Late", 50, freeze + timedelta(hours=1))
+        _award(alice, 10, "Late bonus", freeze + timedelta(hours=1))
+        recompute_event_leaderboard(scoring_event.pk)
 
-    @staticmethod
-    def _collect_filter_kwargs(mock_objects: MagicMock) -> list[dict]:
-        """Return every kwargs dict from every `.filter(...)` call anywhere in
-        the chain starting at `mock_objects.filter`. The team scoreboard chains
-        `.filter(...).filter(eligible_q).filter(submitted_at__lt=...)` so the
-        freeze-at kwarg lives at the third level; the participant scoreboard
-        chains only twice. Walking the chain (rather than hardcoding a depth)
-        keeps the assertion stable under future refactors that insert another
-        chain link. MagicMock auto-creates child mocks on every attribute
-        access, so we bound the walk with a depth cap.
-        """
-        collected: list[dict] = []
-        node = mock_objects.filter
-        # 8 levels is well above any real ORM chain (participant scoreboard
-        # uses 2, team scoreboard uses 3 with bracket_id).
-        for _ in range(8):
-            collected.extend(call.kwargs for call in node.call_args_list)
-            node = node.return_value.filter
-        return collected
+        assert [row["score"] for row in get_scoreboard(scoring_event.pk, freeze_at=freeze)] == [100]
+        assert [row["score"] for row in get_scoreboard(scoring_event.pk, freeze_at=None)] == [160]
 
-    def _has_filter_kwarg(self, mock_objects: MagicMock, kwarg: str, value) -> bool:
-        return any(call.get(kwarg) == value for call in self._collect_filter_kwargs(mock_objects))
+    def test_team_board_counts_only_rows_before_the_freeze(self, scoring_event):
+        freeze = _EVENT_START + timedelta(hours=4)
+        scoring_event.team_mode = True
+        scoring_event.save(update_fields=["team_mode", "updated_at"])
+        team = CTFTeam.objects.create(event=scoring_event, name="Alpha")
+        alice = _participant(scoring_event, "Alice", team=team)
+        _solve(alice, "Early", 100, freeze - timedelta(hours=1))
+        _solve(alice, "Late", 50, freeze + timedelta(hours=1))
+        recompute_event_leaderboard(scoring_event.pk)
 
-    def _filter_kwarg_present(self, mock_objects: MagicMock, kwarg: str) -> bool:
-        return any(kwarg in call for call in self._collect_filter_kwargs(mock_objects))
-
-    def test_get_scoreboard_accepts_freeze_at(
-        self,
-        mock_participant_objects,
-        mock_queryset,
-        mock_submission_objects,
-        mock_award_objects,
-    ):
-        """get_scoreboard with freeze_at chains submitted_at__lt / created_at__lt onto the inner querysets."""
-        freeze_time = _NOW - timedelta(hours=1)
-        p_alice = _make_participant("Alice", computed_score=100, solve_count=1, last_solve_time=_NOW)
-        mock_participant_objects.filter.return_value = mock_queryset
-        mock_queryset.__iter__ = MagicMock(return_value=iter([p_alice]))
-
-        result = get_scoreboard(uuid4(), freeze_at=freeze_time)
-
-        assert len(result) == 1
-        assert result[0]["name"] == "Alice"
-        assert self._has_filter_kwarg(mock_submission_objects, "submitted_at__lt", freeze_time)
-        assert self._has_filter_kwarg(mock_award_objects, "created_at__lt", freeze_time)
-
-    def test_get_scoreboard_without_freeze_at(
-        self,
-        mock_participant_objects,
-        mock_queryset,
-        mock_submission_objects,
-        mock_award_objects,
-    ):
-        """get_scoreboard with freeze_at=None does NOT chain a freeze filter."""
-        p_alice = _make_participant("Alice", computed_score=100, solve_count=1)
-        mock_participant_objects.filter.return_value = mock_queryset
-        mock_queryset.__iter__ = MagicMock(return_value=iter([p_alice]))
-
-        result = get_scoreboard(uuid4(), freeze_at=None)
-
-        assert len(result) == 1
-        assert not self._filter_kwarg_present(mock_submission_objects, "submitted_at__lt")
-        assert not self._filter_kwarg_present(mock_award_objects, "created_at__lt")
-
-    def test_get_team_scoreboard_accepts_freeze_at(
-        self,
-        mock_team_objects,
-        mock_queryset,
-        mock_submission_objects,
-        mock_award_objects,
-    ):
-        """get_team_scoreboard with freeze_at chains submitted_at__lt / created_at__lt onto the inner querysets."""
-        freeze_time = _NOW - timedelta(hours=1)
-        t_alpha = _make_team("Alpha", computed_score=200, solve_count=2, computed_member_count=3)
-        mock_team_objects.filter.return_value = mock_queryset
-        mock_queryset.__iter__ = MagicMock(return_value=iter([t_alpha]))
-
-        result = get_team_scoreboard(uuid4(), freeze_at=freeze_time)
-
-        assert len(result) == 1
-        assert result[0]["name"] == "Alpha"
-        assert self._has_filter_kwarg(mock_submission_objects, "submitted_at__lt", freeze_time)
-        assert self._has_filter_kwarg(mock_award_objects, "created_at__lt", freeze_time)
-
-    def test_get_team_scoreboard_without_freeze_at(
-        self,
-        mock_team_objects,
-        mock_queryset,
-        mock_submission_objects,
-        mock_award_objects,
-    ):
-        """get_team_scoreboard with freeze_at=None does NOT chain a freeze filter."""
-        t_alpha = _make_team("Alpha", computed_score=200, solve_count=2, computed_member_count=3)
-        mock_team_objects.filter.return_value = mock_queryset
-        mock_queryset.__iter__ = MagicMock(return_value=iter([t_alpha]))
-
-        result = get_team_scoreboard(uuid4(), freeze_at=None)
-
-        assert len(result) == 1
-        assert not self._filter_kwarg_present(mock_submission_objects, "submitted_at__lt")
-        assert not self._filter_kwarg_present(mock_award_objects, "created_at__lt")
+        assert [row["score"] for row in get_team_scoreboard(scoring_event.pk, freeze_at=freeze)] == [100]
+        assert [row["score"] for row in get_team_scoreboard(scoring_event.pk, freeze_at=None)] == [150]
 
 
 class TestIsScoreboardFrozen:
@@ -499,6 +256,6 @@ class TestScoreboardVisibility:
 
     def test_scoreboard_visibility_in_mutable_fields(self):
         """scoreboard_visibility is in the event mutable fields whitelist."""
-        from ctf.services.event import _EVENT_MUTABLE_FIELDS
+        from ctf.services.event._crud import _EVENT_MUTABLE_FIELDS
 
         assert "scoreboard_visibility" in _EVENT_MUTABLE_FIELDS

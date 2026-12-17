@@ -8,6 +8,12 @@ deployment:
   name: shifter
   profile: default
 
+# Empty in provider-neutral defaults. GCP deployment composition projects one
+# immutable versioned identity plus the participant envelope (#1816).
+capacityProfile:
+  id: ""
+  participants: 0
+
 # Provider bundles project their supported Kubernetes capabilities explicitly.
 # Templates gate optional provider resources on these switches and never infer
 # behavior from provider or profile names.
@@ -19,6 +25,36 @@ capabilities:
   # profiles enable this; AWS/neutral profiles leave it false so no GCP node
   # label/taint toleration leaks into their manifests.
   gcpAccessNodePool: false
+  # Isolated feature-artifact acquisition Jobs (ADR-034-R12, #2463). The AWS
+  # renderer enables this only when the environment defines the artifactAcquirer
+  # workload identity.
+  featureArtifactAcquisition: false
+
+# Isolated feature-artifact acquisition Jobs (ADR-034-R12, #2463), used when
+# capabilities.featureArtifactAcquisition is on. Renderers set the HTTPS egress
+# the Job needs to reach upstream registries and object storage (the cluster's
+# own ranges excluded), and provider identity annotations for its service account.
+featureArtifactAcquisition:
+  serviceAccountAnnotations: {}
+  egressCidrs: []
+  egressExcept: []
+
+# Trusted runtime-plugin node-pool labeler (AWS EKS, #2526). Applies the
+# node-restriction.kubernetes.io/shifter-pool=runtime-plugin label to nodes in the
+# nodeGroupAsg Auto Scaling group. The AWS renderer enables it with the pool.
+runtimePluginPool:
+  labeler:
+    enabled: false
+    nodeGroupAsg: ""
+    # Measured: the platform package, boto3 and the Kubernetes client take about
+    # 180 MiB resident before the first reconcile pass.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 192Mi
+      limits:
+        cpu: 200m
+        memory: 320Mi
 
 namespaces:
   platform: shifter-platform
@@ -31,8 +67,17 @@ serviceAccounts:
   workers:
     name: workers
     annotations: {}
+  guacamoleClient:
+    name: guacamole-client
+    annotations: {}
+  guacd:
+    name: guacd
+    annotations: {}
   ctfScheduler:
     name: ctf-scheduler
+    annotations: {}
+  migrator:
+    name: migrator
     annotations: {}
   provisionerLauncher:
     name: provisioner-launcher
@@ -52,6 +97,78 @@ runtimeEnv: {}
 guacamoleRuntimeSecret:
   name: guacamole-runtime
 
+# S7 OpenFGA deployment contract. Disabled for this S2 slice: enabling the
+# server does not activate the S8 application cutover. Secret values are
+# provisioned out of band and never enter Helm values or release history.
+cloudSqlProxy:
+  enabled: false
+  instanceConnectionName: ""
+  databaseUsers: {}
+  databaseCidrs: []
+
+# AWS (#2313): each runtime workload connects with its own RDS IAM login. The
+# renderer maps chart roles to logins; DB_HOST/DB_PORT/DB_NAME and verified TLS
+# come from the runtime ConfigMap.
+rdsIam:
+  enabled: false
+  databaseUsers: {}
+
+openfga:
+  enabled: false
+  image: "docker.io/openfga/openfga@sha256:d53ce5c48413d01e75ecf375f3f74eb35c50f155fc028c41d03dbc7c9838fb38"
+  replicas: 2
+  hostname: openfga.shifter-platform.svc.cluster.local
+  storeId: ""
+  modelId: ""
+  # One value sets the server ListObjects deadline and the platform's copy of it.
+  # The platform treats a list returned at or after this time as partial.
+  listObjectsDeadlineMs: 3000
+  runtimeSecretName: openfga-runtime
+  adminSecretName: openfga-admin
+  migrationSecretName: openfga-migrator
+  runtimeDatabaseUser: ""
+  adminDatabaseUser: ""
+  migrationDatabaseUser: ""
+  serviceAccountAnnotations:
+    runtime: {}
+    admin: {}
+    migrator: {}
+  caConfigMapName: openfga-ca
+  databaseCidrs: []
+  databasePort: 5432
+  # AWS (#2313): password logins rotated in Secrets Manager. The deploy tooling
+  # creates the openfga-<duty>-datastore Secrets; the weekly refresh updates
+  # them and restarts the servers. Connections verify the RDS server identity.
+  passwordDatastore:
+    enabled: false
+    host: ""
+    caBundleB64: ""
+    secretArns: {}
+    credentialRefresh:
+      schedule: "17 3 * * 1"
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+          ephemeral-storage: 16Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi
+          ephemeral-storage: 64Mi
+  pools:
+    minOpen: 5
+    minIdle: 3
+    maxOpen: 20
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+      ephemeral-storage: 128Mi
+
 images:
   platform: "registry.example.invalid/shifter/platform@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   guacd: "registry.example.invalid/shifter/guacd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
@@ -63,19 +180,68 @@ imagePullPolicy: IfNotPresent
 identity:
   serviceAccountRoleArns: {}
 
+# AWS platform credential refresh (#3032). Platform pods read rotated secrets
+# once at startup. This daily Job copies the current Guacamole values into
+# guacamole-runtime and restarts the consumers listed below. The AWS renderer
+# enables it and supplies the two secret ARNs.
+platformCredentialRefresh:
+  enabled: false
+  schedule: "41 3 * * *"
+  guacamoleDbSecretArn: ""
+  guacamoleJsonAuthSecretArn: ""
+  deployments:
+    - portal-web
+    - ctf-scheduler
+    - ctf-communication-worker
+    - guacamole-client
+    - guacamole-bootstrap-prune
+    - raes-operation-record-prune
+    - worker-cms
+    - worker-engine
+    - worker-mc
+    - worker-operation-result-applier
+    - worker-outbox-drainer
+    - worker-pack-removal-reconciler
+    - worker-provisioner-launcher
+    - worker-reconciler
+    - worker-warm-pool-reconciler
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 16Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 64Mi
+
 # Provisioner Kubernetes-Job dispatch contract. taskRunner is the
 # ``shifter.dev/task-runner`` label value the fail-closed provisioner admission
 # policy binds against, and it selects the per-cloud environment allowlist the
-# policy enforces. Providers set this explicitly; the default preserves the GCP
-# contract that the static base manifest (platform/k8s/gcp/base) encodes.
+# policy enforces. Providers set this explicitly; the default is the GCP
+# contract.
 provisioner:
   taskRunner: gcp
+
+provisionerAdmission:
+  # When true, restrict-provisioner-jobs inlines its param values into the policy CEL
+  # instead of a ConfigMap paramRef. Neither EKS nor GKE 1.36 resolves
+  # ValidatingAdmissionPolicy ConfigMap params, so the default is true (#2633). Set
+  # false only on a control plane that is verified to resolve them.
+  inlineParams: true
 
 runtime:
   secretReferences: {}
 
 portal:
   replicas: 2
+  terminationGracePeriodSeconds: 150
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 2
+    cpuUtilizationPercentage: 65
+    scaleDownStabilizationSeconds: 900
   resources:
     requests:
       cpu: 250m
@@ -133,6 +299,7 @@ workers:
         ephemeral-storage: 256Mi
   ctfCommunicationWorker:
     replicas: 1
+    # 512Mi was OOMKilled 37 times under event load on 2026-11-19 (370Mi at rest).
     resources:
       requests:
         cpu: 100m
@@ -140,19 +307,20 @@ workers:
         ephemeral-storage: 128Mi
       limits:
         cpu: 500m
-        memory: 512Mi
+        memory: 1Gi
         ephemeral-storage: 256Mi
   guacamolePrune:
     replicas: 1
     # Keep startup within the heartbeat window, including Django checks and
     # dependency loading. Qualified with the standard worker budget in #1583.
+    # Two CPUs give a large revalidation backlog headroom (event load, 2026-11-20).
     resources:
       requests:
         cpu: 100m
         memory: 256Mi
         ephemeral-storage: 128Mi
       limits:
-        cpu: 500m
+        cpu: "2"
         memory: 512Mi
         ephemeral-storage: 256Mi
   raesOperationRecordPrune:
@@ -166,16 +334,31 @@ workers:
         cpu: 500m
         memory: 512Mi
         ephemeral-storage: 256Mi
+  # Expired shared notification rows are pruned by a CronJob (ADR-072-R5).
+  # Nothing runs between runs; each run deletes at most batchSize * maxBatches.
+  notificationPrune:
+    schedule: "17 * * * *"
+    batchSize: 1000
+    maxBatches: 100
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+        ephemeral-storage: 64Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 128Mi
   operationResultApplier:
     replicas: 1
     resources:
       requests:
         cpu: 100m
-        memory: 256Mi
+        memory: 512Mi
         ephemeral-storage: 128Mi
       limits:
-        cpu: 500m
-        memory: 512Mi
+        cpu: "1"
+        memory: 2Gi
         ephemeral-storage: 256Mi
   outboxDrainer:
     replicas: 1
@@ -193,11 +376,11 @@ workers:
     resources:
       requests:
         cpu: 100m
-        memory: 256Mi
+        memory: 512Mi
         ephemeral-storage: 128Mi
       limits:
         cpu: 500m
-        memory: 512Mi
+        memory: 2Gi
         ephemeral-storage: 256Mi
   reconciler:
     replicas: 1
@@ -221,9 +404,27 @@ workers:
         cpu: 500m
         memory: 512Mi
         ephemeral-storage: 256Mi
+  packRemovalReconciler:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+        ephemeral-storage: 128Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+        ephemeral-storage: 256Mi
 
 guacd:
   replicas: 1
+  terminationGracePeriodSeconds: 150
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 1
+    cpuUtilizationPercentage: 65
+    scaleDownStabilizationSeconds: 900
   freerdpConfigVolume:
     sizeLimit: 16Mi
   resources:
@@ -237,6 +438,8 @@ guacd:
       ephemeral-storage: 256Mi
 guacamoleClient:
   replicas: 1
+  terminationGracePeriodSeconds: 180
+  postgresqlAbsoluteMaxConnections: 10
   resources:
     requests:
       cpu: 250m
@@ -251,14 +454,14 @@ security:
   pod:
     seccompProfile: RuntimeDefault
   app:
-    runAsUser: 1000
-    runAsGroup: 1000
+    runAsUser: 10001
+    runAsGroup: 10001
   guacd:
-    runAsUser: 1000
-    runAsGroup: 1000
+    runAsUser: 10001
+    runAsGroup: 10001
   guacamole:
-    runAsUser: 1001
-    runAsGroup: 1001
+    runAsUser: 10001
+    runAsGroup: 10001
 
 tmpVolume:
   sizeLimit: 256Mi
@@ -276,6 +479,9 @@ services:
       enabled: false
       name: portal-web
       securityPolicyName: ""
+      timeoutSec: 30
+      connectionDraining:
+        drainingTimeoutSec: 30
       healthCheck:
         type: HTTP
         requestPath: /health/
@@ -283,18 +489,38 @@ services:
         checkIntervalSec: 15
         timeoutSec: 5
         healthyThreshold: 1
-        unhealthyThreshold: 2
+        # The channel-layer Redis check in /health/ can fail falsely when it
+        # runs at the same time as WebSocket traffic. Five failures in a row
+        # keep a working pod in the load balancer.
+        unhealthyThreshold: 5
   guacamoleClient:
     annotations: {}
     backendConfig:
       enabled: false
       name: guacamole-client
       securityPolicyName: ""
+      timeoutSec: 30
+      connectionDraining:
+        drainingTimeoutSec: 30
+      healthCheck:
+        type: HTTP
+        requestPath: /guacamole/
+        port: 8080
+        checkIntervalSec: 15
+        timeoutSec: 5
+        healthyThreshold: 1
+        unhealthyThreshold: 2
 
 network:
   enabled: true
   ingressSourceCidrs: []
   providerApiCidrs: []
+  # CIDRs excluded from the broad provider-API (443) egress via ipBlock.except so
+  # the wildcard AWS-API allow cannot also reach the in-cluster Kubernetes API.
+  # Empty by default (GKE): the parity target reaches provider APIs on narrow
+  # ranges that never include the control plane. AWS sets this to the service
+  # CIDR so only the launcher policy grants API access (#1826).
+  providerApiEgressExcept: []
   privateServiceCidrs: []
   # GKE service CIDR containing kubernetes.default.svc. Scoped only to the
   # dedicated launcher pod so other platform workloads remain API-tokenless.
@@ -317,6 +543,15 @@ network:
   rangeAccessPorts:
     - 22
     - 3389
+  # Ports the provisioner Jobs dial on range guests: guest SSH (22), the
+  # container-host management sshd (2222), RDP (3389), and WinRM (5985/5986).
+  rangeProvisionerPorts:
+    - 22
+    - 2222
+    - 3389
+    - 5985
+    - 5986
+    - 1195
 
 edge:
   hostname: ""
@@ -334,20 +569,3 @@ edge:
       enabled: false
       certificateName: platform-managed-cert
       frontendConfigName: platform-frontend-config
-
-# M06 packages the M05 process contract; enable only with qualified listener images.
-modelBroker:
-  enabled: false
-  hostname: ""
-  vip: ""
-  admitted_subnets: []
-  global_access: false
-  tls_secret_name: ""
-  control_tls_secret_name: ""
-  trust_configmap_name: ""
-  gsa: ""
-  region: ""
-  control_env: {}
-  catalog_json: ""
-  catalog_digest: ""
-  identities_json: ""

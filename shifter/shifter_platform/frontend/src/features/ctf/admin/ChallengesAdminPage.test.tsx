@@ -1,16 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ChallengesAdminPage } from "./ChallengesAdminPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function challenge(overrides: Record<string, unknown> = {}) {
   return {
@@ -33,7 +32,9 @@ function render() {
   });
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("ChallengesAdminPage", () => {
   it("renders the challenge list", async () => {
@@ -48,6 +49,17 @@ describe("ChallengesAdminPage", () => {
     mockApi.mockResolvedValue({ challenges: [] });
     render();
     expect(await screen.findByText("No challenges yet")).toBeInTheDocument();
+  });
+
+  it("reports a challenge export that fails", async () => {
+    mockApi.mockImplementation(async (path: string) => {
+      if (path.includes("/challenges/export/")) throw new TypeError("Failed to fetch");
+      return { challenges: [challenge()] };
+    });
+    render();
+    fireEvent.click(await screen.findByRole("button", { name: "Export" }));
+    expect(await screen.findByText("Could not export the challenges.")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument();
   });
 
   it("has no axe violations when loaded", async () => {

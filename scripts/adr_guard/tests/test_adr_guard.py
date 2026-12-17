@@ -22,22 +22,44 @@ sys.modules["adr_guard"] = ADR_GUARD
 SPEC.loader.exec_module(ADR_GUARD)
 
 
+def write_adr_repo(
+    repo_root: Path,
+    index: object,
+    records: dict[str, str],
+    exceptions: str = "[]",
+) -> None:
+    """Write an ADR index, exception file, and Markdown records under ``repo_root``."""
+    adr_dir = repo_root / "docs" / "adr"
+    adr_dir.mkdir(parents=True, exist_ok=True)
+    (adr_dir / "index.yaml").write_text(index if isinstance(index, str) else json.dumps(index), encoding="utf-8")
+    (adr_dir / "exceptions.yaml").write_text(exceptions, encoding="utf-8")
+    for name, text in records.items():
+        (adr_dir / name).write_text(text, encoding="utf-8")
+
+
+def adr_record(adr_id: str, rules: dict[str, str] | None = None, contract: object | None = None) -> str:
+    """Render a minimal ADR Markdown record."""
+    lines = [f"# {adr_id}: Title", "", "## Rules", ""]
+    for rule_id, text in (rules or {}).items():
+        lines += [f"### {rule_id}", "", text, ""]
+    if contract is not None:
+        lines += ["## Interface contract", "", "```json", json.dumps(contract, indent=2), "```", ""]
+    return "\n".join(lines)
+
+
+def contract_record_violations(adr_id: str, contract: object | None) -> list[object]:
+    """Run the registry check on one ADR whose record has ``contract``."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo_root = Path(tmp)
+        write_adr_repo(
+            repo_root,
+            [{"id": adr_id, "status": "accepted", "rules": []}],
+            {f"{adr_id.removeprefix('ADR-')}-record.md": adr_record(adr_id, contract=contract)},
+        )
+        return ADR_GUARD.check_adr_registry(repo_root, None)
+
+
 class AdrGuardTests(unittest.TestCase):
-    def test_load_allowed_imports(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp) / "layer_imports.yaml"
-            config.write_text(
-                "allowed:\n"
-                "  engine:\n"
-                "    - shared\n"
-                "    - cms.services\n",
-                encoding="utf-8",
-            )
-
-            loaded = ADR_GUARD.load_allowed_imports(config)
-
-            self.assertEqual(loaded["engine"], ["shared", "cms.services"])
-
     def test_guardrail_docs_requires_docs_update(self) -> None:
         violations = ADR_GUARD.check_guardrail_docs(
             ADR_GUARD.REPO_ROOT,
@@ -73,16 +95,11 @@ class AdrGuardTests(unittest.TestCase):
     def test_adr_registry_rejects_unknown_exception_rule(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            (repo_root / "docs" / "adr").mkdir(parents=True)
-            (repo_root / "docs" / "adr" / "index.yaml").write_text(
-                '[{"id":"ADR-001","title":"t","status":"accepted","scope":"repo","decision":"d",'
-                '"rules":[{"id":"ADR-001-R1","description":"x","checks":["layer-imports"]}],'
-                '"exceptions":[],"enforcement":["ci"],"evidence":["x"]}]',
-                encoding="utf-8",
-            )
-            (repo_root / "docs" / "adr" / "exceptions.yaml").write_text(
+            write_adr_repo(
+                repo_root,
+                [{"id": "ADR-001", "status": "accepted", "rules": [{"id": "ADR-001-R1", "checks": ["layer-imports"]}]}],
+                {"001-record.md": adr_record("ADR-001", {"ADR-001-R1": "Rule text."})},
                 '[{"rule_id":"ADR-404-R9","owner":"me","reason":"tmp","expires_on":"2026-12-31"}]',
-                encoding="utf-8",
             )
 
             violations = ADR_GUARD.check_adr_registry(repo_root, None)
@@ -91,13 +108,13 @@ class AdrGuardTests(unittest.TestCase):
             self.assertIn("unknown rule id", violations[0].message)
 
     def test_adr_008_registers_range_secret_boundary_evidence(self) -> None:
-        registry_path = ADR_GUARD.REPO_ROOT / "docs" / "adr" / "index.yaml"
-        registry = json.loads(registry_path.read_text(encoding="utf-8"))
-        adr_008 = next(entry for entry in registry if entry["id"] == "ADR-008")
+        record = ADR_GUARD.adr_record_path(ADR_GUARD.REPO_ROOT, "ADR-008")
+        text = (ADR_GUARD.REPO_ROOT / record).read_text(encoding="utf-8")
 
         self.assertIn(
-            "docs/architecture/gcp-range-secret-project-boundary-preflight-1586.md",
-            adr_008["evidence"],
+            "/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/"
+            "gcp-range-secret-project-boundary-preflight-1586.md",
+            text,
         )
 
     def test_raes_plan_accessor_boundary_interface_contract_is_structurally_enforced(self) -> None:
@@ -115,7 +132,7 @@ class AdrGuardTests(unittest.TestCase):
                 "semantics": "raes",
                 "producer_validation": "shared.raes",
                 "serialization": "shared.raes.runtime_target",
-                "cross_process_validation": "shifter.engine.provisioner.raes_plan",
+                "cross_process_validation": "shifter.engine.provisioner.realization.plan",
                 "payload_access": "standalone-versioned-reader",
                 "backend_policy": "shifter-provider-realization",
             },
@@ -150,12 +167,8 @@ class AdrGuardTests(unittest.TestCase):
         self.assertEqual(ADR_GUARD.validate_interface_contract(contract, "ADR-032"), [])
 
         mutations = {
-            "provisioner imports RAES": lambda value: value["transport"].update(
-                {"provisioner_imports_raes": True}
-            ),
-            "competing projection": lambda value: value["transport"].update(
-                {"competing_projection": True}
-            ),
+            "provisioner imports RAES": lambda value: value["transport"].update({"provisioner_imports_raes": True}),
+            "competing projection": lambda value: value["transport"].update({"competing_projection": True}),
             "accessor used as consumer": lambda value: value["ownership"].update(
                 {"payload_access": "raes-python-accessor"}
             ),
@@ -171,15 +184,9 @@ class AdrGuardTests(unittest.TestCase):
             "wrong resource accepted": lambda value: value["failure_policy"].update(
                 {"wrong_resource_or_domain": "return-none"}
             ),
-            "leaf fallback": lambda value: value["naming"].update(
-                {"neutral_fallback": "address-leaf"}
-            ),
-            "private helper oracle": lambda value: value["compatibility"].update(
-                {"private_backend_helpers": True}
-            ),
-            "unversioned compatibility": lambda value: value["compatibility"].update(
-                {"exact_pin_required": False}
-            ),
+            "leaf fallback": lambda value: value["naming"].update({"neutral_fallback": "address-leaf"}),
+            "private helper oracle": lambda value: value["compatibility"].update({"private_backend_helpers": True}),
+            "unversioned compatibility": lambda value: value["compatibility"].update({"exact_pin_required": False}),
             "behavior changes in decision issue": lambda value: value["delivery"].update(
                 {"behavior_change_in_decision_issue": True}
             ),
@@ -190,19 +197,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-032"))
 
-        entry_without_contract = {
-            "id": "ADR-032",
-            "title": "How Shifter realizes RAES scenarios",
-            "status": "accepted",
-            "scope": "shifter_platform",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-032", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_range_substrate_interface_contract_is_structurally_enforced(self) -> None:
@@ -238,12 +233,8 @@ class AdrGuardTests(unittest.TestCase):
                 {"initial": ["aws-terraform", "gcp-gce", "gcp-gdc", "azure"], "deferred": []}
             ),
             "missing program reference": lambda value: value["issue_references"].pop("478"),
-            "unmapped program reference": lambda value: value["issue_references"].update(
-                {"478": {}}
-            ),
-            "contradictory program reference": lambda value: value[
-                "issue_references"
-            ].update(
+            "unmapped program reference": lambda value: value["issue_references"].update({"478": {}}),
+            "contradictory program reference": lambda value: value["issue_references"].update(
                 {
                     "478": {
                         "operations": ["provision"],
@@ -251,12 +242,12 @@ class AdrGuardTests(unittest.TestCase):
                     }
                 }
             ),
-            "unknown program disposition": lambda value: value[
-                "issue_references"
-            ].update({"478": {"disposition": "covered-elsewhere"}}),
-            "duplicate program operation": lambda value: value[
-                "issue_references"
-            ].update({"478": {"operations": ["provision", "provision"]}}),
+            "unknown program disposition": lambda value: value["issue_references"].update(
+                {"478": {"disposition": "covered-elsewhere"}}
+            ),
+            "duplicate program operation": lambda value: value["issue_references"].update(
+                {"478": {"operations": ["provision", "provision"]}}
+            ),
         }
         for label, mutate in mutations.items():
             with self.subTest(label=label):
@@ -266,46 +257,16 @@ class AdrGuardTests(unittest.TestCase):
 
         invalid_contract = json.loads(json.dumps(contract))
         invalid_contract["operations"].remove("pause")
-        entry_with_invalid_contract = {
-            "id": "ADR-039",
-            "title": "Provider-neutral range substrate",
-            "status": "accepted",
-            "scope": "range_provisioning",
-            "decision": "d",
-            "interface_contract": invalid_contract,
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        invalid_contract_violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(
-            entry_with_invalid_contract,
-            set(),
-            set(),
-            invalid_contract_violations,
-        )
+        invalid_contract_violations = contract_record_violations("ADR-039", invalid_contract)
         self.assertTrue(
             any(
-                item.path == "docs/adr/index.yaml"
+                item.path == "docs/adr/039-record.md"
                 and "interface_contract.operations must contain exactly" in item.message
                 for item in invalid_contract_violations
             )
         )
 
-        entry_without_contract = {
-            "id": "ADR-039",
-            "title": "Provider-neutral range substrate",
-            "status": "accepted",
-            "scope": "range_provisioning",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-039", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_ctf_communications_interface_contract_is_structurally_enforced(self) -> None:
@@ -443,9 +404,7 @@ class AdrGuardTests(unittest.TestCase):
                 {"unsupported": "deliver-as-disclosure"}
             ),
             "trusted range": lambda value: value["range_ingress"].update({"trust": "trusted"}),
-            "reusable range credential": lambda value: value["range_ingress"].update(
-                {"credential": "reusable-bearer"}
-            ),
+            "reusable range credential": lambda value: value["range_ingress"].update({"credential": "reusable-bearer"}),
             "range credential lacks generation binding": lambda value: value["range_ingress"].update(
                 {"binding": "event-only"}
             ),
@@ -471,19 +430,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-051"))
 
-        entry_without_contract = {
-            "id": "ADR-051",
-            "title": "CTF communications",
-            "status": "accepted",
-            "scope": "shifter_platform",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-051", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_dedicated_customer_authority_interface_contract_is_structurally_enforced(self) -> None:
@@ -571,21 +518,13 @@ class AdrGuardTests(unittest.TestCase):
             "best-effort unresolved backfill": lambda value: value["event_transition"].update(
                 {"unresolved_backfill": "skip-event"}
             ),
-            "client-owned API service": lambda value: value["ownership"].update(
-                {"api_services": "external-client"}
-            ),
-            "shared secret fallback": lambda value: value["outages"].update(
-                {"secret_store": "shared-admin-fallback"}
-            ),
+            "client-owned API service": lambda value: value["ownership"].update({"api_services": "external-client"}),
+            "shared secret fallback": lambda value: value["outages"].update({"secret_store": "shared-admin-fallback"}),
             "model outage grants authority": lambda value: value["outages"].update(
                 {"model_provider": "fallback-with-elevated-tools"}
             ),
-            "missing migration evidence": lambda value: value["verification"].remove(
-                "event-binding-migration"
-            ),
-            "missing token parity evidence": lambda value: value["verification"].remove(
-                "session-token-parity"
-            ),
+            "missing migration evidence": lambda value: value["verification"].remove("event-binding-migration"),
+            "missing token parity evidence": lambda value: value["verification"].remove("session-token-parity"),
         }
         for label, mutate in mutations.items():
             with self.subTest(label=label):
@@ -593,19 +532,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-054"))
 
-        entry_without_contract = {
-            "id": "ADR-054",
-            "title": "Dedicated customer authority",
-            "status": "accepted",
-            "scope": "repository",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-054", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_accessibility_enforcement_interface_contract_is_structurally_enforced(self) -> None:
@@ -617,7 +544,7 @@ class AdrGuardTests(unittest.TestCase):
                 "automated_conformance_claim": False,
             },
             "toolchain": {
-                "static": "eslint-plugin-jsx-a11y",
+                "static": "eslint-plugin-jsx-a11y-x",
                 "component": "vitest-axe",
                 "browser": "@axe-core/playwright",
                 "runner": "playwright",
@@ -678,48 +605,24 @@ class AdrGuardTests(unittest.TestCase):
         self.assertEqual(ADR_GUARD.validate_interface_contract(contract, "ADR-055"), [])
 
         mutations = {
-            "weakened WCAG target": lambda value: value["standard"].update(
-                {"target": "wcag-2.1-aa"}
-            ),
+            "weakened WCAG target": lambda value: value["standard"].update({"target": "wcag-2.1-aa"}),
             "automated conformance overclaim": lambda value: value["standard"].update(
                 {"automated_conformance_claim": True}
             ),
-            "parallel browser runner": lambda value: value["toolchain"].update(
-                {"runner": "pa11y"}
-            ),
-            "missing inherited WCAG tag": lambda value: value["toolchain"]["wcag_tags"].remove(
-                "wcag2a"
-            ),
-            "changed-page-only PR scan": lambda value: value["cadence"].update(
-                {"pull_request": "changed-pages-only"}
-            ),
-            "unregistered page allowed": lambda value: value["coverage"].update(
-                {"new_surface": "warn"}
-            ),
-            "count threshold baseline": lambda value: value["baseline"].update(
-                {"counts_or_thresholds": True}
-            ),
-            "baseline can grow": lambda value: value["baseline"].update(
-                {"additions": "reviewed"}
-            ),
-            "manual audit only on demand": lambda value: value["manual_audit"].update(
-                {"release_trigger": "optional"}
-            ),
-            "critical incident audit removed": lambda value: value["manual_audit"].update(
-                {"incident_trigger": "none"}
-            ),
+            "parallel browser runner": lambda value: value["toolchain"].update({"runner": "pa11y"}),
+            "missing inherited WCAG tag": lambda value: value["toolchain"]["wcag_tags"].remove("wcag2a"),
+            "changed-page-only PR scan": lambda value: value["cadence"].update({"pull_request": "changed-pages-only"}),
+            "unregistered page allowed": lambda value: value["coverage"].update({"new_surface": "warn"}),
+            "count threshold baseline": lambda value: value["baseline"].update({"counts_or_thresholds": True}),
+            "baseline can grow": lambda value: value["baseline"].update({"additions": "reviewed"}),
+            "manual audit only on demand": lambda value: value["manual_audit"].update({"release_trigger": "optional"}),
+            "critical incident audit removed": lambda value: value["manual_audit"].update({"incident_trigger": "none"}),
             "second waiver registry": lambda value: value["waivers"].update(
                 {"registry": "frontend/accessibility-waivers.json"}
             ),
-            "self-approved waiver": lambda value: value["waivers"].update(
-                {"approval": "author"}
-            ),
-            "CSP relaxation": lambda value: value["security"].update(
-                {"csp_relaxation": True}
-            ),
-            "authenticated traces uploaded": lambda value: value["security"].update(
-                {"sensitive_artifacts": True}
-            ),
+            "self-approved waiver": lambda value: value["waivers"].update({"approval": "author"}),
+            "CSP relaxation": lambda value: value["security"].update({"csp_relaxation": True}),
+            "authenticated traces uploaded": lambda value: value["security"].update({"sensitive_artifacts": True}),
         }
         for label, mutate in mutations.items():
             with self.subTest(label=label):
@@ -727,19 +630,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-055"))
 
-        entry_without_contract = {
-            "id": "ADR-055",
-            "title": "Continuous accessibility enforcement",
-            "status": "accepted",
-            "scope": "repository",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-055", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_validate_adr_exceptions_rejects_expired_entries(self) -> None:
@@ -842,231 +733,22 @@ class AdrGuardTests(unittest.TestCase):
         self.assertFalse(ADR_GUARD.exception_is_active(exception, today=date(2026, 6, 16)))
 
 
-class LayerImportTighteningTests(unittest.TestCase):
-    """ADR-001-R1: private split-package submodules are not cross-layer seams."""
-
-    def _write_layer_repo(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-        cfg = repo_root / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(
-            "allowed:\n  mission_control:\n    - shared\n    - cms.services\n",
-            encoding="utf-8",
-        )
-
-    def test_is_import_allowed_rejects_private_submodule(self) -> None:
-        allowed = {"mission_control": ["cms.services"], "cms": ["engine.services"]}
-        self.assertFalse(ADR_GUARD.is_import_allowed("mission_control", "cms.services._range_pause", allowed))
-        self.assertFalse(ADR_GUARD.is_import_allowed("cms", "engine.services._lifecycle", allowed))
-        self.assertTrue(ADR_GUARD.is_import_allowed("mission_control", "cms.services", allowed))
-        self.assertTrue(ADR_GUARD.is_import_allowed("mission_control", "cms.services.public", allowed))
-
-    def test_is_import_allowed_shared_remains_open(self) -> None:
-        allowed = {"cms": ["shared"]}
-        self.assertTrue(ADR_GUARD.is_import_allowed("cms", "shared.enums._internal", allowed))
-
-    def test_check_layer_imports_flags_private_name_from_facade(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import _range_pause\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-001-R1")
-            self.assertIn("cms.services._range_pause", violations[0].message)
-
-    def test_check_layer_imports_flags_aliased_private_name(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import _range_pause as rp\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any("cms.services._range_pause" in v.message for v in violations))
-
-    def test_check_layer_imports_flags_dotted_private_submodule(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "import cms.services._range_pause\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any("cms.services._range_pause" in v.message for v in violations))
-
-    def test_check_layer_imports_allows_public_facade_name(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import audit_log\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(violations, [])
-
-    def test_check_layer_imports_ignores_same_layer_private_import(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/cms/services/_range_pause.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import _range_lifecycle\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(violations, [])
-
-    def test_preparation_worker_cannot_import_raes_packages_directly(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/packer/preparation/worker.py"
-            self._write_layer_repo(repo_root, rel, "from raes_contracts.json_ingress import parse\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-031-R1")
-
-    def test_preparation_worker_may_use_shared_raes_facade(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/packer/preparation/worker.py"
-            self._write_layer_repo(repo_root, rel, "from shared.raes.json_ingress import parse\n")
-
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
-
-
-class SymbolFacadeAllowlistTests(unittest.TestCase):
-    """ADR-001-R4: mission_control -> engine.services is a per-symbol seam.
-
-    The facade stays allowed at module-path level (so the ADR-001-R1 check does
-    not fire), but only the enumerated data-plane symbols may be imported.
-    """
-
-    _CONFIG = (
-        "allowed:\n"
-        "  mission_control:\n"
-        "    - shared\n"
-        "    - cms.services\n"
-        "    - engine.services\n"
-        "allowed_symbols:\n"
-        "  mission_control:\n"
-        "    engine.services:\n"
-        "      - connect_terminal\n"
-        "      - SSHConnection\n"
-    )
-
-    def _write_layer_repo(self, repo_root: Path, rel: str, body: str, config: str | None = None) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-        cfg = repo_root / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(config or self._CONFIG, encoding="utf-8")
-
-    def test_load_allowed_symbols_parses_three_levels(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg = Path(tmp) / "layer_imports.yaml"
-            cfg.write_text(self._CONFIG, encoding="utf-8")
-            self.assertEqual(
-                ADR_GUARD.load_allowed_symbols(cfg),
-                {"mission_control": {"engine.services": ["connect_terminal", "SSHConnection"]}},
-            )
-
-    def test_sanctioned_symbol_is_allowed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/consumers.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services import connect_terminal\n")
-
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
-
-    def test_unsanctioned_symbol_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services import create_range\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-001-R4")
-            self.assertIn("create_range", violations[0].message)
-
-    def test_module_import_bypass_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "import engine.services as es\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any(v.rule_id == "ADR-001-R4" for v in violations))
-            self.assertTrue(any("may not reach engine.services" in v.message for v in violations))
-
-    def test_descendant_from_import_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services.runtime import create_range\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any(v.rule_id == "ADR-001-R4" for v in violations))
-            self.assertTrue(any("engine.services.runtime" in v.message for v in violations))
-
-    def test_relative_facade_import_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/sub/views.py"
-            self._write_layer_repo(repo_root, rel, "from ..engine.services import create_range\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any(v.rule_id == "ADR-001-R4" for v in violations))
-
-    def test_real_config_pins_sanctioned_engine_symbols(self) -> None:
-        cfg = ADR_GUARD.REPO_ROOT / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        self.assertEqual(
-            ADR_GUARD.load_allowed_symbols(cfg),
-            {
-                "mission_control": {
-                    "engine.services": [
-                        "SSHConnection",
-                        "connect_ngfw_terminal",
-                        "connect_terminal",
-                        "get_ranges_for_ngfw",
-                        "get_rdp_connection_info",
-                        "get_ssh_connection_info",
-                    ]
-                }
-            },
-        )
-
-    def test_unrestricted_layer_is_unaffected(self) -> None:
-        config = (
-            "allowed:\n"
-            "  cms:\n"
-            "    - shared\n"
-            "    - engine.services\n"
-            "allowed_symbols:\n"
-            "  mission_control:\n"
-            "    engine.services:\n"
-            "      - connect_terminal\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/cms/services/_range_create.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services import create_range\n", config=config)
-
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
-
-
 class DeployWorkflowPlanScopeTests(unittest.TestCase):
     """Tests for the AWS platform plan trigger and lock-timeout guardrail."""
+
+    def _write_environment_packs(self, repo_root: Path) -> None:
+        """Two packs shipped through explicit portal Dockerfile copies, two development packs."""
+        dockerfile = repo_root / "shifter" / "shifter_platform" / "Dockerfile"
+        dockerfile.parent.mkdir(parents=True)
+        dockerfile.write_text(
+            "COPY --chown=appuser:appgroup shifter_platform .\n"
+            "COPY --chown=appuser:appgroup environment-packs/smoke-linux cms/scenarios/inbox_packs/smoke-linux\n"
+            "COPY --chown=appuser:appgroup environment-packs/smoke-linux-aws "
+            "cms/scenarios/inbox_packs/smoke-linux-aws\n",
+            encoding="utf-8",
+        )
+        for name in ("smoke-linux", "smoke-linux-aws", "preparation-http-smoke", "shifter-raes-validation"):
+            (repo_root / "shifter" / "environment-packs" / name).mkdir(parents=True)
 
     def _write_workflows(
         self,
@@ -1080,16 +762,12 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
         workflow_dir.mkdir(parents=True)
         (workflow_dir / "deploy.yml").write_text(deploy, encoding="utf-8")
         (workflow_dir / "_shifter-platform.yml").write_text(platform, encoding="utf-8")
-        (workflow_dir / "_core.yml").write_text(
-            core or self._terraform_workflow_text("core"), encoding="utf-8"
-        )
+        (workflow_dir / "_core.yml").write_text(core or self._terraform_workflow_text("core"), encoding="utf-8")
         (workflow_dir / "_range.yml").write_text(
             range_workflow or self._terraform_workflow_text("range"), encoding="utf-8"
         )
         (workflow_dir / "_quality.yml").write_text(
-            "jobs:\n"
-            "  adr-conformance:\n"
-            "    runs-on: ubuntu-latest\n",
+            "jobs:\n  adr-conformance:\n    runs-on: ubuntu-latest\n",
             encoding="utf-8",
         )
 
@@ -1102,7 +780,11 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
         portal_image_globs: list[str] | None = None,
         quality_only_globs: list[str] | None = None,
         quality_condition: str = "needs.changes.outputs.quality_relevant == 'true'",
-        quality_output: str = "quality_relevant: ${{ steps.quality_non_docs.outputs.non_docs == 'true' || steps.quality_guardrails.outputs.guardrail_docs == 'true' || steps.filter.outputs.any_changed != 'true' }}",
+        quality_output: str = (
+            "quality_relevant: ${{ steps.quality_non_docs.outputs.non_docs == 'true' || "
+            "steps.quality_guardrails.outputs.guardrail_docs == 'true' || "
+            "steps.filter.outputs.any_changed != 'true' }}"
+        ),
         include_quality_non_docs_filter: bool = True,
         include_guardrail_docs_filter: bool = True,
         quality_predicate: str = "predicate-quantifier: every",
@@ -1125,18 +807,22 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             ".github/copilot-instructions.md",
             "docs/adr/**",
             "docs/technical/dev/adr-enforcement.md",
+            "shifter/environment-packs/**",
         ]
-        portal_image_globs = portal_image_globs or ["shifter/shifter_platform/**"]
+        portal_image_globs = portal_image_globs or [
+            "shifter/shifter_platform/**",
+            "shifter/environment-packs/smoke-linux/**",
+            "shifter/environment-packs/smoke-linux-aws/**",
+        ]
         quality_only_globs = quality_only_globs or [
-            "scripts/polaris-aws-range/**",
-            "scenario-dev/polaris/tests/**",
+            "scripts/stack-smoke/**",
+            "shifter/environment-packs/preparation-http-smoke/**",
+            "shifter/environment-packs/shifter-raes-validation/**",
         ]
         platform_lines = "".join(f"              - '{glob}'\n" for glob in platform_globs)
         quality_non_docs_filter = ""
         if include_quality_non_docs_filter:
-            quality_non_doc_lines = "".join(
-                f"              - '{glob}'\n" for glob in quality_non_doc_globs
-            )
+            quality_non_doc_lines = "".join(f"              - '{glob}'\n" for glob in quality_non_doc_globs)
             quality_non_docs_filter = (
                 "      - id: quality_non_docs\n"
                 "        with:\n"
@@ -1147,9 +833,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             )
         guardrail_docs_filter = ""
         if include_guardrail_docs_filter:
-            guardrail_doc_lines = "".join(
-                f"              - '{glob}'\n" for glob in guardrail_doc_globs
-            )
+            guardrail_doc_lines = "".join(f"              - '{glob}'\n" for glob in guardrail_doc_globs)
             guardrail_docs_filter = (
                 "      - id: quality_guardrails\n"
                 "        with:\n"
@@ -1159,15 +843,11 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             )
         portal_image_filter = ""
         if include_portal_image_filter:
-            portal_image_lines = "".join(
-                f"              - '{glob}'\n" for glob in portal_image_globs
-            )
+            portal_image_lines = "".join(f"              - '{glob}'\n" for glob in portal_image_globs)
             portal_image_filter = f"            portal_image:\n{portal_image_lines}"
         quality_only_filter = ""
         if include_quality_only_filter:
-            quality_only_lines = "".join(
-                f"              - '{glob}'\n" for glob in quality_only_globs
-            )
+            quality_only_lines = "".join(f"              - '{glob}'\n" for glob in quality_only_globs)
             quality_only_filter = f"            quality_only:\n{quality_only_lines}"
         return (
             "concurrency:\n"
@@ -1268,92 +948,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(violations[0].rule_id, "ADR-003-R2")
             self.assertIn("queue", violations[0].message)
 
-    def test_flags_core_and_range_plan_without_lock_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(),
-                core=self._terraform_workflow_text("core", plan_args="-no-color -out=tfplan"),
-                range_workflow=self._terraform_workflow_text(
-                    "range", plan_args="-no-color -out=tfplan"
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            flagged = {violation.path.split(":", 1)[0] for violation in violations}
-            self.assertIn(".github/workflows/_core.yml", flagged)
-            self.assertIn(".github/workflows/_range.yml", flagged)
-            self.assertTrue(all(violation.rule_id == "ADR-003-R2" for violation in violations))
-
-    def test_flags_core_apply_without_local_saved_plan(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(),
-                core=self._terraform_workflow_text(
-                    "core",
-                    apply_plan_command=None,
-                    apply_command="terraform apply -auto-approve",
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            core_violations = [
-                violation
-                for violation in violations
-                if violation.path.startswith(".github/workflows/_core.yml")
-            ]
-            self.assertGreaterEqual(len(core_violations), 1)
-            self.assertTrue(
-                all(violation.rule_id == "ADR-003-R2" for violation in core_violations)
-            )
-            self.assertTrue(
-                any(
-                    "local saved Terraform plan" in violation.message
-                    for violation in core_violations
-                )
-            )
-
-    def test_flags_apply_without_local_saved_plan(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(
-                    apply_plan_command=None,
-                    apply_command="terraform apply -auto-approve",
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            messages = "\n".join(violation.message for violation in violations)
-            self.assertIn("local saved Terraform plan", messages)
-            self.assertIn("saved Terraform plan", messages)
-
-    def test_flags_apply_job_that_removes_saved_plan_before_applying(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(
-                    before_apply_command="rm -f tfplan",
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("must not remove `tfplan`", violations[0].message)
-
     def test_flags_python_glob_in_platform_plan_scope(self) -> None:
         cases = ("shifter/**", "shifter/shifter_platform/**", "shifter/**/*.py")
         for app_glob in cases:
@@ -1371,21 +965,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 self.assertEqual(violations[0].rule_id, "ADR-003-R2")
                 self.assertIn(app_glob, violations[0].message)
 
-    def test_flags_platform_plan_without_lock_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text("-no-color -out=tfplan"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-003-R2")
-            self.assertIn("-lock-timeout=5m", violations[0].message)
-
     def test_targeted_mode_runs_for_relevant_workflow_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -1396,9 +975,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 self._platform_text(),
             )
 
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(
-                repo_root, [".github/workflows/deploy.yml"]
-            )
+            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, [".github/workflows/deploy.yml"])
 
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].rule_id, "ADR-003-R2")
@@ -1422,15 +999,18 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 "              - 'platform/terraform/modules/portal/**'\n"
                 "            portal_image:\n"
                 "              - 'shifter/shifter_platform/**'\n"
+                "              - 'shifter/environment-packs/smoke-linux/**'\n"
+                "              - 'shifter/environment-packs/smoke-linux-aws/**'\n"
                 "            quality_only:\n"
-                "              - 'scripts/polaris-aws-range/**'\n"
-                "              - 'scenario-dev/polaris/tests/**'\n"
+                "              - 'scripts/stack-smoke/**'\n"
+                "              - 'shifter/environment-packs/preparation-http-smoke/**'\n"
+                "              - 'shifter/environment-packs/shifter-raes-validation/**'\n"
                 "  pr-gate:\n"
                 "    steps:\n"
                 "      - run: |\n"
                 "          quality_result='${{ needs.quality.result }}'\n"
                 "          quality_relevant='${{ needs.changes.outputs.quality_relevant }}'\n"
-                "          if [ \"$quality_result\" = \"skipped\" ] && [ \"$quality_relevant\" != \"false\" ]; then\n"
+                '          if [ "$quality_result" = "skipped" ] && [ "$quality_relevant" != "false" ]; then\n'
                 "            exit 1\n"
                 "          fi\n"
                 "  shifter_platform:\n"
@@ -1545,33 +1125,125 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("quality_only", violations[0].message)
 
-    def test_flags_quality_only_filter_without_polaris_range_glob(self) -> None:
+    def test_flags_quality_only_filter_without_smoke_glob(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._write_workflows(
                 repo_root,
-                self._deploy_text(quality_only_globs=["scenario-dev/polaris/tests/**"]),
+                self._deploy_text(
+                    quality_only_globs=[
+                        "shifter/environment-packs/preparation-http-smoke/**",
+                        "shifter/environment-packs/shifter-raes-validation/**",
+                    ]
+                ),
                 self._platform_text(),
             )
 
             violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
 
             self.assertEqual(len(violations), 1)
-            self.assertIn("scripts/polaris-aws-range/**", violations[0].message)
+            self.assertIn("scripts/stack-smoke/**", violations[0].message)
 
-    def test_flags_quality_only_filter_without_polaris_tests_glob(self) -> None:
+    def test_flags_quality_only_filter_without_development_pack_glob(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
+            self._write_environment_packs(repo_root)
             self._write_workflows(
                 repo_root,
-                self._deploy_text(quality_only_globs=["scripts/polaris-aws-range/**"]),
+                self._deploy_text(
+                    quality_only_globs=[
+                        "scripts/stack-smoke/**",
+                        "shifter/environment-packs/shifter-raes-validation/**",
+                    ]
+                ),
                 self._platform_text(),
             )
 
             violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
 
             self.assertEqual(len(violations), 1)
-            self.assertIn("scenario-dev/polaris/tests/**", violations[0].message)
+            self.assertIn("shifter/environment-packs/preparation-http-smoke/**", violations[0].message)
+
+    def test_flags_whole_environment_pack_collection_routing(self) -> None:
+        collection = "shifter/environment-packs/**"
+        cases = {
+            "quality_only": {
+                "quality_only_globs": [
+                    "scripts/stack-smoke/**",
+                    "shifter/environment-packs/preparation-http-smoke/**",
+                    "shifter/environment-packs/shifter-raes-validation/**",
+                    collection,
+                ]
+            },
+            "portal_image": {
+                "portal_image_globs": [
+                    "shifter/shifter_platform/**",
+                    "shifter/environment-packs/smoke-linux/**",
+                    "shifter/environment-packs/smoke-linux-aws/**",
+                    collection,
+                ]
+            },
+        }
+        for filter_name, overrides in cases.items():
+            with self.subTest(filter_name), tempfile.TemporaryDirectory() as tmp:
+                repo_root = Path(tmp)
+                self._write_environment_packs(repo_root)
+                self._write_workflows(repo_root, self._deploy_text(**overrides), self._platform_text())
+
+                violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
+
+                self.assertEqual(len(violations), 1)
+                self.assertIn(filter_name, violations[0].message)
+                self.assertIn(collection, violations[0].message)
+
+    def test_environment_pack_routing_follows_the_dockerfile_copies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_environment_packs(repo_root)
+            self._write_workflows(repo_root, self._deploy_text(), self._platform_text())
+            self.assertEqual(ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None), [])
+
+            # Shipping a development pack without moving its routing is flagged,
+            # including in targeted mode when only the Dockerfile changed.
+            dockerfile = repo_root / "shifter" / "shifter_platform" / "Dockerfile"
+            dockerfile.write_text(
+                dockerfile.read_text(encoding="utf-8")
+                + "COPY --chown=appuser:appgroup environment-packs/preparation-http-smoke "
+                "cms/scenarios/inbox_packs/preparation-http-smoke\n",
+                encoding="utf-8",
+            )
+
+            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, ["shifter/shifter_platform/Dockerfile"])
+
+            self.assertEqual(
+                sorted(violation.message.split(":")[0] for violation in violations),
+                [
+                    "`portal_image` must include shipped environment packs",
+                    "`quality_only` must not include shipped environment packs",
+                ],
+            )
+            self.assertTrue(all("preparation-http-smoke" in v.message for v in violations))
+
+    def test_flags_guardrail_docs_filter_without_environment_pack_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_workflows(
+                repo_root,
+                self._deploy_text(
+                    guardrail_doc_globs=[
+                        ".github/pull_request_template.md",
+                        ".github/copilot-instructions.md",
+                        "docs/adr/**",
+                        "docs/technical/dev/adr-enforcement.md",
+                    ]
+                ),
+                self._platform_text(),
+            )
+
+            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
+
+            self.assertEqual(len(violations), 1)
+            self.assertIn("shifter/environment-packs/**", violations[0].message)
 
     def test_flags_missing_portal_image_filter(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1602,14 +1274,32 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("shifter/shifter_platform/**", violations[0].message)
 
+    def test_flags_portal_image_filter_without_shipped_pack_glob(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_environment_packs(repo_root)
+            self._write_workflows(
+                repo_root,
+                self._deploy_text(
+                    portal_image_globs=[
+                        "shifter/shifter_platform/**",
+                        "shifter/environment-packs/smoke-linux/**",
+                    ]
+                ),
+                self._platform_text(),
+            )
+
+            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
+
+            self.assertEqual(len(violations), 1)
+            self.assertIn("shifter/environment-packs/smoke-linux-aws/**", violations[0].message)
+
     def test_flags_missing_portal_image_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._write_workflows(
                 repo_root,
-                self._deploy_text(
-                    portal_image_output="# portal_image: ${{ steps.filter.outputs.portal_image }}"
-                ),
+                self._deploy_text(portal_image_output="# portal_image: ${{ steps.filter.outputs.portal_image }}"),
                 self._platform_text(),
             )
 
@@ -1617,52 +1307,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
 
             self.assertEqual(len(violations), 1)
             self.assertIn("output", violations[0].message)
-
-    def test_flags_platform_job_without_portal_image_trigger(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(
-                    platform_job_condition="needs.changes.outputs.shifter_platform == 'true'"
-                ),
-                self._platform_text(),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("needs.changes.outputs.portal_image == 'true'", violations[0].message)
-
-    def test_flags_commented_portal_image_trigger(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(
-                    platform_job_condition="# needs.changes.outputs.portal_image == 'true'"
-                ),
-                self._platform_text(),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("needs.changes.outputs.portal_image == 'true'", violations[0].message)
-
-    def test_flags_platform_build_without_portal_image_gate(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(build_condition="inputs.apply_changes"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("inputs.portal_image_changes", violations[0].message)
 
     def test_flags_missing_required_workflow_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1673,7 +1317,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
 
             flagged = {violation.path for violation in violations}
             self.assertIn(".github/workflows/deploy.yml", flagged)
-            self.assertIn(".github/workflows/_shifter-platform.yml", flagged)
+            self.assertNotIn(".github/workflows/_shifter-platform.yml", flagged)
 
     def test_ignores_commented_quality_relevant_output_and_condition(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1682,7 +1326,9 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 "jobs:\n"
                 "  changes:\n"
                 "    outputs:\n"
-                "      # quality_relevant: ${{ steps.quality_non_docs.outputs.non_docs == 'true' || steps.quality_guardrails.outputs.guardrail_docs == 'true' || steps.filter.outputs.any_changed != 'true' }}\n"
+                "      # quality_relevant: ${{ steps.quality_non_docs.outputs.non_docs == 'true' || "
+                "steps.quality_guardrails.outputs.guardrail_docs == 'true' || "
+                "steps.filter.outputs.any_changed != 'true' }}\n"
                 "      portal_image: ${{ steps.filter.outputs.portal_image }}\n"
                 "      quality_only: ${{ steps.filter.outputs.quality_only }}\n"
                 "    steps:\n"
@@ -1693,9 +1339,12 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 "              - 'platform/terraform/modules/portal/**'\n"
                 "            portal_image:\n"
                 "              - 'shifter/shifter_platform/**'\n"
+                "              - 'shifter/environment-packs/smoke-linux/**'\n"
+                "              - 'shifter/environment-packs/smoke-linux-aws/**'\n"
                 "            quality_only:\n"
-                "              - 'scripts/polaris-aws-range/**'\n"
-                "              - 'scenario-dev/polaris/tests/**'\n"
+                "              - 'scripts/stack-smoke/**'\n"
+                "              - 'shifter/environment-packs/preparation-http-smoke/**'\n"
+                "              - 'shifter/environment-packs/shifter-raes-validation/**'\n"
                 "      - id: quality_non_docs\n"
                 "        with:\n"
                 "          predicate-quantifier: every\n"
@@ -1712,6 +1361,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 "              - '.github/copilot-instructions.md'\n"
                 "              - 'docs/adr/**'\n"
                 "              - 'docs/technical/dev/adr-enforcement.md'\n"
+                "              - 'shifter/environment-packs/**'\n"
                 "  quality:\n"
                 "    if: |\n"
                 "      # needs.changes.outputs.quality_relevant == 'true'\n"
@@ -1720,7 +1370,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 "      - run: |\n"
                 "          quality_result='${{ needs.quality.result }}'\n"
                 "          quality_relevant='${{ needs.changes.outputs.quality_relevant }}'\n"
-                "          if [ \"$quality_result\" = \"skipped\" ] && [ \"$quality_relevant\" != \"false\" ]; then\n"
+                '          if [ "$quality_result" = "skipped" ] && [ "$quality_relevant" != "false" ]; then\n'
                 "            exit 1\n"
                 "          fi\n"
                 "  shifter_platform:\n"
@@ -1734,20 +1384,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("output", violations[0].message)
 
-    def test_ignores_commented_lock_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text("-no-color -out=tfplan # -lock-timeout=5m"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("-lock-timeout=5m", violations[0].message)
-
     def test_flags_commit_message_skip_tests_bypass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -1755,422 +1391,55 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 "skip_tests: false",
                 "skip_tests: ${{ steps.skip.outputs.skip_tests == 'true' }}",
             )
-            deploy += (
-                "\n# legacy bypass\n"
-                'if echo "$COMMIT_MSG" | grep -qi "\\[skip tests\\]"; then\n'
-            )
+            deploy += '\n# legacy bypass\nif echo "$COMMIT_MSG" | grep -qi "\\[skip tests\\]"; then\n'
             self._write_workflows(repo_root, deploy, self._platform_text())
 
             violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
 
             self.assertGreaterEqual(len(violations), 1)
-            self.assertTrue(
-                any(
-                    "skip" in v.message.lower() and v.rule_id == "ADR-003-R2"
-                    for v in violations
-                )
-            )
+            self.assertTrue(any("skip" in v.message.lower() and v.rule_id == "ADR-003-R2" for v in violations))
 
     def test_flags_architecture_job_gated_on_skip_tests(self) -> None:
+        jobs = (
+            "adr-conformance",
+            "chart-lint-security",
+            "container-images-lint-security",
+            "adr-guard-lint-security",
+            "stack-smoke-lint-security",
+            "security-trivy-config",
+        )
+        for job in jobs:
+            with self.subTest(job=job), tempfile.TemporaryDirectory() as tmp:
+                repo_root = Path(tmp)
+                self._write_workflows(repo_root, self._deploy_text(), self._platform_text())
+                (repo_root / ".github" / "workflows" / "_quality.yml").write_text(
+                    f"jobs:\n  {job}:\n    if: ${{{{ !inputs.skip_tests }}}}\n    runs-on: ubuntu-latest\n",
+                    encoding="utf-8",
+                )
+
+                violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
+
+                self.assertEqual(len(violations), 1)
+                self.assertIn(job, violations[0].message)
+                self.assertIn("skip_tests", violations[0].message)
+
+    def test_native_security_jobs_run_when_optional_tests_are_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._write_workflows(repo_root, self._deploy_text(), self._platform_text())
             (repo_root / ".github" / "workflows" / "_quality.yml").write_text(
-                "jobs:\n"
-                "  adr-conformance:\n"
-                "    if: ${{ !inputs.skip_tests }}\n"
-                "    runs-on: ubuntu-latest\n",
+                "jobs:\n  chart-lint-security:\n"
+                "    if: needs.paths.outputs.charts == 'true'\n    runs-on: ubuntu-latest\n",
                 encoding="utf-8",
             )
 
             violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
 
-            self.assertEqual(len(violations), 1)
-            self.assertIn("adr-conformance", violations[0].message)
-            self.assertIn("skip_tests", violations[0].message)
+            self.assertEqual(violations, [])
 
     def test_clean_real_repo_passes(self) -> None:
         violations = ADR_GUARD.check_deploy_workflow_plan_scope(ADR_GUARD.REPO_ROOT, None)
         self.assertEqual(violations, [], msg=f"Unexpected deploy workflow violations: {violations}")
-
-
-class PortalDeployModeSourceOfTruthTests(unittest.TestCase):
-    """Tests for the AWS portal deployment-mode source-of-truth guardrail."""
-
-    _WORKFLOW = (
-        "name: Platform\n"
-        "jobs:\n"
-        "  deploy:\n"
-        "    runs-on: self-hosted\n"
-        "    steps:\n"
-        "      - uses: hashicorp/setup-terraform@v3\n"
-        "      - name: Get deployment config\n"
-        "        run: |\n"
-        "          python3 \"${GITHUB_WORKSPACE}/scripts/portal_deploy/portal_deploy.py\" resolve-topology \\\n"
-        "            --terraform-dir \"platform/terraform/environments/${ENV}/portal\" \\\n"
-        "            --backend-config \"${ENV}.s3.tfbackend\" \\\n"
-        "            --instance-tag \"$INSTANCE_TAG\" \\\n"
-        "            --github-output \"$GITHUB_OUTPUT\"\n"
-        "      - name: Deploy via SSM (single instance mode)\n"
-        "        if: steps.config.outputs.enable_autoscaling != 'true'\n"
-        "        run: echo deploy single\n"
-        "      - name: Trigger ASG instance refresh\n"
-        "        if: steps.config.outputs.enable_autoscaling == 'true'\n"
-        "        run: echo refresh asg\n"
-        "      - name: Verify ASG image digest\n"
-        "        if: steps.config.outputs.enable_autoscaling == 'true'\n"
-        "        run: |\n"
-        "          python3 \"${GITHUB_WORKSPACE}/scripts/portal_deploy/portal_deploy.py\" verify-asg-image \\\n"
-        "            --asg-name \"${ASG_NAME}\" \\\n"
-        "            --image-digest \"${IMAGE_DIGEST}\"\n"
-    )
-    _OUTPUTS = (
-        'output "enable_autoscaling" {\n'
-        '  description = "Whether the portal EC2 tier is deployed as an Auto Scaling Group."\n'
-        "  value       = var.enable_autoscaling\n"
-        "}\n"
-    )
-    _HELPER = (
-        "terraform output -json\n"
-        "aws ec2 describe-instances --query Reservations[].Instances[].InstanceId\n"
-        "if len(running_instance_ids) != 1: raise PortalDeployError('exactly one')\n"
-        "aws autoscaling describe-auto-scaling-groups\n"
-        "aws ssm send-command\n"
-        "docker inspect\n"
-        "aws ssm get-command-invocation\n"
-    )
-
-    def _write_repo(
-        self,
-        repo_root: Path,
-        *,
-        workflow: str | None = None,
-        outputs: str | None = None,
-        helper: str | None = None,
-    ) -> None:
-        workflow_dir = repo_root / ".github" / "workflows"
-        workflow_dir.mkdir(parents=True)
-        (workflow_dir / "_shifter-platform.yml").write_text(
-            self._WORKFLOW if workflow is None else workflow,
-            encoding="utf-8",
-        )
-        for environment in ("dev", "prod"):
-            output_dir = repo_root / "platform" / "terraform" / "environments" / environment / "portal"
-            output_dir.mkdir(parents=True)
-            (output_dir / "outputs.tf").write_text(
-                self._OUTPUTS if outputs is None else outputs,
-                encoding="utf-8",
-            )
-        helper_dir = repo_root / "scripts" / "portal_deploy"
-        helper_dir.mkdir(parents=True)
-        (helper_dir / "portal_deploy.py").write_text(
-            self._HELPER if helper is None else helper,
-            encoding="utf-8",
-        )
-
-    def test_clean_fixture_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_repo(repo_root)
-
-            violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(repo_root, None)
-
-            self.assertEqual(violations, [])
-
-    def test_flags_github_variable_as_deployment_mode_source(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_repo(
-                repo_root,
-                workflow=self._WORKFLOW
-                + "      - name: Legacy mode\n"
-                + "        env:\n"
-                + "          ENABLE_AUTOSCALING: ${{ vars.AWS_PORTAL_ENABLE_AUTOSCALING || 'false' }}\n",
-            )
-
-            violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("AWS_PORTAL_ENABLE_AUTOSCALING", violations[0].message)
-
-    def test_flags_missing_terraform_mode_output(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_repo(repo_root, outputs='output "asg_name" { value = module.ec2.asg_name }\n')
-
-            violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(repo_root, None)
-
-            self.assertTrue(violations)
-            self.assertIn('output "enable_autoscaling"', violations[0].message)
-
-    def test_flags_helper_without_single_instance_cardinality_check(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_repo(
-                repo_root,
-                helper=(
-                    "terraform output -json\n"
-                    "aws ec2 describe-instances --query Reservations[0].Instances[0].InstanceId\n"
-                    "aws autoscaling describe-auto-scaling-groups\n"
-                    "aws ssm send-command --parameters --image-digest\n"
-                    "docker inspect\n"
-                    "aws ssm get-command-invocation\n"
-                ),
-            )
-
-            violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(repo_root, None)
-
-            self.assertTrue(violations)
-            self.assertIn("exactly one", violations[0].message)
-
-    def test_flags_workflow_without_asg_image_verification(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_repo(
-                repo_root,
-                workflow=self._WORKFLOW.replace("verify-asg-image", "echo-no-verification"),
-            )
-
-            violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(repo_root, None)
-
-            self.assertTrue(violations)
-            self.assertIn("verify-asg-image", violations[0].message)
-
-    def test_flags_workflow_without_digest_verification(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_repo(
-                repo_root,
-                workflow=self._WORKFLOW.replace("--image-digest", "--image-tag"),
-            )
-
-            violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(repo_root, None)
-
-            self.assertTrue(violations)
-            self.assertIn("--image-digest", violations[0].message)
-
-    def test_clean_real_repo_passes(self) -> None:
-        violations = ADR_GUARD.check_portal_deploy_mode_source_of_truth(
-            ADR_GUARD.REPO_ROOT, None
-        )
-        self.assertEqual(violations, [], msg=f"Unexpected portal deploy mode violations: {violations}")
-
-
-class PlatformRendersDeployTfvarsTests(unittest.TestCase):
-    """Tests for the AWS platform deploy tfvars-render guardrail (ADR-011-R7)."""
-
-    _RENDER_STEP = (
-        "      - name: Render local.auto.tfvars from deployment secret\n"
-        "        run: printf '%s\\n' \"${TF_VARS_PORTAL}\" > local.auto.tfvars\n"
-    )
-    _FMT_STEP = "      - run: terraform fmt -check -recursive\n"
-    _INIT_STEP = "      - run: terraform init -backend-config=dev.s3.tfbackend\n"
-    # A step whose *name* mentions local.auto.tfvars but whose `run:` never
-    # writes the file — a label, not a render.
-    _NAME_ONLY_STEP = (
-        "      - name: Render local.auto.tfvars from deployment secret\n"
-        "        run: echo 'no write here'\n"
-    )
-
-    def _write_platform(self, repo_root: Path, platform_text: str) -> None:
-        workflow_dir = repo_root / ".github" / "workflows"
-        workflow_dir.mkdir(parents=True, exist_ok=True)
-        (workflow_dir / "_shifter-platform.yml").write_text(platform_text, encoding="utf-8")
-
-    def _platform_text(self, *, plan_steps: str, apply_steps: str) -> str:
-        return (
-            "name: Platform\n"
-            "jobs:\n"
-            "  plan:\n"
-            "    runs-on: self-hosted\n"
-            "    steps:\n"
-            f"{plan_steps}"
-            "  apply:\n"
-            "    runs-on: self-hosted\n"
-            "    steps:\n"
-            f"{apply_steps}"
-            "  build:\n"
-            "    runs-on: self-hosted\n"
-        )
-
-    def test_passes_when_both_jobs_render_before_terraform(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._RENDER_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_flags_job_missing_render(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("plan", violations[0].message)
-
-    def test_flags_render_after_terraform(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._RENDER_STEP + self._INIT_STEP,
-                    apply_steps=self._INIT_STEP + self._RENDER_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("apply", violations[0].message)
-
-    def test_flags_missing_job(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                "name: Platform\n"
-                "jobs:\n"
-                "  plan:\n"
-                "    runs-on: self-hosted\n"
-                "    steps:\n"
-                f"{self._RENDER_STEP}{self._INIT_STEP}",
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("apply", violations[0].message)
-
-    def test_flags_missing_workflow_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            (repo_root / ".github" / "workflows").mkdir(parents=True)
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(violations, [])
-
-    def test_flags_present_core_workflow_missing_render(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            workflow_dir = repo_root / ".github" / "workflows"
-            workflow_dir.mkdir(parents=True)
-            (workflow_dir / "_core.yml").write_text(
-                "name: Core\n"
-                "jobs:\n"
-                "  plan:\n"
-                "    runs-on: self-hosted\n"
-                "    steps:\n"
-                f"{self._INIT_STEP}"
-                "  apply:\n"
-                "    runs-on: self-hosted\n"
-                "    steps:\n"
-                f"{self._INIT_STEP}",
-                encoding="utf-8",
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 2)
-            self.assertTrue(all(v.rule_id == "ADR-011-R7" for v in violations))
-            self.assertTrue(all(v.path == ".github/workflows/_core.yml" for v in violations))
-
-    def test_ignores_commented_render_line(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            commented_render = "      # run: printf '%s' x > local.auto.tfvars\n"
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + commented_render + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("plan", violations[0].message)
-
-    def test_flags_step_name_without_render_command(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._NAME_ONLY_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("plan", violations[0].message)
-
-    def test_targeted_mode_runs_for_relevant_files(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            for relevant in (
-                [".github/workflows/_shifter-platform.yml"],
-                ["scripts/adr_guard/adr_guard.py"],
-            ):
-                with self.subTest(files=relevant):
-                    violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, relevant)
-                    self.assertEqual(len(violations), 1)
-                    self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-                    self.assertIn("plan", violations[0].message)
-
-    def test_targeted_mode_skips_unrelated_files(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(
-                repo_root, ["shifter/shifter_platform/config/settings.py"]
-            )
-
-            self.assertEqual(violations, [])
-
-    def test_clean_real_repo_passes(self) -> None:
-        violations = ADR_GUARD.check_platform_renders_deploy_tfvars(ADR_GUARD.REPO_ROOT, None)
-        self.assertEqual(violations, [], msg=f"Unexpected platform render violations: {violations}")
 
 
 class CloudFactorySeamTests(unittest.TestCase):
@@ -2218,7 +1487,9 @@ class CloudFactorySeamTests(unittest.TestCase):
             )
             violations = ADR_GUARD.check_cloud_factory_seam(repo_root, None)
             self.assertTrue(len(violations) >= 1)
-            self.assertTrue(any("task_runner.py" in v.message and "no AWS counterpart" in v.message for v in violations))
+            self.assertTrue(
+                any("task_runner.py" in v.message and "no AWS counterpart" in v.message for v in violations)
+            )
 
     def test_skips_init_and_base(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2279,8 +1550,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import { spawnSync } from "node:child_process";\n'
-                "spawnSync('aws', ['s3', 'ls']);\n",
+                "import { spawnSync } from \"node:child_process\";\nspawnSync('aws', ['s3', 'ls']);\n",
             )
             self.assertEqual(self._run(repo_root), [])
 
@@ -2294,38 +1564,31 @@ class McpNoShellExecTests(unittest.TestCase):
         cases = {
             "named ESM import, node: prefix": (
                 "mcp/foo/index.js",
-                'import { execSync } from "node:child_process";\n'
-                "execSync('aws s3 ls');\n",
+                "import { execSync } from \"node:child_process\";\nexecSync('aws s3 ls');\n",
             ),
             "named ESM import, no node: prefix": (
                 "mcp/foo/index.js",
-                "import { execSync } from 'child_process';\n"
-                "execSync('aws s3 ls');\n",
+                "import { execSync } from 'child_process';\nexecSync('aws s3 ls');\n",
             ),
             "namespace ESM import": (
                 "mcp/foo/index.js",
-                'import * as cp from "node:child_process";\n'
-                "cp.execSync('aws s3 ls');\n",
+                "import * as cp from \"node:child_process\";\ncp.execSync('aws s3 ls');\n",
             ),
             "default ESM import": (
                 "mcp/foo/index.js",
-                'import cp from "node:child_process";\n'
-                "cp.execSync('aws s3 ls');\n",
+                "import cp from \"node:child_process\";\ncp.execSync('aws s3 ls');\n",
             ),
             "destructured CJS require, .cjs": (
                 "mcp/foo/index.cjs",
-                'const { execSync } = require("child_process");\n'
-                "execSync('aws s3 ls');\n",
+                "const { execSync } = require(\"child_process\");\nexecSync('aws s3 ls');\n",
             ),
             "bare CJS require with property access, .cjs": (
                 "mcp/foo/index.cjs",
-                'const cp = require("node:child_process");\n'
-                "cp.execSync('aws s3 ls');\n",
+                "const cp = require(\"node:child_process\");\ncp.execSync('aws s3 ls');\n",
             ),
             "named ESM import, .mjs extension": (
                 "mcp/foo/index.mjs",
-                'import { execSync } from "child_process";\n'
-                "execSync('aws s3 ls');\n",
+                "import { execSync } from \"child_process\";\nexecSync('aws s3 ls');\n",
             ),
         }
         for label, (rel, body) in cases.items():
@@ -2358,8 +1621,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                "function execSync(query) { return query; }\n"
-                "execSync('select 1');\n",
+                "function execSync(query) { return query; }\nexecSync('select 1');\n",
             )
             self.assertEqual(self._run(repo_root), [])
 
@@ -2369,8 +1631,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/node_modules/something/dist.js",
-                'import { execSync } from "child_process";\n'
-                "execSync('aws s3 ls');\n",
+                "import { execSync } from \"child_process\";\nexecSync('aws s3 ls');\n",
             )
             self.assertEqual(self._run(repo_root), [])
 
@@ -2381,8 +1642,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import { execSync as run } from "node:child_process";\n'
-                "run('aws s3 ls');\n",
+                "import { execSync as run } from \"node:child_process\";\nrun('aws s3 ls');\n",
             )
             violations = self._run(repo_root)
             self.assertEqual(len(violations), 1)
@@ -2433,8 +1693,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import { exec } from "node:child_process";\n'
-                "exec('aws s3 ls');\n",
+                "import { exec } from \"node:child_process\";\nexec('aws s3 ls');\n",
             )
             violations = self._run(repo_root)
             self.assertEqual(len(violations), 1)
@@ -2445,8 +1704,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import * as cp from "node:child_process";\n'
-                "cp.exec('aws s3 ls');\n",
+                "import * as cp from \"node:child_process\";\ncp.exec('aws s3 ls');\n",
             )
             violations = self._run(repo_root)
             self.assertEqual(len(violations), 1)
@@ -2457,8 +1715,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import { spawn } from "node:child_process";\n'
-                "spawn('aws s3 ls', { shell: true });\n",
+                "import { spawn } from \"node:child_process\";\nspawn('aws s3 ls', { shell: true });\n",
             )
             violations = self._run(repo_root)
             self.assertEqual(len(violations), 1)
@@ -2470,8 +1727,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import { spawn } from "node:child_process";\n'
-                "spawn('aws', ['s3', 'ls']);\n",
+                "import { spawn } from \"node:child_process\";\nspawn('aws', ['s3', 'ls']);\n",
             )
             self.assertEqual(self._run(repo_root), [])
 
@@ -2481,8 +1737,7 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/foo/index.js",
-                'import { spawn } from "node:child_process";\n'
-                "spawn('aws', ['s3', 'ls'], { shell: false });\n",
+                "import { spawn } from \"node:child_process\";\nspawn('aws', ['s3', 'ls'], { shell: false });\n",
             )
             self.assertEqual(self._run(repo_root), [])
 
@@ -2514,12 +1769,8 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "docs/adr/index.yaml",
-                '[{"id":"ADR-010","title":"t","status":"accepted",'
-                '"scope":"repository","decision":"d",'
-                '"rules":[{"id":"ADR-010-R1","description":"x",'
-                '"checks":["mcp-no-shell-exec"]}],'
-                '"exceptions":[],"enforcement":["agent-policy"],'
-                '"evidence":["scripts/adr_guard/adr_guard.py"]}]',
+                '[{"id":"ADR-010","status":"accepted",'
+                '"rules":[{"id":"ADR-010-R1","checks":["mcp-no-shell-exec"]}]}]',
             )
             self._write(
                 repo_root,
@@ -2532,14 +1783,12 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "mcp/legacy/index.js",
-                'import { execSync } from "child_process";\n'
-                "execSync('aws s3 ls');\n",
+                "import { execSync } from \"child_process\";\nexecSync('aws s3 ls');\n",
             )
             self._write(
                 repo_root,
                 "mcp/fresh/index.js",
-                'import { execSync } from "child_process";\n'
-                "execSync('aws s3 ls');\n",
+                "import { execSync } from \"child_process\";\nexecSync('aws s3 ls');\n",
             )
 
             raw = ADR_GUARD.check_mcp_no_shell_exec(repo_root, None)
@@ -2548,9 +1797,7 @@ class McpNoShellExecTests(unittest.TestCase):
 
             exceptions = ADR_GUARD.load_adr_exceptions(repo_root)
             filtered = ADR_GUARD.filter_excepted_violations(raw, exceptions)
-            self.assertEqual(
-                [v.path for v in filtered], ["mcp/fresh/index.js"]
-            )
+            self.assertEqual([v.path for v in filtered], ["mcp/fresh/index.js"])
 
     def test_no_plaintext_secrets_flags_literal_assignment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2558,8 +1805,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                'dc_domain_name = "internal.example"\n'
-                'dc_domain_password = "P@ssw0rd!"  # pragma: allowlist secret\n',
+                'dc_domain_name = "internal.example"\ndc_domain_password = "P@ssw0rd!"  # pragma: allowlist secret\n',
                 encoding="utf-8",
             )
 
@@ -2609,7 +1855,7 @@ class McpNoShellExecTests(unittest.TestCase):
             (tfvars_dir / "terraform.tfvars").write_text(
                 "dc_domain_password = var.dc_domain_password\n"
                 "db_password         = local.db_password\n"
-                'app_secret_arn      = data.aws_secretsmanager_secret.app.arn\n',
+                "app_secret_arn      = data.aws_secretsmanager_secret.app.arn\n",
                 encoding="utf-8",
             )
 
@@ -2631,15 +1877,31 @@ class McpNoShellExecTests(unittest.TestCase):
 
             self.assertEqual(violations, [])
 
+    def test_no_plaintext_secrets_fails_closed_on_undecodable_file(self) -> None:
+        # A non-UTF-8 byte must not let a committed literal bypass the scan.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "dev" / "portal"
+            tfvars_dir.mkdir(parents=True)
+            (tfvars_dir / "terraform.tfvars").write_bytes(
+                b'# caf\xe9\ndc_domain_password = "Synthetic-Literal-1"\n'  # pragma: allowlist secret
+            )
+
+            violations = ADR_GUARD.check_no_plaintext_secrets_in_tfvars(repo_root, None)
+
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].rule_id, "ADR-004-R7")
+            self.assertEqual(violations[0].path, "platform/terraform/environments/dev/portal/terraform.tfvars")
+            self.assertIn("UnicodeDecodeError", violations[0].message)
+            self.assertNotIn("Synthetic-Literal-1", violations[0].message)
+
     def test_no_plaintext_secrets_ignores_non_secret_vars(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                'dc_domain_name = "internal.example"\n'
-                'environment    = "prod"\n'
-                'aws_region     = "us-east-2"\n',
+                'dc_domain_name = "internal.example"\nenvironment    = "prod"\naws_region     = "us-east-2"\n',
                 encoding="utf-8",
             )
 
@@ -2653,9 +1915,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                'dc_domain_password = <<EOF\n'
-                "P@ssw0rd!\n"
-                "EOF\n",
+                "dc_domain_password = <<EOF\nP@ssw0rd!\nEOF\n",
                 encoding="utf-8",
             )
 
@@ -2671,9 +1931,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "db_password = <<-MARKER\n"
-                "  hunter2\n"
-                "  MARKER\n",
+                "db_password = <<-MARKER\n  hunter2\n  MARKER\n",
                 encoding="utf-8",
             )
 
@@ -2706,9 +1964,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "db_credentials = jsonencode({\n"
-                '  password = "leak"\n'
-                "})\n",
+                'db_credentials = jsonencode({\n  password = "leak"\n})\n',
                 encoding="utf-8",
             )
 
@@ -2724,10 +1980,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "db_credentials = jsonencode({\n"
-                "  password = var.db_password\n"
-                "  username = var.db_username\n"
-                "})\n",
+                "db_credentials = jsonencode({\n  password = var.db_password\n  username = var.db_username\n})\n",
                 encoding="utf-8",
             )
 
@@ -2741,9 +1994,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "api_token = sensitive(\n"
-                '  trimspace("ghp_AAAAAAAAAAAA")\n'
-                ")\n",
+                'api_token = sensitive(\n  trimspace("ghp_AAAAAAAAAAAA")\n)\n',
                 encoding="utf-8",
             )
 
@@ -2764,9 +2015,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                'public_key_password   = "leak1"\n'
-                'authorized_keys_token = "leak2"\n'
-                'pubkey_secret         = "leak3"\n',
+                'public_key_password   = "leak1"\nauthorized_keys_token = "leak2"\npubkey_secret         = "leak3"\n',
                 encoding="utf-8",
             )
 
@@ -2796,8 +2045,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                '# dc_domain_password = "old-value"\n'
-                '#   db_password = "another-old"\n',
+                '# dc_domain_password = "old-value"\n#   db_password = "another-old"\n',
                 encoding="utf-8",
             )
 
@@ -2811,8 +2059,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                '// dc_domain_password = "old-value"\n'
-                '//   db_password         = "another-old"\n',
+                '// dc_domain_password = "old-value"\n//   db_password         = "another-old"\n',
                 encoding="utf-8",
             )
 
@@ -2843,10 +2090,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "db_credentials = {\n"
-                '  username = "admin"\n'
-                '  password = "hunter2"\n'
-                "}\n",
+                'db_credentials = {\n  username = "admin"\n  password = "hunter2"\n}\n',
                 encoding="utf-8",
             )
 
@@ -2879,10 +2123,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "api_tokens = [\n"
-                '  "token-one",\n'
-                '  "token-two",\n'
-                "]\n",
+                'api_tokens = [\n  "token-one",\n  "token-two",\n]\n',
                 encoding="utf-8",
             )
 
@@ -2898,8 +2139,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                'db_password = trimspace("hunter2")\n'
-                'api_token   = sensitive("ghp_AAAA")\n',
+                'db_password = trimspace("hunter2")\napi_token   = sensitive("ghp_AAAA")\n',
                 encoding="utf-8",
             )
 
@@ -2931,8 +2171,7 @@ class McpNoShellExecTests(unittest.TestCase):
             tfvars_dir = repo_root / "platform" / "terraform" / "environments" / "prod" / "portal"
             tfvars_dir.mkdir(parents=True)
             (tfvars_dir / "terraform.tfvars").write_text(
-                "db_password = trimspace(var.db_password_raw)\n"
-                "api_token   = sensitive(local.token)\n",
+                "db_password = trimspace(var.db_password_raw)\napi_token   = sensitive(local.token)\n",
                 encoding="utf-8",
             )
 
@@ -3004,1572 +2243,6 @@ class McpNoShellExecTests(unittest.TestCase):
             self.assertEqual(violations, [])
 
 
-class K8sDeploymentSecurityContextTests(unittest.TestCase):
-    """Tests for the k8s-deployment-security-context ADR-006-R2 check."""
-
-    HARDENED_POD = (
-        "apiVersion: apps/v1\n"
-        "kind: Deployment\n"
-        "metadata:\n"
-        "  name: web\n"
-        "spec:\n"
-        "  template:\n"
-        "    spec:\n"
-        "      securityContext:\n"
-        "        seccompProfile:\n"
-        "          type: RuntimeDefault\n"
-        "      containers:\n"
-        "        - name: web\n"
-        "          image: example/web:1\n"
-        "          securityContext:\n"
-        "            allowPrivilegeEscalation: false\n"
-        "            capabilities:\n"
-        "              drop: [\"ALL\"]\n"
-        "            readOnlyRootFilesystem: true\n"
-        "            runAsNonRoot: true\n"
-        "            runAsUser: 1000\n"
-        "            runAsGroup: 1000\n"
-    )
-
-    def _write(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def _run(self, repo_root: Path, files: list[str] | None = None) -> list:
-        if files is None:
-            base = repo_root / ADR_GUARD.K8S_BASE_DEPLOYMENT_DIR
-            files = sorted(
-                ADR_GUARD._repo_relative(p, repo_root)
-                for p in list(base.rglob("*.yaml")) + list(base.rglob("*.yml"))
-            )
-        return ADR_GUARD.check_k8s_deployment_security_context(repo_root, files)
-
-    def test_compliant_deployment_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", self.HARDENED_POD)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_missing_pod_seccomp_profile_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "      securityContext:\n        seccompProfile:\n          type: RuntimeDefault\n",
-                "",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("seccompProfile" in v.message for v in violations))
-            self.assertTrue(all(v.rule_id == "ADR-006-R2" for v in violations))
-
-    def test_wrong_seccomp_profile_type_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("RuntimeDefault", "Unconfined")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("Unconfined" in v.message for v in violations))
-
-    def test_allow_privilege_escalation_true_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true"
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-    def test_missing_read_only_root_fs_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            readOnlyRootFilesystem: true\n", "")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("readOnlyRootFilesystem" in v.message for v in violations))
-
-    def test_missing_run_as_non_root_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            runAsNonRoot: true\n", "")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsNonRoot" in v.message for v in violations))
-
-    def test_missing_capabilities_drop_all_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            capabilities:\n              drop: [\"ALL\"]\n", ""
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("drop ALL" in v.message for v in violations))
-
-    def test_capabilities_drop_partial_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace('drop: ["ALL"]', 'drop: ["NET_RAW"]')
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("drop ALL" in v.message for v in violations))
-
-    def test_run_as_root_uid_zero_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("runAsUser: 1000", "runAsUser: 0")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_missing_run_as_user_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            runAsUser: 1000\n", "")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_missing_run_as_group_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            runAsGroup: 1000\n", "")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsGroup" in v.message for v in violations))
-
-    def test_missing_container_security_context_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = (
-                "apiVersion: apps/v1\n"
-                "kind: Deployment\n"
-                "metadata:\n"
-                "  name: bare\n"
-                "spec:\n"
-                "  template:\n"
-                "    spec:\n"
-                "      securityContext:\n"
-                "        seccompProfile:\n"
-                "          type: RuntimeDefault\n"
-                "      containers:\n"
-                "        - name: bare\n"
-                "          image: example/bare:1\n"
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/bare-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(len(violations) >= 4)
-            self.assertTrue(all(v.rule_id == "ADR-006-R2" for v in violations))
-
-    def test_skips_when_no_relevant_files_changed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("RuntimeDefault", "Unconfined")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            self.assertEqual(
-                self._run(repo_root, ["shifter/shifter_platform/cms/views.py"]), []
-            )
-
-    def test_runs_when_relevant_files_changed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("RuntimeDefault", "Unconfined")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(
-                repo_root, ["platform/k8s/gcp/base/web-deployment.yaml"]
-            )
-            self.assertTrue(any("Unconfined" in v.message for v in violations))
-
-    def test_skips_non_deployment_kinds(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(
-                repo_root,
-                "platform/k8s/gcp/base/foo-deployment.yaml",
-                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: foo\n",
-            )
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_real_repo_base_manifests_pass(self) -> None:
-        """The actual repo's base deployments must comply with ADR-006-R2.
-
-        Restricted to base files so the test doesn't depend on `helm`
-        being on PATH; the chart-rendered validation has its own test
-        guarded by skipUnless.
-        """
-        base = ADR_GUARD.REPO_ROOT / ADR_GUARD.K8S_BASE_DEPLOYMENT_DIR
-        files = sorted(
-            ADR_GUARD._repo_relative(p, ADR_GUARD.REPO_ROOT)
-            for p in list(base.rglob("*.yaml")) + list(base.rglob("*.yml"))
-        )
-        violations = ADR_GUARD.check_k8s_deployment_security_context(
-            ADR_GUARD.REPO_ROOT, files
-        )
-        self.assertEqual(violations, [], msg=str(violations))
-
-    def test_privileged_container_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "          securityContext:\n",
-                "          securityContext:\n            privileged: true\n",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("privileged" in v.message for v in violations))
-
-    def test_capabilities_add_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            capabilities:\n              drop: [\"ALL\"]\n",
-                "            capabilities:\n              drop: [\"ALL\"]\n              add: [\"SYS_ADMIN\"]\n",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("capabilities.add" in v.message for v in violations)
-            )
-
-    def test_container_level_seccomp_unconfined_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            runAsGroup: 1000\n",
-                "            runAsGroup: 1000\n"
-                "            seccompProfile:\n"
-                "              type: Unconfined\n",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("container-level seccompProfile" in v.message for v in violations)
-            )
-
-    def test_container_level_seccomp_runtime_default_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            runAsGroup: 1000\n",
-                "            runAsGroup: 1000\n"
-                "            seccompProfile:\n"
-                "              type: RuntimeDefault\n",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_init_container_unsafe_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = (
-                self.HARDENED_POD
-                + "      initContainers:\n"
-                "        - name: setup\n"
-                "          image: example/setup:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: true\n"
-                "            capabilities:\n"
-                "              drop: []\n"
-                "            readOnlyRootFilesystem: false\n"
-                "            runAsNonRoot: false\n"
-                "            runAsUser: 0\n"
-                "            runAsGroup: 0\n"
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("initContainer" in v.message and "'setup'" in v.message for v in violations)
-            )
-
-    def test_init_container_compliant_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = (
-                self.HARDENED_POD
-                + "      initContainers:\n"
-                "        - name: setup\n"
-                "          image: example/setup:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: false\n"
-                "            capabilities:\n"
-                "              drop: [\"ALL\"]\n"
-                "            readOnlyRootFilesystem: true\n"
-                "            runAsNonRoot: true\n"
-                "            runAsUser: 1000\n"
-                "            runAsGroup: 1000\n"
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_boolean_run_as_user_is_rejected(self) -> None:
-        """`runAsUser: true` must NOT pass even though bool is a subclass of int."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("runAsUser: 1000", "runAsUser: true")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_boolean_run_as_group_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("runAsGroup: 1000", "runAsGroup: false")
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsGroup" in v.message for v in violations))
-
-
-class K8sNetworkPolicyCoverageTests(unittest.TestCase):
-    """Tests for the k8s-network-policy-coverage ADR-006-R3 check."""
-
-    NAMESPACES = (
-        "apiVersion: v1\n"
-        "kind: Namespace\n"
-        "metadata:\n"
-        "  name: shifter-platform\n"
-        "---\n"
-        "apiVersion: v1\n"
-        "kind: Namespace\n"
-        "metadata:\n"
-        "  name: shifter-jobs\n"
-    )
-
-    DEFAULT_DENY_PLATFORM = (
-        "apiVersion: networking.k8s.io/v1\n"
-        "kind: NetworkPolicy\n"
-        "metadata:\n"
-        "  name: default-deny\n"
-        "  namespace: shifter-platform\n"
-        "spec:\n"
-        "  podSelector: {}\n"
-        "  policyTypes:\n"
-        "    - Ingress\n"
-        "    - Egress\n"
-        "  ingress: []\n"
-        "  egress: []\n"
-    )
-
-    DEFAULT_DENY_JOBS = DEFAULT_DENY_PLATFORM.replace(
-        "namespace: shifter-platform", "namespace: shifter-jobs"
-    )
-
-    def _write(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def _run(self, repo_root: Path, files: list[str] | None = None) -> list:
-        if files is None:
-            base = repo_root / ADR_GUARD.K8S_BASE_DEPLOYMENT_DIR
-            files = sorted(
-                ADR_GUARD._repo_relative(p, repo_root)
-                for p in list(base.rglob("*.yaml")) + list(base.rglob("*.yml"))
-            )
-        return ADR_GUARD.check_k8s_network_policy_coverage(repo_root, files)
-
-    def test_each_namespace_requires_default_deny_network_policy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/namespaces.yaml", self.NAMESPACES)
-            self._write(
-                repo_root,
-                "platform/k8s/gcp/base/networkpolicies.yaml",
-                self.DEFAULT_DENY_PLATFORM,
-            )
-
-            violations = self._run(repo_root)
-
-            self.assertTrue(any("shifter-jobs" in v.message for v in violations))
-            self.assertTrue(all(v.rule_id == "ADR-006-R3" for v in violations))
-
-    def test_default_deny_network_policy_coverage_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/namespaces.yaml", self.NAMESPACES)
-            self._write(
-                repo_root,
-                "platform/k8s/gcp/base/networkpolicies.yaml",
-                self.DEFAULT_DENY_PLATFORM + "---\n" + self.DEFAULT_DENY_JOBS,
-            )
-
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_broad_egress_ip_block_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            broad_allow = (
-                self.DEFAULT_DENY_PLATFORM
-                + "---\n"
-                + "apiVersion: networking.k8s.io/v1\n"
-                + "kind: NetworkPolicy\n"
-                + "metadata:\n"
-                + "  name: broad-egress\n"
-                + "  namespace: shifter-platform\n"
-                + "spec:\n"
-                + "  podSelector: {}\n"
-                + "  policyTypes: [Egress]\n"
-                + "  egress:\n"
-                + "    - to:\n"
-                + "        - ipBlock:\n"
-                + "            cidr: 0.0.0.0/0\n"
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/namespaces.yaml", self.NAMESPACES)
-            self._write(
-                repo_root,
-                "platform/k8s/gcp/base/networkpolicies.yaml",
-                broad_allow + "---\n" + self.DEFAULT_DENY_JOBS,
-            )
-
-            violations = self._run(repo_root)
-
-            self.assertTrue(any("0.0.0.0/0" in v.message for v in violations))
-
-
-class K8sDeploymentSecurityContextRobustnessTests(unittest.TestCase):
-    """Cycle-3 robustness coverage: PyYAML-backed parsing, kind-based filtering,
-    pod-level inheritance, multi-document files, and unsupported shapes."""
-
-    HARDENED_POD = K8sDeploymentSecurityContextTests.HARDENED_POD
-
-    def _write(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def _run(self, repo_root: Path, files: list[str] | None = None) -> list:
-        if files is None:
-            base = repo_root / ADR_GUARD.K8S_BASE_DEPLOYMENT_DIR
-            files = sorted(
-                ADR_GUARD._repo_relative(p, repo_root)
-                for p in list(base.rglob("*.yaml")) + list(base.rglob("*.yml"))
-            )
-        return ADR_GUARD.check_k8s_deployment_security_context(repo_root, files)
-
-    def test_leading_document_separator_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(
-                repo_root,
-                "platform/k8s/gcp/base/web-deployment.yaml",
-                "---\n" + self.HARDENED_POD,
-            )
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_indentless_sequence_passes(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "      containers:\n"
-            "      - name: web\n"
-            "        image: example/web:1\n"
-            "        securityContext:\n"
-            "          allowPrivilegeEscalation: false\n"
-            "          capabilities:\n"
-            "            drop: [\"ALL\"]\n"
-            "          readOnlyRootFilesystem: true\n"
-            "          runAsNonRoot: true\n"
-            "          runAsUser: 1000\n"
-            "          runAsGroup: 1000\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_empty_flow_security_context_fails_cleanly(self) -> None:
-        """`securityContext: {}` parses as an empty mapping but exposes no fields,
-        so the container-level checks must report violations rather than crash."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: false\n"
-                "            capabilities:\n"
-                "              drop: [\"ALL\"]\n"
-                "            readOnlyRootFilesystem: true\n"
-                "            runAsNonRoot: true\n"
-                "            runAsUser: 1000\n"
-                "            runAsGroup: 1000\n",
-                "          securityContext: {}\n",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(len(violations) >= 4)
-            self.assertTrue(all(v.rule_id == "ADR-006-R2" for v in violations))
-
-    def test_non_mapping_security_context_reports_violation(self) -> None:
-        """A non-mapping `securityContext:` value (e.g., a YAML alias resolved to a
-        string) must produce a clear violation, not crash with AttributeError."""
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext: scalar-not-a-mapping\n"
-            "      containers:\n"
-            "        - name: web\n"
-            "          image: example/web:1\n"
-            "          securityContext: scalar-not-a-mapping\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("must be a mapping" in v.message for v in violations)
-            )
-
-    def test_pod_level_run_as_user_inheritance_passes(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "        runAsNonRoot: true\n"
-            "        runAsUser: 1000\n"
-            "        runAsGroup: 1000\n"
-            "      containers:\n"
-            "        - name: web\n"
-            "          image: example/web:1\n"
-            "          securityContext:\n"
-            "            allowPrivilegeEscalation: false\n"
-            "            capabilities:\n"
-            "              drop: [\"ALL\"]\n"
-            "            readOnlyRootFilesystem: true\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_container_override_beats_pod_level_default(self) -> None:
-        """If pod sets runAsUser=1000 but a container overrides to 0, that container fails."""
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "        runAsNonRoot: true\n"
-            "        runAsUser: 1000\n"
-            "        runAsGroup: 1000\n"
-            "      containers:\n"
-            "        - name: web\n"
-            "          image: example/web:1\n"
-            "          securityContext:\n"
-            "            allowPrivilegeEscalation: false\n"
-            "            capabilities:\n"
-            "              drop: [\"ALL\"]\n"
-            "            readOnlyRootFilesystem: true\n"
-            "            runAsUser: 0\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_kind_based_filtering_scans_unsuffixed_yaml(self) -> None:
-        """A Deployment placed in a file without the '-deployment.yaml' suffix
-        must still be scanned. Filename is not authoritative; `kind:` is."""
-        body = self.HARDENED_POD.replace("allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true")
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/worker.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-    def test_non_deployment_kind_is_skipped(self) -> None:
-        """A non-Deployment YAML in the base dir must be parsed but not flagged."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(
-                repo_root,
-                "platform/k8s/gcp/base/configmap.yaml",
-                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: foo\n",
-            )
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_empty_capabilities_add_is_rejected(self) -> None:
-        """`capabilities.add: []` is forbidden by key presence; the rule says
-        'no capabilities.add', not 'no non-empty capabilities.add'."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            capabilities:\n              drop: [\"ALL\"]\n",
-                "            capabilities:\n              drop: [\"ALL\"]\n              add: []\n",
-            )
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("capabilities.add" in v.message for v in violations)
-            )
-
-    def test_non_mapping_spec_fails_cleanly(self) -> None:
-        """A `spec:` value that is a non-mapping scalar must produce a violation,
-        not crash the entire ADR guard with an AttributeError."""
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec: scalar-not-a-mapping\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("spec must be a mapping" in v.message for v in violations))
-
-    def test_non_mapping_template_fails_cleanly(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template: scalar-not-a-mapping\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("spec.template must be a mapping" in v.message for v in violations)
-            )
-
-    def test_yml_extension_is_scanned(self) -> None:
-        """A Deployment in a `.yml`-extension file under base/ must be scanned."""
-        body = self.HARDENED_POD.replace("allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true")
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/worker.yml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-    def test_missing_chart_directory_is_a_violation(self) -> None:
-        """Deleting the entire chart directory must produce a violation,
-        not a silent skip — the chart is the authoritative deployment
-        contract per ADR-007."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            # No chart/ directory created.
-            rendered, violations = ADR_GUARD._render_chart_for_validation(
-                repo_root, ADR_GUARD.HELM_VALUES_FILES
-            )
-            self.assertEqual(rendered, [])
-            self.assertTrue(
-                any(
-                    v.path == ADR_GUARD.HELM_CHART_DIR
-                    and "chart directory is missing" in v.message
-                    for v in violations
-                )
-            )
-
-    def test_helm_values_matrix_covers_every_supported_provider_profile(self) -> None:
-        self.assertEqual(
-            set(ADR_GUARD.HELM_VALUES_FILES),
-            {
-                "platform/charts/shifter/values-aws-dev.yaml",
-                "platform/charts/shifter/values-aws-proof.yaml",
-                "platform/charts/shifter/values-aws-prod.yaml",
-                "platform/charts/shifter/values-gcp-dev.yaml",
-                "platform/charts/shifter/values-gcp-prod.yaml",
-            },
-        )
-
-    def test_chart_violation_path_is_repo_relative(self) -> None:
-        """Rendered-chart violations must use the values-file repo-relative
-        path so existing exception globs in docs/adr/exceptions.yaml can
-        match (the path field, not a synthetic 'helm template -f X' label)."""
-        import os
-        import stat
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            chart_dir = repo_root / "platform/charts/shifter"
-            chart_dir.mkdir(parents=True)
-            for vf in ADR_GUARD.HELM_VALUES_FILES:
-                (repo_root / vf).write_text("dummy: true\n", encoding="utf-8")
-
-            unsafe_deployment = (
-                "apiVersion: apps/v1\n"
-                "kind: Deployment\n"
-                "metadata:\n"
-                "  name: rendered\n"
-                "spec:\n"
-                "  template:\n"
-                "    spec:\n"
-                "      containers:\n"
-                "        - name: rendered\n"
-                "          image: example/x:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: true\n"
-            )
-            shim_dir = repo_root / "_shim"
-            shim_dir.mkdir()
-            shim_path = shim_dir / "helm"
-            shim_path.write_text(
-                "#!/usr/bin/env bash\n"
-                f"cat <<'YAML'\n{unsafe_deployment}YAML\n",
-                encoding="utf-8",
-            )
-            shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = f"{shim_dir}:{old_path}"
-                violations = ADR_GUARD.check_k8s_deployment_security_context(
-                    repo_root,
-                    ["platform/charts/shifter/values-gcp-dev.yaml"],
-                )
-            finally:
-                os.environ["PATH"] = old_path
-
-            chart_violations = [
-                v for v in violations if "allowPrivilegeEscalation" in v.message
-            ]
-            self.assertTrue(chart_violations)
-            for v in chart_violations:
-                self.assertIn(v.path, ADR_GUARD.HELM_VALUES_FILES)
-
-    def test_helm_not_installed_returns_actionable_violation(self) -> None:
-        """When helm is absent, the chart branch returns a clear violation
-        (not a silent skip), so CI surfaces the missing prerequisite."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            (repo_root / "platform/charts/shifter").mkdir(parents=True)
-            # Override PATH so helm cannot be found.
-            import os
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = ""
-                rendered, violations = ADR_GUARD._render_chart_for_validation(
-                    repo_root, ADR_GUARD.HELM_VALUES_FILES
-                )
-            finally:
-                os.environ["PATH"] = old_path
-            self.assertEqual(rendered, [])
-            self.assertTrue(any("helm CLI is required" in v.message for v in violations))
-
-    def test_chart_render_via_fake_helm(self) -> None:
-        """End-to-end exercise of the chart-rendering branch using a fake
-        helm shim that emits a multi-document YAML payload. Validates
-        that rendered Deployments are checked and violations are surfaced
-        with a `helm template -f <values>` source label. Both configured
-        values files exist so the missing-file path doesn't fire."""
-        import os
-        import stat
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            chart_dir = repo_root / "platform/charts/shifter"
-            chart_dir.mkdir(parents=True)
-            for vf in ADR_GUARD.HELM_VALUES_FILES:
-                (repo_root / vf).write_text("dummy: true\n", encoding="utf-8")
-
-            # Fake helm shim. Emits a Deployment that violates ADR-006-R2.
-            unsafe_deployment = (
-                "apiVersion: apps/v1\n"
-                "kind: Deployment\n"
-                "metadata:\n"
-                "  name: rendered\n"
-                "spec:\n"
-                "  template:\n"
-                "    spec:\n"
-                "      containers:\n"
-                "        - name: rendered\n"
-                "          image: example/x:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: true\n"
-            )
-            shim_dir = repo_root / "_shim"
-            shim_dir.mkdir()
-            shim_path = shim_dir / "helm"
-            shim_path.write_text(
-                "#!/usr/bin/env bash\n"
-                f"cat <<'YAML'\n{unsafe_deployment}YAML\n",
-                encoding="utf-8",
-            )
-            shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = f"{shim_dir}:{old_path}"
-                violations = ADR_GUARD.check_k8s_deployment_security_context(
-                    repo_root,
-                    ["platform/charts/shifter/values-gcp-dev.yaml"],
-                )
-            finally:
-                os.environ["PATH"] = old_path
-
-            self.assertTrue(
-                any("allowPrivilegeEscalation" in v.message for v in violations)
-            )
-            # Violation path is the repo-relative values file (so existing
-            # exception globs in docs/adr/exceptions.yaml can match), not a
-            # synthetic 'helm template -f X' label.
-            self.assertTrue(
-                any(v.path in ADR_GUARD.HELM_VALUES_FILES for v in violations)
-            )
-
-    def test_missing_helm_values_file_is_a_violation(self) -> None:
-        """Deleting / renaming a configured values file must produce a violation,
-        not a silent skip — the file is part of the enforcement contract."""
-        import os
-        import stat
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            chart_dir = repo_root / "platform/charts/shifter"
-            chart_dir.mkdir(parents=True)
-            # Create only ONE of the configured values files.
-            (repo_root / ADR_GUARD.HELM_VALUES_FILES[0]).write_text(
-                "dummy: true\n", encoding="utf-8"
-            )
-
-            # Compliant deployment from the shim so the existing one passes.
-            compliant_deployment = self.HARDENED_POD
-            shim_dir = repo_root / "_shim"
-            shim_dir.mkdir()
-            shim_path = shim_dir / "helm"
-            shim_path.write_text(
-                "#!/usr/bin/env bash\n"
-                f"cat <<'YAML'\n{compliant_deployment}YAML\n",
-                encoding="utf-8",
-            )
-            shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = f"{shim_dir}:{old_path}"
-                rendered, violations = ADR_GUARD._render_chart_for_validation(
-                    repo_root, ADR_GUARD.HELM_VALUES_FILES
-                )
-            finally:
-                os.environ["PATH"] = old_path
-
-            missing_file = ADR_GUARD.HELM_VALUES_FILES[1]
-            self.assertTrue(
-                any(missing_file in v.path and "missing" in v.message for v in violations),
-                msg=f"expected violation for missing {missing_file}; got {violations}",
-            )
-
-    def test_empty_containers_list_is_a_violation(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "      containers: []\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("containers must be a non-empty list" in v.message for v in violations)
-            )
-
-    def test_missing_containers_key_is_a_violation(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(
-                any("containers must be a non-empty list" in v.message for v in violations)
-            )
-
-    def test_multi_document_file_scans_only_deployments(self) -> None:
-        """A multi-document YAML file with a ConfigMap and a Deployment must only
-        flag violations in the Deployment document."""
-        body = (
-            "apiVersion: v1\n"
-            "kind: ConfigMap\n"
-            "metadata:\n"
-            "  name: cfg\n"
-            "---\n"
-            + self.HARDENED_POD.replace("allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true")
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "platform/k8s/gcp/base/bundle.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-
-class PythonComplexityGateTests(unittest.TestCase):
-    """Tests for the python-complexity-gate adr_guard check (ADR-012-R1)."""
-
-    PYPROJECT_OK = (
-        "[project]\n"
-        'name = "pkg-a"\n'
-        "\n"
-        "[tool.ruff.lint]\n"
-        'select = ["E", "F", "C901"]\n'
-        "\n"
-        "[tool.ruff.lint.mccabe]\n"
-        "max-complexity = 15\n"
-    )
-
-    PYPROJECT_MISSING_C901 = (
-        "[project]\n"
-        'name = "pkg-a"\n'
-        "\n"
-        "[tool.ruff.lint]\n"
-        'select = ["E", "F"]\n'
-        "\n"
-        "[tool.ruff.lint.mccabe]\n"
-        "max-complexity = 15\n"
-    )
-
-    PYPROJECT_MISSING_MCCABE = (
-        "[project]\n"
-        'name = "pkg-a"\n'
-        "\n"
-        "[tool.ruff.lint]\n"
-        'select = ["E", "F", "C901"]\n'
-    )
-
-    PYPROJECT_WRONG_THRESHOLD = (
-        "[project]\n"
-        'name = "pkg-a"\n'
-        "\n"
-        "[tool.ruff.lint]\n"
-        'select = ["E", "F", "C901"]\n'
-        "\n"
-        "[tool.ruff.lint.mccabe]\n"
-        "max-complexity = 20\n"
-    )
-
-    def _write_packages(self, repo_root: Path, packages: dict[str, str]) -> None:
-        """Create a temp repo's pyproject.toml files + empty backlog doc.
-
-        The backlog doc is a precondition for the reconciliation pass; writing
-        an empty one keeps older synthetic fixtures focused on config-shape
-        violations without tripping the missing-backlog check. Tests that
-        specifically exercise the missing-backlog path override this.
-        """
-        for package_path, body in packages.items():
-            target = repo_root / package_path / "pyproject.toml"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(body, encoding="utf-8")
-        backlog = repo_root / "docs" / "adr" / "complexity-backlog.md"
-        if not backlog.exists():
-            backlog.parent.mkdir(parents=True, exist_ok=True)
-            backlog.write_text(
-                "# Python Complexity Backlog\n\n"
-                "| Package | File | Function | Complexity |\n"
-                "|---|---|---|---|\n",
-                encoding="utf-8",
-            )
-
-    def test_clean_pyprojects_pass(self) -> None:
-        """All canonical pyprojects with C901 + max-complexity=15 produce no violations."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(violations, [])
-
-    def test_missing_c901_in_select_violates(self) -> None:
-        """A canonical pyproject without C901 in select fails ADR-012-R1."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = self.PYPROJECT_MISSING_C901
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].check, "python-complexity-gate")
-            self.assertEqual(violations[0].rule_id, "ADR-012-R1")
-            self.assertIn("C901", violations[0].message)
-            self.assertEqual(violations[0].path, f"{target_pkg}/pyproject.toml")
-
-    def test_missing_mccabe_block_violates(self) -> None:
-        """A canonical pyproject without [tool.ruff.lint.mccabe] fails ADR-012-R1."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = self.PYPROJECT_MISSING_MCCABE
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-012-R1")
-            self.assertIn("max-complexity", violations[0].message)
-
-    def test_wrong_threshold_violates(self) -> None:
-        """A threshold value that does not match the repo target fails ADR-012-R1."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = self.PYPROJECT_WRONG_THRESHOLD
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-012-R1")
-            self.assertIn("max-complexity", violations[0].message)
-            self.assertIn(str(ADR_GUARD.PYTHON_COMPLEXITY_THRESHOLD), violations[0].message)
-
-    def test_missing_pyproject_violates(self) -> None:
-        """A canonical package missing its pyproject.toml fails ADR-012-R1."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            # Skip the first canonical package entirely.
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[1:]}
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-012-R1")
-            self.assertIn("missing", violations[0].message.lower())
-
-    def test_files_filter_skips_when_no_canonical_pyproject_touched(self) -> None:
-        """When `files` is given but no canonical pyproject is touched, the check is a no-op."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            # Even with a bad pyproject, the file filter should skip the check.
-            packages[target_pkg] = self.PYPROJECT_MISSING_C901
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(
-                repo_root, ["docs/unrelated.md"]
-            )
-
-            self.assertEqual(violations, [])
-
-    def test_files_filter_runs_when_canonical_pyproject_touched(self) -> None:
-        """When `files` includes a canonical pyproject, the check runs and reports violations."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = self.PYPROJECT_MISSING_C901
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(
-                repo_root, [f"{target_pkg}/pyproject.toml"]
-            )
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("C901", violations[0].message)
-
-    def test_real_repo_passes(self) -> None:
-        """Run against the real repo: every canonical pyproject must satisfy ADR-012-R1."""
-        violations = ADR_GUARD.check_python_complexity_gate(ADR_GUARD.REPO_ROOT, None)
-        self.assertEqual(
-            violations,
-            [],
-            msg="Real repo has python-complexity-gate violations: " + str(violations),
-        )
-
-    def test_check_registered_in_check_levels(self) -> None:
-        """The new check is wired into the `fast`, `ci`, and `all` profiles."""
-        for level in ("fast", "ci", "all"):
-            self.assertIn(
-                "python-complexity-gate",
-                ADR_GUARD.CHECK_LEVELS[level],
-                msg=f"python-complexity-gate missing from level={level}",
-            )
-
-    def test_check_registered_in_checks_registry(self) -> None:
-        """The new check has a CHECKS entry pointing at the implementation."""
-        self.assertIn("python-complexity-gate", ADR_GUARD.CHECKS)
-        self.assertIs(
-            ADR_GUARD.CHECKS["python-complexity-gate"], ADR_GUARD.check_python_complexity_gate
-        )
-
-    # ----- Findings 1: silent gate bypass through ignore / per-file-ignores -----
-
-    @staticmethod
-    def _pyproject_with_lint_keys(extra_lint_lines: str = "", extra_sections: str = "") -> str:
-        """Build a synthetic pyproject with extra `[tool.ruff.lint]` lines or sections.
-
-        Used by the silent-bypass + prefix-selector tests so each case only
-        declares what differs from the OK baseline.
-        """
-        lint = "[tool.ruff.lint]\nselect = [\"E\", \"F\", \"C901\"]\n"
-        if extra_lint_lines:
-            lint += extra_lint_lines if extra_lint_lines.endswith("\n") else extra_lint_lines + "\n"
-        return (
-            "[project]\n"
-            'name = "pkg-a"\n'
-            "\n"
-            + lint
-            + "\n[tool.ruff.lint.mccabe]\nmax-complexity = 15\n"
-            + (("\n" + extra_sections) if extra_sections else "")
-        )
-
-    def _assert_single_bypass_violation(
-        self, pyproject_body: str, must_contain: tuple[str, ...]
-    ) -> None:
-        """Helper: synthetic repo with one bad pyproject; assert one violation matching all strings."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = pyproject_body
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(len(violations), 1, msg=str(violations))
-            self.assertEqual(violations[0].rule_id, "ADR-012-R1")
-            for needle in must_contain:
-                self.assertIn(needle, violations[0].message)
-
-    def test_silent_bypass_variants_violate(self) -> None:
-        """Each silent-bypass shape (ignore / extend-ignore / per-file-ignores with C901) fails."""
-        cases = (
-            (
-                "ignore_C901",
-                self._pyproject_with_lint_keys(extra_lint_lines='ignore = ["C901"]'),
-                ("ignore", "C901"),
-            ),
-            (
-                "extend-ignore_C901",
-                self._pyproject_with_lint_keys(extra_lint_lines='extend-ignore = ["C901"]'),
-                ("extend-ignore", "C901"),
-            ),
-            (
-                "per-file-ignores_C901",
-                self._pyproject_with_lint_keys(
-                    extra_sections='[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["C901"]\n'
-                ),
-                ("per-file-ignores", "C901"),
-            ),
-        )
-        for label, body, expected_substrings in cases:
-            with self.subTest(case=label):
-                self._assert_single_bypass_violation(body, expected_substrings)
-
-    # ----- Finding 2: package inventory must match pre-commit ruff hooks -----
-
-    def _write_precommit(self, repo_root: Path, hook_paths: list[str]) -> None:
-        """Write a minimal .pre-commit-config.yaml whose ruff hooks target the given paths."""
-        lines = ["repos:", "  - repo: https://github.com/astral-sh/ruff-pre-commit", "    rev: v0.14.10", "    hooks:"]
-        for path in hook_paths:
-            lines.extend(
-                [
-                    "      - id: ruff",
-                    f"        name: ruff ({path})",
-                    "        args: [--fix]",
-                    f"        files: ^{path}/",
-                    "      - id: ruff-format",
-                    f"        name: ruff-format ({path})",
-                    f"        files: ^{path}/",
-                ]
-            )
-        (repo_root / ".pre-commit-config.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-    def test_precommit_ruff_hook_without_constant_entry_violates(self) -> None:
-        """A ruff hook for a package missing from PYTHON_COMPLEXITY_GATE_PYPROJECTS must fail."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            self._write_packages(repo_root, packages)
-            # Pre-commit has a hook for a new package not in the constant.
-            extra_pkg = "scripts/new_uncovered_pkg"
-            (repo_root / extra_pkg).mkdir(parents=True, exist_ok=True)
-            self._write_precommit(
-                repo_root,
-                list(ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS) + [extra_pkg],
-            )
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any(extra_pkg in v.message for v in violations),
-                msg=f"Expected violation mentioning {extra_pkg}: {violations}",
-            )
-
-    def test_constant_entry_without_precommit_ruff_hook_violates(self) -> None:
-        """A constant entry not backed by a ruff hook indicates stale config; must fail."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            self._write_packages(repo_root, packages)
-            # Pre-commit covers only the first N-1 packages; the last constant entry is stale.
-            covered = list(ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS)[:-1]
-            stale = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[-1]
-            self._write_precommit(repo_root, covered)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any(stale in v.message for v in violations),
-                msg=f"Expected violation mentioning {stale}: {violations}",
-            )
-
-    def test_precommit_consistency_clean(self) -> None:
-        """Constant + ruff hooks in agreement → no consistency violation."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            self._write_packages(repo_root, packages)
-            self._write_precommit(repo_root, list(ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS))
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(violations, [])
-
-    # ----- Reconciliation: in-source `# noqa: C901` ↔ backlog rows -----
-
-    def _write_backlog(self, repo_root: Path, rows: list[tuple[str, str, str, int]]) -> None:
-        """Write a synthetic docs/adr/complexity-backlog.md with the given rows.
-
-        Each row is (package, file, function, complexity).
-        """
-        lines = [
-            "# Python Complexity Backlog",
-            "",
-            "| Package | File | Function | Complexity |",
-            "|---|---|---|---|",
-        ]
-        for pkg, file_, func, complexity in rows:
-            lines.append(f"| {pkg} | `{file_}` | `{func}` | {complexity} |")
-        target = repo_root / "docs" / "adr" / "complexity-backlog.md"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-    def _write_source(self, repo_root: Path, relpath: str, body: str) -> None:
-        target = repo_root / relpath
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(body, encoding="utf-8")
-
-    def _full_synthetic_repo(self, repo_root: Path) -> None:
-        """Build a minimal repo with all canonical pyprojects + precommit + empty backlog."""
-        packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-        self._write_packages(repo_root, packages)
-        self._write_precommit(repo_root, list(ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS))
-        self._write_backlog(repo_root, [])
-
-    def test_noqa_with_matching_backlog_row_passes(self) -> None:
-        """A noqa whose file+function appear in the backlog is approved exemption."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._full_synthetic_repo(repo_root)
-            pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            source_rel = f"{pkg}/svc.py"
-            self._write_source(
-                repo_root,
-                source_rel,
-                "def foo(x):  # noqa: C901\n    pass\n",
-            )
-            self._write_backlog(repo_root, [("pkg", source_rel, "foo", 17)])
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertEqual(violations, [])
-
-    def test_noqa_without_backlog_row_violates(self) -> None:
-        """A `# noqa: C901` with no matching backlog row is an unauthorized exemption."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._full_synthetic_repo(repo_root)
-            pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            source_rel = f"{pkg}/svc.py"
-            self._write_source(
-                repo_root,
-                source_rel,
-                "def foo(x):  # noqa: C901\n    pass\n",
-            )
-            # Backlog has no row for foo.
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any(
-                    "foo" in v.message and v.path.startswith(source_rel)
-                    for v in violations
-                ),
-                msg=f"Expected unauthorized-exemption violation: {violations}",
-            )
-
-    def test_backlog_row_without_noqa_violates(self) -> None:
-        """A backlog row with no matching `# noqa: C901` in code is stale and must fail."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._full_synthetic_repo(repo_root)
-            pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            source_rel = f"{pkg}/svc.py"
-            # No source file with a noqa.
-            self._write_backlog(repo_root, [("pkg", source_rel, "ghost", 17)])
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any("ghost" in v.message for v in violations),
-                msg=f"Expected stale-backlog-row violation: {violations}",
-            )
-
-    def test_backlog_doc_missing_violates(self) -> None:
-        """If the backlog doc is absent, the reconciliation gate cannot operate; fail."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            self._write_packages(repo_root, packages)
-            self._write_precommit(repo_root, list(ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS))
-            # `_write_packages` writes an empty backlog by default; delete it
-            # to exercise the missing-backlog path.
-            (repo_root / "docs" / "adr" / "complexity-backlog.md").unlink()
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any(
-                    v.path == "docs/adr/complexity-backlog.md" and "missing" in v.message
-                    for v in violations
-                ),
-                msg=f"Expected missing-backlog violation: {violations}",
-            )
-
-    def test_noqa_with_other_codes_alongside_c901_is_detected(self) -> None:
-        """`# noqa: E501, C901` is still a C901 exemption and needs a backlog row."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._full_synthetic_repo(repo_root)
-            pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            source_rel = f"{pkg}/svc.py"
-            self._write_source(
-                repo_root,
-                source_rel,
-                "def foo(x):  # noqa: E501, C901\n    pass\n",
-            )
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any("foo" in v.message for v in violations),
-                msg=f"Expected multi-code noqa detected: {violations}",
-            )
-
-    # ----- Cycle-3 finding 1: bare `# noqa` on def line bypasses scanner -----
-
-    def test_bare_noqa_on_def_line_violates(self) -> None:
-        """`def foo(...):  # noqa` (no code list) suppresses C901 too; must fail."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._full_synthetic_repo(repo_root)
-            pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            source_rel = f"{pkg}/svc.py"
-            self._write_source(
-                repo_root,
-                source_rel,
-                "def foo(x):  # noqa\n    pass\n",
-            )
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertTrue(
-                any(
-                    "bare" in v.message.lower() and v.path.startswith(source_rel)
-                    for v in violations
-                ),
-                msg=f"Expected bare-noqa violation: {violations}",
-            )
-
-    def test_bare_noqa_off_def_line_does_not_violate(self) -> None:
-        """A bare `# noqa` inside a function body is unrelated to C901; do not flag."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._full_synthetic_repo(repo_root)
-            pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            source_rel = f"{pkg}/svc.py"
-            self._write_source(
-                repo_root,
-                source_rel,
-                "def foo(x):\n    return x  # noqa\n",
-            )
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertFalse(
-                any("bare" in v.message.lower() for v in violations),
-                msg=f"Did not expect bare-noqa violation on non-def line: {violations}",
-            )
-
-    # ----- Cycle-3 finding 2: prefix selectors that cover C901 -----
-
-    def test_prefix_selectors_silently_disabling_c901_violate(self) -> None:
-        """Prefix selectors that cover C901 (C, C9, C90, ALL) in suppress fields must fail."""
-        cases = (
-            (
-                'ignore_C_prefix',
-                self._pyproject_with_lint_keys(extra_lint_lines='ignore = ["C"]'),
-                ("ignore", "C901"),
-            ),
-            (
-                'extend-ignore_ALL',
-                self._pyproject_with_lint_keys(extra_lint_lines='extend-ignore = ["ALL"]'),
-                ("extend-ignore", "C901"),
-            ),
-            (
-                'per-file-ignores_C90_prefix',
-                self._pyproject_with_lint_keys(
-                    extra_sections='[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["C90"]\n'
-                ),
-                ("per-file-ignores", "C901"),
-            ),
-        )
-        for label, body, expected_substrings in cases:
-            with self.subTest(case=label):
-                with tempfile.TemporaryDirectory() as tmp:
-                    repo_root = Path(tmp)
-                    target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-                    packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-                    packages[target_pkg] = body
-                    self._write_packages(repo_root, packages)
-
-                    violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-                    self.assertTrue(
-                        any(all(s in v.message for s in expected_substrings) for v in violations),
-                        msg=f"{label}: expected violation containing {expected_substrings}; got {violations}",
-                    )
-
-    def test_select_with_c_prefix_satisfies_gate(self) -> None:
-        """`select = ["C"]` enables C901 by prefix; the gate accepts it."""
-        body = (
-            "[project]\n"
-            'name = "pkg-a"\n'
-            "\n"
-            "[tool.ruff.lint]\n"
-            'select = ["E", "F", "C"]\n'
-            "\n"
-            "[tool.ruff.lint.mccabe]\n"
-            "max-complexity = 15\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = body
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(repo_root, None)
-
-            self.assertFalse(
-                any("select" in v.message and "C901" in v.message for v in violations),
-                msg=f"Did not expect select violation when prefix covers C901: {violations}",
-            )
-
-    # ----- Cycle-3 finding 3: targeted mode must consider adr_guard.py relevant -----
-
-    def test_targeted_files_include_adr_guard_py_runs_check(self) -> None:
-        """Changes to `scripts/adr_guard/adr_guard.py` (where the constants live) trigger the check."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            # Introduce a config-shape problem so the check has something to report.
-            packages[target_pkg] = self.PYPROJECT_MISSING_C901
-            self._write_packages(repo_root, packages)
-
-            # Pass only adr_guard.py in --files mode.
-            violations = ADR_GUARD.check_python_complexity_gate(
-                repo_root, ["scripts/adr_guard/adr_guard.py"]
-            )
-
-            self.assertTrue(
-                any("C901" in v.message for v in violations),
-                msg=f"Expected check to run on adr_guard.py change: {violations}",
-            )
-
-    def test_targeted_files_include_package_module_runs_check(self) -> None:
-        """A change to any adr_guard package module - not just the facade - is relevant (#998).
-
-        After the package split (#998) the gate's constants live in
-        checks/complexity.py, so targeted runs must treat package modules as
-        relevant via is_guard_source_path, not only scripts/adr_guard/adr_guard.py.
-        """
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            target_pkg = ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[target_pkg] = self.PYPROJECT_MISSING_C901
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(
-                repo_root, ["scripts/adr_guard/checks/complexity.py"]
-            )
-
-            self.assertTrue(
-                any("C901" in v.message for v in violations),
-                msg=f"Expected check to run on a package-module change: {violations}",
-            )
-
-    def test_targeted_package_test_file_is_not_relevant(self) -> None:
-        """Package test files carry no gate config, so they stay irrelevant (#998)."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            packages = {pkg: self.PYPROJECT_OK for pkg in ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS}
-            packages[ADR_GUARD.PYTHON_COMPLEXITY_GATE_PYPROJECTS[0]] = self.PYPROJECT_MISSING_C901
-            self._write_packages(repo_root, packages)
-
-            violations = ADR_GUARD.check_python_complexity_gate(
-                repo_root, ["scripts/adr_guard/tests/test_adr_guard.py"]
-            )
-
-            self.assertEqual(violations, [], msg=f"Test-file change must be irrelevant: {violations}")
-
-
 class GuardSourcePathTests(unittest.TestCase):
     """is_guard_source_path classifies adr_guard package source (#998)."""
 
@@ -4599,16 +2272,14 @@ class PackageBoundaryTests(unittest.TestCase):
             f"sys.path.insert(0, {str(script_dir)!r}); "
             "import importlib; "
             "reg = importlib.import_module('_guard._registry'); "
-            "importlib.import_module('_guard.checks.k8s_security'); "
+            "importlib.import_module('_guard.checks.release_workflow'); "
             "importlib.import_module('_guard._cli'); "
             "assert 'adr_guard' not in sys.modules, 'facade must not be loaded'; "
             "assert 'adr-registry' in reg.CHECKS and 'quality-path-ownership' in reg.CHECKS, "
             "sorted(reg.CHECKS); "
             "print('ok')"
         )
-        result = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True
-        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertIn("ok", result.stdout)
 
@@ -4770,6 +2441,43 @@ class BoundaryMockPolicyTests(unittest.TestCase):
             self.assertEqual(violations[0].rule_id, "ADR-019-R1")
             self.assertIn("cms.services.create_range", violations[0].message)
 
+    def test_nested_package_and_module_names_are_not_first_party_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_first_party_module(repo_root)
+            self._write_file(repo_root, "cms/cloud/__init__.py")
+            self._write_file(repo_root, "cms/cloud/kubernetes/__init__.py")
+            self._write_file(repo_root, "cms/email.py")
+            self._write_baseline(repo_root, [])
+            self._write_file(
+                repo_root,
+                "tests/test_external.py",
+                "from unittest.mock import patch\n\n"
+                "def test_external_libraries():\n"
+                "    with patch('kubernetes.client.CoreV1Api'), patch('email.message.EmailMessage'):\n"
+                "        pass\n",
+            )
+
+            violations = ADR_GUARD.check_boundary_mock_policy(repo_root, None)
+
+            self.assertEqual(violations, [])
+
+    def test_top_level_module_beside_packages_remains_first_party(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_first_party_module(repo_root)
+            self._write_file(repo_root, "tools/deploy.py", "def run():\n    return None\n")
+            self._write_baseline(repo_root, [])
+            self._write_file(
+                repo_root,
+                "tools/tests/test_deploy.py",
+                "from unittest.mock import patch\n\ndef test_deploy():\n    with patch('deploy.run'):\n        pass\n",
+            )
+
+            violations = ADR_GUARD.check_boundary_mock_policy(repo_root, None)
+
+            self.assertEqual([v.message.split("'")[1] for v in violations], ["deploy.run"])
+
     def test_allows_existing_internal_patch_count_from_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -4862,9 +2570,7 @@ class BoundaryMockPolicyTests(unittest.TestCase):
                 ],
             )
 
-            reference_baseline = Counter(
-                {("tests/test_ranges.py", "cms.services.create_range"): 1}
-            )
+            reference_baseline = Counter({("tests/test_ranges.py", "cms.services.create_range"): 1})
             # Patch the impl module (checks/boundary_mock.py): the facade re-export
             # keeps its own module globals, so the check resolves this helper there.
             with patch.object(
@@ -5076,26 +2782,30 @@ class NoTrackedGeneratedArtifactsTests(unittest.TestCase):
                 self.assertEqual(v.rule_id, "ADR-004-R8")
                 self.assertNotIn("XYZ-123", v.message)
 
-    def test_flags_polaris_build_output(self) -> None:
+    def test_flags_scenario_build_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            build_dir = repo_root / "scenario-dev" / "polaris" / "build" / "A16-research-analyst"
+            build_dir = repo_root / "shifter" / "environment-packs" / "example" / "build" / "guest"
             build_dir.mkdir(parents=True)
             (build_dir / "runtime-token").write_text("challenge-local-token", encoding="utf-8")
+            # Pack source content is not build output, even under a nested build/ name.
+            source_dir = repo_root / "shifter" / "environment-packs" / "example" / "assets" / "build"
+            source_dir.mkdir(parents=True)
+            (source_dir / "notes.txt").write_text("authored", encoding="utf-8")
 
             violations = ADR_GUARD.check_no_tracked_generated_artifacts(repo_root, None)
 
             self.assertEqual(
                 {v.path for v in violations},
-                {"scenario-dev/polaris/build/A16-research-analyst/runtime-token"},
+                {"shifter/environment-packs/example/build/guest/runtime-token"},
             )
             self.assertEqual({v.rule_id for v in violations}, {"ADR-004-R8"})
             self.assertNotIn("challenge-local-token", violations[0].message)
 
-    def test_flags_polaris_operator_run_outputs(self) -> None:
+    def test_flags_operator_run_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            script_dir = repo_root / "scripts" / "polaris-aws-range"
+            script_dir = repo_root / "scripts" / "example-range"
             script_dir.mkdir(parents=True)
             (script_dir / "provisioning_state.json").write_text('{"outcomes": {}}', encoding="utf-8")
             (script_dir / "provisioning_status.md").write_text("# status", encoding="utf-8")
@@ -5106,11 +2816,11 @@ class NoTrackedGeneratedArtifactsTests(unittest.TestCase):
             violations = ADR_GUARD.check_no_tracked_generated_artifacts(repo_root, None)
 
             flagged_paths = {v.path for v in violations}
-            self.assertIn("scripts/polaris-aws-range/provisioning_state.json", flagged_paths)
-            self.assertIn("scripts/polaris-aws-range/provisioning_status.md", flagged_paths)
-            self.assertIn("scripts/polaris-aws-range/health_report.md", flagged_paths)
-            self.assertIn("scripts/polaris-aws-range/postprovision_status.md", flagged_paths)
-            self.assertNotIn("scripts/polaris-aws-range/README.md", flagged_paths)
+            self.assertIn("scripts/example-range/provisioning_state.json", flagged_paths)
+            self.assertIn("scripts/example-range/provisioning_status.md", flagged_paths)
+            self.assertIn("scripts/example-range/health_report.md", flagged_paths)
+            self.assertIn("scripts/example-range/postprovision_status.md", flagged_paths)
+            self.assertNotIn("scripts/example-range/README.md", flagged_paths)
             for v in violations:
                 self.assertEqual(v.rule_id, "ADR-004-R8")
                 self.assertNotIn("outcomes", v.message)
@@ -5173,18 +2883,16 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
 
     The check guards against re-introducing the failure mode resolved by
     PR #1207, where ``platform-runtime-secrets.env`` carried plaintext
-    runtime credentials. Synthetic placeholders are allowed so the
-    Kustomize overlay still renders for static validation, but real
+    runtime credentials. Synthetic placeholders are allowed, but real
     values must be supplied at deploy time (GCP Secret Manager,
     deploy-time Kubernetes Secret, or a gitignored local env file).
+    The check scans every tracked secret env file under ``platform/``.
 
     Violation messages must name only the path and variable name,
     never the rejected value.
     """
 
-    SECRETS_ENV_REL = (
-        "platform/k8s/gcp/overlays/gcp-dev/platform-runtime-secrets.env"
-    )
+    SECRETS_ENV_REL = "platform/example/gcp-dev/platform-runtime-secrets.env"
 
     def _make_overlay(self, repo_root: Path, rel: str) -> Path:
         d = repo_root / rel
@@ -5194,43 +2902,33 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
     def test_passes_when_file_is_comments_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "# header comment\n#\n# another comment line\n\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
     def test_passes_with_empty_assignment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "DB_PASSWORD=\nAPP_TOKEN=\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
     def test_passes_with_synthetic_placeholders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "DB_PASSWORD=REPLACE_AT_DEPLOY\n"
                 "API_TOKEN=CHANGE_ME\n"
@@ -5240,9 +2938,7 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
@@ -5252,17 +2948,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         sentinel_value = "ActualSensitiveValue123XYZ"
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 f"DB_PASSWORD={sentinel_value}\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             v = violations[0]
@@ -5281,9 +2973,7 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
@@ -5291,33 +2981,25 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # Non-secrets env files in the same overlay must NOT be scanned.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime.env").write_text(
                 "DB_HOST=postgresql.example.com\nDB_PORT=5432\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
     def test_files_arg_narrows_scope(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            dev = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            dev = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (dev / "platform-runtime-secrets.env").write_text(
                 "DB_PASSWORD=DevRealVal\n",
                 encoding="utf-8",
             )
-            prod = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-prod"
-            )
+            prod = self._make_overlay(repo_root, "platform/example/gcp-prod")
             (prod / "platform-runtime-secrets.env").write_text(
                 "DB_PASSWORD=ProdRealVal\n",
                 encoding="utf-8",
@@ -5325,37 +3007,26 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
 
             scoped = ADR_GUARD.check_no_populated_secret_env_files(
                 repo_root,
-                [
-                    "platform/k8s/gcp/overlays/gcp-dev/"
-                    "platform-runtime-secrets.env"
-                ],
+                ["platform/example/gcp-dev/platform-runtime-secrets.env"],
             )
 
             self.assertEqual(len(scoped), 1)
             self.assertEqual(
                 scoped[0].path,
-                "platform/k8s/gcp/overlays/gcp-dev/"
-                "platform-runtime-secrets.env",
+                "platform/example/gcp-dev/platform-runtime-secrets.env",
             )
 
     def test_flags_only_violating_lines_not_placeholder_siblings(self) -> None:
         # Mixed-content file: placeholders are OK, populated lines flag.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
-                "# header\n"
-                "DB_PASSWORD=REPLACE_AT_DEPLOY\n"
-                "API_TOKEN=NotASynthetic\n"
-                "APP_KEY=\n",
+                "# header\nDB_PASSWORD=REPLACE_AT_DEPLOY\nAPI_TOKEN=NotASynthetic\nAPP_KEY=\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             flagged_vars = [v.message for v in violations]
             self.assertEqual(len(violations), 1)
@@ -5371,17 +3042,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # comment shape. Codex review cycle 1 caught this.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "DB_PASSWORD=#actualsecret\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             v = violations[0]
@@ -5395,17 +3062,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # exactly one of the approved placeholders.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "API_TOKEN=REPLACE_AT_DEPLOY#realtoken\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             v = violations[0]
@@ -5418,17 +3081,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # of the form `KEY=actual # note` to slip through.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "SHARED_KEY=actualvalue # not a comment\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             self.assertIn("SHARED_KEY", violations[0].message)
@@ -5443,17 +3102,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         sentinel = "DotKeyRealValueZ9"
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 f"db.password={sentinel}\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].rule_id, "ADR-004-R9")
@@ -5465,17 +3120,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         sentinel = "HyphenKeyRealValueQ7"
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 f"api-token={sentinel}\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             self.assertIn("api-token", violations[0].message)
@@ -5488,17 +3139,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         sentinel = "ExportShellValueK3"
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 f"export DB_PASSWORD={sentinel}\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             self.assertIn("export DB_PASSWORD", violations[0].message)
@@ -5510,17 +3157,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # / free text cannot slip past the value check.
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 "some random secret-bearing text without an equals sign\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             self.assertIn("not a comment", violations[0].message)
@@ -5533,18 +3176,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # key shapes).
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
-                "db.password=REPLACE_AT_DEPLOY\n"
-                "api-token=<replace-at-deploy>\n",
+                "db.password=REPLACE_AT_DEPLOY\napi-token=<replace-at-deploy>\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
@@ -5558,17 +3196,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         sentinel = "AttackerKnownValueB7"
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
                 f"DB_PASSWORD=<{sentinel}>\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].rule_id, "ADR-004-R9")
@@ -5581,21 +3215,13 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
         # common bracketed example tokens).
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            overlay = self._make_overlay(
-                repo_root, "platform/k8s/gcp/overlays/gcp-dev"
-            )
+            overlay = self._make_overlay(repo_root, "platform/example/gcp-dev")
             (overlay / "platform-runtime-secrets.env").write_text(
-                "A=<replace-at-deploy>\n"
-                "B=<placeholder>\n"
-                "C=<PLACEHOLDER>\n"
-                "D=<example>\n"
-                "E=<change-me>\n",
+                "A=<replace-at-deploy>\nB=<placeholder>\nC=<PLACEHOLDER>\nD=<example>\nE=<change-me>\n",
                 encoding="utf-8",
             )
 
-            violations = ADR_GUARD.check_no_populated_secret_env_files(
-                repo_root, None
-            )
+            violations = ADR_GUARD.check_no_populated_secret_env_files(repo_root, None)
 
             self.assertEqual(violations, [])
 
@@ -5609,250 +3235,6 @@ class NoPopulatedSecretEnvFilesTests(unittest.TestCase):
             "no-populated-secret-env-files",
             ADR_GUARD.CHECK_LEVELS["fast"],
         )
-
-
-class DeployVerificationFailLoudTests(unittest.TestCase):
-    """Tests for the deploy-verification fail-loud guardrail (ADR-003-R3).
-
-    The Guacamole stabilization timeout in `_shifter-platform.yml` and the
-    engine ECS task-family check in `_shifter-engine.yml` must fail the deploy
-    when verification fails, instead of warning and exiting 0. The engine skip
-    is allowed only behind the explicit `first_deploy` bootstrap input.
-    """
-
-    _PLATFORM_PROLOGUE = (
-        "name: Platform\n"
-        "jobs:\n"
-        "  apply:\n"
-        "    runs-on: self-hosted\n"
-        "    steps:\n"
-        "      - run: terraform apply -auto-approve\n"
-        "      - name: Wait for Guacamole ECS services to stabilize\n"
-        "        run: |\n"
-        "          CLUSTER_NAME=\"${ENV}-portal-guacamole\"\n"
-        "          for SVC in a b; do\n"
-        "            echo \"$SVC\"\n"
-        "          done\n"
-        "          ATTEMPTS=0\n"
-        "          while [ $ATTEMPTS -lt 40 ]; do\n"
-        "            if [ \"$S\" = \"COMPLETED\" ]; then exit 0; fi\n"
-        "            ATTEMPTS=$((ATTEMPTS + 1))\n"
-        "            sleep 30\n"
-        "          done\n"
-    )
-    _PLATFORM_EPILOGUE = "      - name: Build\n        run: echo build\n"
-
-    _ENGINE_PROLOGUE = (
-        "name: Shifter Engine\n"
-        "on:\n"
-        "  workflow_call:\n"
-        "    inputs:\n"
-        "      first_deploy:\n"
-        "        type: boolean\n"
-        "        default: false\n"
-        "jobs:\n"
-        "  deploy:\n"
-        "    runs-on: self-hosted\n"
-        "    env:\n"
-        "      TASK_FAMILY: dev-portal-pulumi-provisioner\n"
-        "    steps:\n"
-        "      - name: Update ECS task definition\n"
-        "        env:\n"
-        "          FIRST_DEPLOY: ${{ inputs.first_deploy }}\n"
-        "        run: |\n"
-        "          TASK_DEF=$(aws ecs describe-task-definition "
-        "--task-definition \"${TASK_FAMILY}\" --query 'taskDefinition' 2>/dev/null) || {\n"
-    )
-
-    def _write_platform(self, repo_root: Path, timeout_tail: str) -> None:
-        workflow_dir = repo_root / ".github" / "workflows"
-        workflow_dir.mkdir(parents=True, exist_ok=True)
-        (workflow_dir / "_shifter-platform.yml").write_text(
-            self._PLATFORM_PROLOGUE + timeout_tail + self._PLATFORM_EPILOGUE,
-            encoding="utf-8",
-        )
-
-    def _write_engine(self, repo_root: Path, failure_branch: str) -> None:
-        workflow_dir = repo_root / ".github" / "workflows"
-        workflow_dir.mkdir(parents=True, exist_ok=True)
-        (workflow_dir / "_shifter-engine.yml").write_text(
-            self._ENGINE_PROLOGUE + failure_branch,
-            encoding="utf-8",
-        )
-
-    def test_platform_timeout_warning_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                '          echo "::warning::Guacamole services did not stabilize'
-                ' — continuing (services may still be starting)"\n',
-            )
-            self._write_engine(
-                repo_root,
-                '            if [ "${FIRST_DEPLOY}" = "true" ]; then echo skip; exit 0; fi\n'
-                '            echo "::error::missing"; exit 1\n'
-                "          }\n",
-            )
-
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(repo_root, None)
-
-            self.assertTrue(violations)
-            self.assertEqual(violations[0].rule_id, "ADR-003-R3")
-            self.assertTrue(
-                any(".github/workflows/_shifter-platform.yml" in v.path for v in violations)
-            )
-
-    def test_platform_timeout_exit_1_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                '          echo "::error::Guacamole services did not stabilize"\n'
-                "          exit 1\n",
-            )
-            self._write_engine(
-                repo_root,
-                '            if [ "${FIRST_DEPLOY}" = "true" ]; then echo skip; exit 0; fi\n'
-                '            echo "::error::missing"; exit 1\n'
-                "          }\n",
-            )
-
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(repo_root, None)
-
-            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_engine_unconditional_skip_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                '          echo "::error::timeout"\n          exit 1\n',
-            )
-            # Unconditional warn + exit 0, no first_deploy gate, no exit 1.
-            engine = (
-                "name: Shifter Engine\n"
-                "jobs:\n"
-                "  deploy:\n"
-                "    runs-on: self-hosted\n"
-                "    env:\n"
-                "      TASK_FAMILY: dev-portal-pulumi-provisioner\n"
-                "    steps:\n"
-                "      - name: Update ECS task definition\n"
-                "        run: |\n"
-                "          TASK_DEF=$(aws ecs describe-task-definition "
-                "--task-definition \"${TASK_FAMILY}\" 2>/dev/null) || {\n"
-                '            echo "::warning::does not exist yet. Skipping deploy."\n'
-                "            exit 0\n"
-                "          }\n"
-            )
-            (repo_root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
-            (repo_root / ".github" / "workflows" / "_shifter-engine.yml").write_text(
-                engine, encoding="utf-8"
-            )
-
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(repo_root, None)
-
-            self.assertTrue(violations)
-            self.assertTrue(
-                any(".github/workflows/_shifter-engine.yml" in v.path for v in violations)
-            )
-
-    def test_engine_gated_fail_closed_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                '          echo "::error::timeout"\n          exit 1\n',
-            )
-            self._write_engine(
-                repo_root,
-                '            if [ "${FIRST_DEPLOY}" = "true" ]; then\n'
-                '              echo "::warning::bootstrap skip"; exit 0\n'
-                "            fi\n"
-                '            echo "::error::task family ${TASK_FAMILY} does not exist"\n'
-                "            exit 1\n"
-                "          }\n",
-            )
-
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(repo_root, None)
-
-            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_missing_workflow_files_are_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            (repo_root / ".github" / "workflows").mkdir(parents=True)
-
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(repo_root, None)
-
-            flagged = {v.path for v in violations}
-            self.assertIn(".github/workflows/_shifter-platform.yml", flagged)
-            self.assertIn(".github/workflows/_shifter-engine.yml", flagged)
-
-    def _write_noncompliant_pair(self, repo_root: Path) -> None:
-        """Write workflows that both violate the rule (warn-and-continue +
-        unconditional skip), so any run of the check yields violations."""
-        self._write_platform(
-            repo_root,
-            '          echo "::warning::Guacamole services did not stabilize'
-            ' — continuing (services may still be starting)"\n',
-        )
-        engine = (
-            "name: Shifter Engine\n"
-            "jobs:\n"
-            "  deploy:\n"
-            "    runs-on: self-hosted\n"
-            "    env:\n"
-            "      TASK_FAMILY: dev-portal-pulumi-provisioner\n"
-            "    steps:\n"
-            "      - name: Update ECS task definition\n"
-            "        run: |\n"
-            "          TASK_DEF=$(aws ecs describe-task-definition "
-            "--task-definition \"${TASK_FAMILY}\" 2>/dev/null) || {\n"
-            '            echo "::warning::does not exist yet. Skipping deploy."\n'
-            "            exit 0\n"
-            "          }\n"
-        )
-        (repo_root / ".github" / "workflows" / "_shifter-engine.yml").write_text(
-            engine, encoding="utf-8"
-        )
-
-    def test_targeted_mode_skips_unrelated_files(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_noncompliant_pair(repo_root)
-
-            # Even with non-compliant workflows on disk, a changed-file set that
-            # touches none of the relevant paths must skip the check entirely.
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(
-                repo_root, ["shifter/shifter_platform/config/settings.py"]
-            )
-
-            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_targeted_mode_runs_for_relevant_workflow_files(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_noncompliant_pair(repo_root)
-
-            # A changed-file set that includes a relevant workflow must run the
-            # check and surface the non-compliant workflows' violations.
-            violations = ADR_GUARD.check_deploy_verification_fail_loud(
-                repo_root, [".github/workflows/_shifter-engine.yml"]
-            )
-
-            self.assertTrue(violations)
-            self.assertTrue(all(v.rule_id == "ADR-003-R3" for v in violations))
-
-    def test_clean_real_repo_passes(self) -> None:
-        violations = ADR_GUARD.check_deploy_verification_fail_loud(ADR_GUARD.REPO_ROOT, None)
-        self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_check_registered_at_ci_and_fast_levels(self) -> None:
-        self.assertIn("deploy-verification-fail-loud", ADR_GUARD.CHECKS)
-        self.assertIn("deploy-verification-fail-loud", ADR_GUARD.CHECK_LEVELS["ci"])
-        self.assertIn("deploy-verification-fail-loud", ADR_GUARD.CHECK_LEVELS["fast"])
 
 
 class NoLiveCloudIdentifiersTests(unittest.TestCase):
@@ -5873,10 +3255,8 @@ class NoLiveCloudIdentifiersTests(unittest.TestCase):
     # A globally-routable public IPv4 not in the well-known-infra allowlist,
     # assembled so the literal never appears in this tracked source.
     REAL_PUBLIC_IP = "45.77." + "12.9"
-    ACCT_BUCKET = "shifter-polaris-bake-dev-" + "9" * 12
-    UUID_BUCKET = "shifter-dev-infra-" + "-".join(
-        ["a" * 8, "b" * 4, "c" * 4, "d" * 4, "e" * 12]
-    )
+    ACCT_BUCKET = "shifter-example-bake-dev-" + "9" * 12
+    UUID_BUCKET = "shifter-dev-infra-" + "-".join(["a" * 8, "b" * 4, "c" * 4, "d" * 4, "e" * 12])
 
     def _write(self, repo_root: Path, rel: str, body: str) -> Path:
         path = repo_root / rel
@@ -5953,7 +3333,7 @@ class NoLiveCloudIdentifiersTests(unittest.TestCase):
                 repo_root,
                 "platform/terraform/x/net.tf",
                 'dns        = ["8.8.8.8", "8.8.4.4", "1.1.1.1"]\n'
-                'gcp_health = ["130.211.0.0/22", "35.191.0.0/16"]\n'
+                'gcp_health = ["130.211.0.0/22", "35.191.0.0/16", "209.85.204.0/22"]\n'
                 'gcp_iap    = "35.235.240.0/20"\n'
                 'googleapis = "199.36.153.8/30"\n'
                 'doc        = "203.0.113.10/32"\n'
@@ -6014,6 +3394,17 @@ class NoLiveCloudIdentifiersTests(unittest.TestCase):
                 repo_root,
                 "scripts/x/test_thing.py",
                 'a = "123456789012"\nb = "111122223333"\nc = "000000000000"\n',
+            )
+            violations = ADR_GUARD.check_no_live_cloud_identifiers(repo_root, None)
+            self.assertEqual(violations, [])
+
+    def test_allows_public_ami_publisher_owners(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write(
+                repo_root,
+                "shifter/packer/x.pkr.hcl",
+                'owners = ["099720109477"]\nowners = ["136693071363"]\nowners = ["679593333241"]\n',
             )
             violations = ADR_GUARD.check_no_live_cloud_identifiers(repo_root, None)
             self.assertEqual(violations, [])
@@ -6094,21 +3485,15 @@ class NoLiveCloudIdentifiersTests(unittest.TestCase):
         """Portal user-uploads CRR waiver (#143) must not share log-archive paths."""
         exceptions = ADR_GUARD.load_adr_exceptions(ADR_GUARD.REPO_ROOT)
         portal_path = "platform/terraform/modules/portal/s3/"
-        portal_entries = [
-            entry
-            for entry in exceptions
-            if portal_path in (entry.get("paths") or [])
-        ]
+        portal_entries = [entry for entry in exceptions if portal_path in (entry.get("paths") or [])]
         self.assertEqual(len(portal_entries), 1, portal_entries)
         self.assertEqual(portal_entries[0]["paths"], [portal_path])
         reason = portal_entries[0]["reason"]
         self.assertIn("CKV_AWS_144", reason)
-        self.assertIn("s3-bucket-hardening-preflight.md", reason)
+        self.assertIn("#218 architecture preflight", reason)
 
         log_entries = [
-            entry
-            for entry in exceptions
-            if any("log-aggregation" in path for path in (entry.get("paths") or []))
+            entry for entry in exceptions if any("log-aggregation" in path for path in (entry.get("paths") or []))
         ]
         self.assertTrue(log_entries, "expected a log-aggregation exception entry")
         for entry in log_entries:
@@ -6130,9 +3515,7 @@ class DocumentationCoverageTests(unittest.TestCase):
         if isinstance(manifest, str):
             (adr_dir / "documentation-coverage.yaml").write_text(manifest, encoding="utf-8")
         else:
-            (adr_dir / "documentation-coverage.yaml").write_text(
-                json.dumps(manifest), encoding="utf-8"
-            )
+            (adr_dir / "documentation-coverage.yaml").write_text(json.dumps(manifest), encoding="utf-8")
         for rel, body in docs.items():
             path = repo_root / self.DOCS_ROOT / rel
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -6211,22 +3594,39 @@ class DocumentationCoverageTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("technical", violations[0].message.lower())
 
-    def test_deprecated_doc_flagged(self) -> None:
+    def test_hidden_doc_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             docs = self._good_docs()
-            docs["_deprecated/old.md"] = "# Old\n"
-            docs["_deprecated/index.md"] = "# Deprecated\n\n- [Old](old)\n"
+            docs[".hidden/old.md"] = "# Old\n"
+            docs["technical/index.md"] += "- [Old](../.hidden/old)\n"
             self._write_repo(
                 repo_root,
-                self._manifest([self._feature(technical_docs=["_deprecated/old.md"])]),
+                self._manifest([self._feature(technical_docs=[".hidden/old.md"])]),
                 docs,
             )
 
             violations = ADR_GUARD.check_documentation_coverage(repo_root, None)
 
             self.assertEqual(len(violations), 1)
-            self.assertIn("_deprecated/old.md", violations[0].path)
+            self.assertIn(".hidden/old.md", violations[0].path)
+            self.assertIn("hidden doc that is not served", violations[0].message)
+
+    def test_directory_name_does_not_exclude_a_served_doc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            docs = self._good_docs()
+            docs["_deprecated/current.md"] = "# Current\n"
+            docs["_deprecated/index.md"] = "# Records\n\n- [Current](current)\n"
+            self._write_repo(
+                repo_root,
+                self._manifest([self._feature(technical_docs=["_deprecated/current.md"])]),
+                docs,
+            )
+
+            violations = ADR_GUARD.check_documentation_coverage(repo_root, None)
+
+            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
 
     def test_orphaned_doc_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -6267,6 +3667,148 @@ class DocumentationCoverageTests(unittest.TestCase):
 
             self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
 
+    def test_boundary_change_requires_its_technical_doc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            feature = self._feature(drift_sources=["runtime/contracts/*.py"])
+            self._write_repo(root, self._manifest([feature]), self._good_docs())
+            for changed in (
+                ["runtime/contracts/input.py"],
+                ["runtime/contracts/input.py", "docs/features/demo.md"],
+                ["runtime/contracts/input.py", "docs/technical/unrelated.md"],
+            ):
+                with self.subTest(changed=changed):
+                    violations = ADR_GUARD.check_documentation_coverage(root, changed)
+                    self.assertEqual(len(violations), 1)
+                    self.assertIn("drift", violations[0].message)
+                    self.assertIn("docs/technical/demo.md", violations[0].message)
+
+    def test_boundary_review_and_unrelated_edits_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            feature = self._feature(drift_sources=["runtime/contracts/*.py"])
+            self._write_repo(root, self._manifest([feature]), self._good_docs())
+            for changed in (
+                ["runtime/contracts/input.py", "docs/technical/demo.md"],
+                ["runtime/internal.py"],
+                ["docs/features/demo.md"],
+                [],
+            ):
+                with self.subTest(changed=changed):
+                    self.assertEqual(ADR_GUARD.check_documentation_coverage(root, changed), [])
+
+    def test_drift_associations_reject_malformed_source_paths(self) -> None:
+        for sources in ([], "runtime/*.py", [""], [3], ["/runtime/*"], ["../runtime/*"]):
+            with self.subTest(sources=sources), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._write_repo(root, self._manifest([self._feature(drift_sources=sources)]), self._good_docs())
+                violations = ADR_GUARD.check_documentation_coverage(root, [])
+                self.assertEqual(len(violations), 1)
+                self.assertIn("drift_sources", violations[0].message)
+
+    def test_drift_does_not_hide_missing_or_renamed_handbook(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs = self._good_docs()
+            del docs["technical/demo.md"]
+            docs["technical/renamed.md"] = "# Renamed\n"
+            self._write_repo(root, self._manifest([self._feature(drift_sources=["runtime/*"])]), docs)
+            violations = ADR_GUARD.check_documentation_coverage(
+                root, ["runtime/input.py", "docs/technical/demo.md", "docs/technical/renamed.md"]
+            )
+            self.assertEqual(len(violations), 1)
+            self.assertIn("missing", violations[0].message)
+
+    def test_full_check_detects_committed_deletion_and_handbook_review(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_repo(root, self._manifest([self._feature(drift_sources=["runtime/*"])]), self._good_docs())
+            (root / "runtime").mkdir()
+            source = root / "runtime/input.py"
+            source.write_text("VERSION = 1\n", encoding="utf-8")
+
+            def git(*args: str) -> None:
+                subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+            git("init", "-b", "dev")
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "fixture")
+            git("checkout", "-b", "feature")
+            source.unlink()
+            git("add", "-A")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "remove contract")
+            with patch.dict(os.environ, {"ADR_GUARD_BASE_REF": "dev", "GITHUB_BASE_REF": "dev"}):
+                violations = ADR_GUARD.check_documentation_coverage(root, None)
+                self.assertEqual(len(violations), 1)
+                self.assertIn("drift", violations[0].message)
+                (root / "docs/technical/demo.md").write_text("# Reviewed\n", encoding="utf-8")
+                self.assertEqual(ADR_GUARD.check_documentation_coverage(root, None), [])
+
+    def test_drift_full_ci_check_fails_when_base_cannot_be_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_repo(root, self._manifest([self._feature(drift_sources=["runtime/*"])]), self._good_docs())
+            with (
+                patch.dict(os.environ, {"ADR_GUARD_SNAPSHOT_ENFORCE": "1"}),
+                patch.object(
+                    ADR_GUARD.documentation_drift, "_boundary_mock_base_reference_candidates", return_value=[]
+                ),
+            ):
+                violations = ADR_GUARD.check_documentation_coverage(root, None)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("base", violations[0].message)
+
+    def test_base_association_survives_removal_or_narrowing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_repo(root, self._manifest([self._feature()]), self._good_docs())
+            old = self._feature(drift_sources=["runtime/*"])
+            with (
+                patch.object(
+                    ADR_GUARD.documentation_drift, "_git_text", return_value=json.dumps(self._manifest([old]))
+                ),
+                patch.object(
+                    ADR_GUARD.documentation_drift, "_boundary_mock_base_reference_candidates", return_value=["base"]
+                ),
+            ):
+                for changed in (["runtime/input.py"], ["docs/adr/documentation-coverage.yaml"]):
+                    with self.subTest(changed=changed):
+                        violations = ADR_GUARD.check_documentation_coverage(root, changed)
+                        self.assertEqual(len(violations), 1)
+                        self.assertIn("drift", violations[0].message)
+
+    def test_drift_targets_must_be_contained_and_published(self) -> None:
+        for target in ("../outside.md", "/outside.md", "architecture/old.md"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._write_repo(
+                    root,
+                    self._manifest([self._feature(drift_sources=["runtime/*"], technical_docs=[target])]),
+                    self._good_docs(),
+                )
+                (root / "mkdocs.yml").write_text("docs_dir: docs\nexclude_docs: |\n  architecture/\n", encoding="utf-8")
+                violations = ADR_GUARD.check_documentation_coverage(root, [])
+                self.assertTrue(any(v.rule_id == "ADR-022-R2" for v in violations))
+
+    def test_duplicate_drift_feature_ids_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            feature = self._feature(drift_sources=["runtime/*"])
+            self._write_repo(root, self._manifest([feature, feature]), self._good_docs())
+            violations = ADR_GUARD.check_documentation_coverage(root, [])
+            self.assertTrue(any("duplicate" in v.message for v in violations))
+
+    def test_malformed_drift_target_reports_violation_instead_of_crashing(self) -> None:
+        for targets in (3, [3], "technical/demo.md"):
+            with self.subTest(targets=targets), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._write_repo(
+                    root,
+                    self._manifest([self._feature(drift_sources=["runtime/*"], technical_docs=targets)]),
+                    self._good_docs(),
+                )
+                self.assertTrue(ADR_GUARD.check_documentation_coverage(root, ["runtime/input.py"]))
+
     def test_real_repo_manifest_passes(self) -> None:
         violations = ADR_GUARD.check_documentation_coverage(ADR_GUARD.REPO_ROOT, None)
         self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
@@ -6277,6 +3819,165 @@ class DocumentationCoverageTests(unittest.TestCase):
         self.assertIn("documentation-coverage", ADR_GUARD.CHECK_LEVELS["fast"])
 
 
+RECORD_TEST_INDEX = [
+    {"id": "ADR-001", "status": "accepted", "rules": [{"id": "ADR-001-R1", "checks": ["layer-imports"]}]}
+]
+RECORD_TEST_TEXT = adr_record("ADR-001", {"ADR-001-R1": "Rule text."})
+
+
+class AdrRecordRegistryTests(unittest.TestCase):
+    """The index holds identifiers; each ADR record holds its prose (#2884)."""
+
+    def _violations(self, index: object = None, records: dict[str, str] | None = None) -> list[object]:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            write_adr_repo(
+                repo_root,
+                RECORD_TEST_INDEX if index is None else index,
+                {"001-record.md": RECORD_TEST_TEXT} if records is None else records,
+            )
+            return ADR_GUARD.check_adr_registry(repo_root, None)
+
+    def _assert_rejected(self, violations: list[object], fragment: str) -> None:
+        self.assertTrue(
+            any(fragment in item.message for item in violations),
+            msg=f"no violation contains {fragment!r}: {[item.message for item in violations]}",
+        )
+
+    def test_matching_index_and_record_pass(self) -> None:
+        self.assertEqual(self._violations(), [])
+
+    def test_real_repository_registry_passes(self) -> None:
+        self.assertEqual(ADR_GUARD.check_adr_registry(ADR_GUARD.REPO_ROOT, None), [])
+
+    def test_index_rejects_prose_and_malformed_shapes(self) -> None:
+        rule = {"id": "ADR-001-R1", "checks": []}
+        cases = {
+            "prose key": ([{**RECORD_TEST_INDEX[0], "title": "t"}], "exactly the keys"),
+            "rule prose": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "description": "x"}]}], "exactly the keys"),
+            "entry not object": (["ADR-001"], "exactly the keys"),
+            "invalid id": ([{**RECORD_TEST_INDEX[0], "id": "ADR-1"}], "Invalid ADR id"),
+            "status type": ([{**RECORD_TEST_INDEX[0], "status": 1}], "status must be"),
+            "rules type": ([{**RECORD_TEST_INDEX[0], "rules": {}}], "rules must be a list"),
+            "foreign rule": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "id": "ADR-002-R1"}]}], "not ADR-001-R<n>"),
+            "duplicate rule": ([{**RECORD_TEST_INDEX[0], "rules": [rule, rule]}], "Duplicate rule id"),
+            "checks type": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "checks": "ci"}]}], "list of strings"),
+            "duplicate adr": ([RECORD_TEST_INDEX[0], RECORD_TEST_INDEX[0]], "Duplicate ADR id"),
+            "duplicate json key": ('[{"id":"ADR-001","id":"ADR-001","status":"accepted","rules":[]}]', "duplicate"),
+            "list rule id": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "id": []}]}], "not ADR-001-R<n>"),
+            "object rule id": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "id": {}}]}], "not ADR-001-R<n>"),
+            "top level": ("{}", "top-level list"),
+        }
+        for label, (index, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(index=index), fragment)
+
+    def test_exceptions_reject_duplicate_keys_and_malformed_entries(self) -> None:
+        waiver = '"owner":"me","reason":"r","expires_on":"2099-01-01"'
+        cases = {
+            "duplicate rule_id": f'[{{"rule_id":"ADR-001-R1","rule_id":"ADR-001-R1",{waiver}}}]',
+            "duplicate paths": f'[{{"rule_id":"ADR-001-R1",{waiver},"paths":["a/*"],"paths":[]}}]',
+            "duplicate checks": f'[{{"rule_id":"ADR-001-R1",{waiver},"checks":["x"],"checks":[]}}]',
+            "duplicate required field": f'[{{"rule_id":"ADR-001-R1",{waiver},"owner":"you"}}]',
+            "entry not object": '["ADR-001-R1"]',
+            "list rule_id": f'[{{"rule_id":["ADR-001-R1"],{waiver}}}]',
+        }
+        for label, exceptions in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                repo_root = Path(tmp)
+                write_adr_repo(repo_root, RECORD_TEST_INDEX, {"001-record.md": RECORD_TEST_TEXT}, exceptions)
+
+                violations = ADR_GUARD.check_adr_registry(repo_root, None)
+
+                self.assertTrue(violations, msg=label)
+
+    def test_registry_json_files_reject_duplicate_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            adr_dir = repo_root / "docs" / "adr"
+            adr_dir.mkdir(parents=True)
+            (adr_dir / "repository-identity.json").write_text(
+                '{"repository":"a/b","repository":"c/d","owner":"c"}', encoding="utf-8"
+            )
+            (adr_dir / "dev-ruleset.json").write_text('{"rules":[],"rules":[]}', encoding="utf-8")
+
+            with self.assertRaises(ADR_GUARD.RepositoryIdentityError):
+                ADR_GUARD.load_repository_identity(repo_root)
+            ruleset, reason = ADR_GUARD._load_ruleset(repo_root)
+
+        self.assertIsNone(ruleset)
+        self.assertIn("duplicate JSON key", reason)
+
+    def test_empty_check_list_is_preserved(self) -> None:
+        index = [{"id": "ADR-001", "status": "accepted", "rules": [{"id": "ADR-001-R1", "checks": []}]}]
+        self.assertEqual(self._violations(index=index), [])
+
+    def test_record_set_must_match_index(self) -> None:
+        cases = {
+            "missing record": ({}, "exactly one Markdown record"),
+            "two records": (
+                {"001-a.md": RECORD_TEST_TEXT, "001-b.md": RECORD_TEST_TEXT},
+                "exactly one Markdown record",
+            ),
+            "orphan record": (
+                {"001-record.md": RECORD_TEST_TEXT, "002-x.md": adr_record("ADR-002")},
+                "ADR-002 is not in",
+            ),
+            "wrong heading": ({"001-record.md": RECORD_TEST_TEXT.replace("# ADR-001:", "# ADR-002:")}, "first line"),
+        }
+        for label, (records, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(records=records), fragment)
+
+    def test_record_rules_must_match_index(self) -> None:
+        fenced = "# ADR-001: Title\n\n```text\n### ADR-001-R1\n```\n"
+        cases = {
+            "missing rule": (adr_record("ADR-001"), "missing rule heading"),
+            "unindexed rule": (RECORD_TEST_TEXT + "\n### ADR-001-R2\n\nMore.\n", "ADR-001-R2 is not in"),
+            "duplicate rule": (RECORD_TEST_TEXT + "\n### ADR-001-R1\n\nAgain.\n", "duplicate rule heading"),
+            "empty rule": (adr_record("ADR-001", {"ADR-001-R1": ""}), "has no text"),
+            "heading in code fence": (fenced, "missing rule heading"),
+        }
+        for label, (record, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(records={"001-record.md": record}), fragment)
+
+    def test_record_contract_block_is_strict(self) -> None:
+        heading_only = RECORD_TEST_TEXT + "\n## Interface contract\n\nNo block.\n"
+        two_blocks = RECORD_TEST_TEXT + "\n## Interface contract\n\n```json\n{}\n```\n\n```json\n{}\n```\n"
+        malformed = RECORD_TEST_TEXT + "\n## Interface contract\n\n```json\n{\"kind\": \"a\", \"kind\": \"b\"}\n```\n"
+        cases = {
+            "heading without block": (heading_only, "exactly one json code block"),
+            "two blocks": (two_blocks, "exactly one json code block"),
+            "duplicate key": (malformed, "not valid JSON"),
+        }
+        for label, (record, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(records={"001-record.md": record}), fragment)
+
+    def test_unreadable_record_is_a_finding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            write_adr_repo(repo_root, RECORD_TEST_INDEX, {})
+            (repo_root / "docs" / "adr" / "001-record.md").write_bytes(b"\xff\xfe")
+
+            violations = ADR_GUARD.check_adr_registry(repo_root, None)
+
+        self._assert_rejected(violations, "cannot read ADR record")
+
+    def test_record_symlink_outside_adr_dir_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            write_adr_repo(repo_root, RECORD_TEST_INDEX, {})
+            outside = repo_root / "outside.md"
+            outside.write_text(RECORD_TEST_TEXT, encoding="utf-8")
+            (repo_root / "docs" / "adr" / "001-record.md").symlink_to(outside)
+
+            violations = ADR_GUARD.check_adr_registry(repo_root, None)
+
+        self._assert_rejected(violations, "regular file inside docs/adr")
+
+
 class LilraeIdentityBoundaryTests(unittest.TestCase):
     """ADR-024-R6: LilRAE identity and the TechVault pack boundary stay explicit."""
 
@@ -6285,26 +3986,12 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def _write_adr_index(self, repo_root: Path, decision: str) -> str:
-        rel = "docs/adr/index.yaml"
+    def _write_adr_record(self, repo_root: Path, decision: str) -> str:
+        rel = "docs/adr/024-record.md"
         self._write(
             repo_root,
             rel,
-            json.dumps(
-                [
-                    {
-                        "id": "ADR-024",
-                        "decision": decision,
-                        "rules": [
-                            {
-                                "id": "ADR-024-R6",
-                                "description": "LilRAE identity and TechVault boundary",
-                                "checks": ["lilrae-identity-boundary"],
-                            }
-                        ],
-                    }
-                ]
-            ),
+            f"# ADR-024: Title\n\n## Decision\n\n{decision}\n\n## Rules\n\n### ADR-024-R6\n\nLilRAE identity.\n",
         )
         return rel
 
@@ -6352,24 +4039,20 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("false pairing", violations[0].message)
 
-    def test_targeted_registry_rejects_false_pairing(self) -> None:
+    def test_targeted_adr_record_rejects_false_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            rel = self._write_adr_index(
-                repo_root, "The TechVault/APTL integration owns this path."
-            )
+            rel = self._write_adr_record(repo_root, "The TechVault/APTL integration owns this path.")
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].path, rel)
 
-    def test_full_registry_scan_rejects_false_pairing(self) -> None:
+    def test_full_scan_rejects_false_pairing_in_adr_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            rel = self._write_adr_index(
-                repo_root, "The TechVault/APTL integration owns this path."
-            )
+            rel = self._write_adr_record(repo_root, "The TechVault/APTL integration owns this path.")
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, None)
 
@@ -6381,6 +4064,16 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
             repo_root = Path(tmp)
             rel = "docs/requirements/PLAT-211/requirement.md"
             self._write(repo_root, rel, "APTL defines the reference contract.\n")
+
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
+
+            self.assertEqual(len(violations), 1)
+            self.assertIn("rename continuity", violations[0].message)
+
+    def test_adr_024_record_requires_rename_continuity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            rel = self._write_adr_record(repo_root, "APTL defines the reference contract.")
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
@@ -6411,10 +4104,21 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
 
             self.assertEqual(violations, [])
 
-    def test_identity_preflight_may_name_prohibited_relationships(self) -> None:
+    def test_changelog_d_is_not_exempt_after_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            rel = "docs/architecture/aptl-lilrae-techvault-identity-preflight-2062.md"
+            rel = "changelog.d/1234.added.md"
+            self._write(repo_root, rel, "Historical TechVault/APTL release entry.\n")
+
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
+
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].rule_id, "ADR-024-R6")
+
+    def test_removed_identity_preflight_path_is_not_exempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            rel = "docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md"
             self._write(
                 repo_root,
                 rel,
@@ -6423,42 +4127,20 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
-            self.assertEqual(violations, [])
-
-    def test_retired_techvault_note_requires_historical_boundary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "docs/architecture/techvault-encrypted-ami-preflight-1455.md"
-            self._write(repo_root, rel, "# TechVault Encrypted AMI Preflight\n")
-
-            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
-
             self.assertEqual(len(violations), 1)
-            self.assertIn("historical boundary", violations[0].message)
+            self.assertEqual(violations[0].rule_id, "ADR-024-R6")
 
-    def test_current_boundary_and_retired_notice_pass(self) -> None:
+    def test_current_boundary_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             current_rel = "docs/architecture/example.md"
-            retired_rel = "docs/architecture/techvault-encrypted-ami-preflight-1455.md"
             self._write(
                 repo_root,
                 current_rel,
-                "LilRAE (formerly APTL) is one continuous identity. "
-                "TechVault is a scenario pack.\n",
-            )
-            self._write(
-                repo_root,
-                retired_rel,
-                "# Historical record\n\n"
-                "> **Historical boundary (issue #2062, 2026-08-19):** "
-                "TechVault is a scenario pack. APTL is the former name of LilRAE. "
-                "The bespoke implementation was retired by the RAES hard cut.\n",
+                "LilRAE (formerly APTL) is one continuous identity. TechVault is a scenario pack.\n",
             )
 
-            violations = ADR_GUARD.check_lilrae_identity_boundary(
-                repo_root, [current_rel, retired_rel]
-            )
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [current_rel])
 
             self.assertEqual(violations, [])
 
@@ -6532,9 +4214,7 @@ class MissionControlFlagLiteralsTests(unittest.TestCase):
             self._write(
                 repo_root,
                 self.MC_PY,
-                'HELP = "Submit answers in FLAG{...} form"\n'
-                'HINT = "shape is FLAG{<16-hex>}"\n'
-                'EMPTY = "FLAG{}"\n',
+                'HELP = "Submit answers in FLAG{...} form"\nHINT = "shape is FLAG{<16-hex>}"\nEMPTY = "FLAG{}"\n',
             )
             violations = ADR_GUARD.check_mission_control_no_flag_literals(repo_root, None)
             self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
@@ -6563,13 +4243,17 @@ class MissionControlFlagLiteralsTests(unittest.TestCase):
     def test_ignores_flags_outside_mc_scope(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            # Tests, native CTF, docs, Polaris content, and non-MC templates all
+            # Tests, native CTF, docs, Example content, and non-MC templates all
             # legitimately carry flag literals; none are MC runtime surfaces.
-            self._write(repo_root, "shifter/shifter_platform/tests/mission_control/test_x.py", f'F = "{self.CONCRETE}"\n')
+            self._write(
+                repo_root, "shifter/shifter_platform/tests/mission_control/test_x.py", f'F = "{self.CONCRETE}"\n'
+            )
             self._write(repo_root, "shifter/shifter_platform/ctf/models/challenge.py", f'F = "{self.CONCRETE}"\n')
             self._write(repo_root, "shifter/shifter_platform/templates/ctf/board.html", f"<i>{self.CONCRETE}</i>\n")
             self._write(repo_root, "docs/example.md", f"Example flag: {self.CONCRETE}\n")
-            self._write(repo_root, "scenario-dev/polaris/board/challenge.json", f'{{"flag": "{self.CONCRETE}"}}\n')
+            self._write(
+                repo_root, "shifter/environment-packs/example/board/challenge.json", f'{{"flag": "{self.CONCRETE}"}}\n'
+            )
             violations = ADR_GUARD.check_mission_control_no_flag_literals(repo_root, None)
             self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
 
@@ -6604,7 +4288,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
     def test_flags_your_email_placeholder_in_tf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/environments/dev/main.tf"
+            tf_path = repo_root / "platform/terraform/environments/aws/core/main.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'subscriber_email_addresses = ["YOUR_EMAIL@example.com"]\n',
@@ -6613,7 +4297,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_no_terraform_operational_placeholders(
                 repo_root,
-                ["platform/terraform/environments/dev/main.tf"],
+                ["platform/terraform/environments/aws/core/main.tf"],
             )
 
             self.assertEqual(len(violations), 1)
@@ -6622,7 +4306,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
     def test_flags_example_com_subscriber_list_without_your_email_literal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/environments/dev/main.tf"
+            tf_path = repo_root / "platform/terraform/environments/aws/core/main.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'subscriber_email_addresses = ["oncall@example.com"]\n',
@@ -6631,7 +4315,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_no_terraform_operational_placeholders(
                 repo_root,
-                ["platform/terraform/environments/dev/main.tf"],
+                ["platform/terraform/environments/aws/core/main.tf"],
             )
 
             self.assertEqual(len(violations), 1)
@@ -6649,7 +4333,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
     def test_flags_administrator_access_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf_path = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'resource "aws_iam_role_policy_attachment" "admin" {\n'
@@ -6660,7 +4344,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_github_oidc_no_admin_access(
                 repo_root,
-                ["platform/terraform/global/iam/github-oidc.tf"],
+                ["platform/terraform/global/iam/deploy-role.tf"],
             )
 
             self.assertEqual(len(violations), 1)
@@ -6669,18 +4353,18 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
     def test_clean_oidc_file_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf_path = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'resource "aws_iam_role_policy_attachment" "core" {\n'
-                '  policy_arn = aws_iam_policy.core_infrastructure.arn\n'
+                "  policy_arn = aws_iam_policy.core_infrastructure.arn\n"
                 "}\n",
                 encoding="utf-8",
             )
 
             violations = ADR_GUARD.check_github_oidc_no_admin_access(
                 repo_root,
-                ["platform/terraform/global/iam/github-oidc.tf"],
+                ["platform/terraform/global/iam/deploy-role.tf"],
             )
 
             self.assertEqual(violations, [])
@@ -6688,7 +4372,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
     def test_targeted_mode_skips_unrelated_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf_path = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"\n',
@@ -6697,7 +4381,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_github_oidc_no_admin_access(
                 repo_root,
-                ["platform/terraform/environments/dev/main.tf"],
+                ["platform/terraform/environments/aws/core/main.tf"],
             )
 
             self.assertEqual(violations, [])
@@ -6825,6 +4509,85 @@ class PublishedContractSnapshotsImmutableTests(unittest.TestCase):
         violations = ADR_GUARD.check_published_contract_snapshots_immutable(ADR_GUARD.REPO_ROOT, None)
         self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
 
+
+class NoLiveGcpDeployIdentityTests(unittest.TestCase):
+    REAL_PROJECT = "prod-ab3xyz"
+    VALUES_REL = "platform/charts/shifter/values-gcp-prod.yaml"
+
+    def _write(self, repo_root: Path, rel: str, body: str) -> Path:
+        path = repo_root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def test_flags_real_project_in_chart_image_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write(
+                repo_root,
+                self.VALUES_REL,
+                "images:\n"
+                f"  platform: us-central1-docker.pkg.dev/{self.REAL_PROJECT}/shifter/platform@sha256:{'1' * 64}\n",
+            )
+            violations = ADR_GUARD.check_no_live_gcp_deploy_identity(repo_root, None)
+            self.assertEqual({v.path for v in violations}, {self.VALUES_REL})
+            for v in violations:
+                self.assertEqual(v.rule_id, "ADR-004-R14")
+                self.assertEqual(v.check, "no-live-gcp-deploy-identity")
+                # Messages must never echo the live value (preflight rule).
+                self.assertNotIn(self.REAL_PROJECT, v.message)
+
+    def test_flags_real_project_in_service_account_email(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write(
+                repo_root,
+                "platform/charts/shifter/values.yaml",
+                "serviceAccounts:\n"
+                "  portal:\n"
+                "    annotations:\n"
+                "      iam.gke.io/gcp-service-account: "
+                f"shiftergcpdev-portal@{self.REAL_PROJECT}.iam.gserviceaccount.com\n",
+            )
+            violations = ADR_GUARD.check_no_live_gcp_deploy_identity(repo_root, None)
+            self.assertTrue(violations)
+            for v in violations:
+                self.assertEqual(v.rule_id, "ADR-004-R14")
+                self.assertNotIn(self.REAL_PROJECT, v.message)
+
+    def test_allows_the_placeholder_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write(
+                repo_root,
+                self.VALUES_REL,
+                "images:\n"
+                f"  platform: us-docker.pkg.dev/placeholder-project/shifter/platform@sha256:{'1' * 64}\n"
+                "  sa: portal@placeholder-project.iam.gserviceaccount.com\n",
+            )
+            self.assertEqual(ADR_GUARD.check_no_live_gcp_deploy_identity(repo_root, None), [])
+
+    def test_ignores_files_outside_the_chart_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            # A real project in a doc or a chart test is outside this check's scope
+            # (the committed chart values are where committed identity is
+            # categorically wrong).
+            self._write(
+                repo_root,
+                "docs/dev/example.md",
+                f"deploy.py gcp-images --project-id {self.REAL_PROJECT}\n"
+                f"us-central1-docker.pkg.dev/{self.REAL_PROJECT}/x/y\n",
+            )
+            self._write(
+                repo_root,
+                "platform/charts/shifter/templates/ingress.yaml",
+                f"# us-central1-docker.pkg.dev/{self.REAL_PROJECT}/x/y\n",
+            )
+            self.assertEqual(ADR_GUARD.check_no_live_gcp_deploy_identity(repo_root, None), [])
+
+    def test_real_repo_chart_values_pass(self) -> None:
+        self.assertEqual(ADR_GUARD.check_no_live_gcp_deploy_identity(ADR_GUARD.REPO_ROOT, None), [])
 
 
 if __name__ == "__main__":

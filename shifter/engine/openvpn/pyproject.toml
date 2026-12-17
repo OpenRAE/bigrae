@@ -1,0 +1,47 @@
+[project]
+name = "shifter-openvpn"
+version = "0.1.0"
+description = "Shared participant OpenVPN server pool: OpenVPN plus its authorizing controller (#2480)"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=1.18.0",
+    "pytest-cov>=7.0.0",
+    "pytest>=9.0.2",
+    "ruff>=0.15.13",
+]
+
+[tool.ruff]
+extend = "../../../ruff.toml"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S105", "S106", "S108"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["shifter_openvpn"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["shifter_openvpn"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert. B404/B603: the controller runs the fixed openvpn and nft binaries
+# with a literal argv and no shell; nft input is built from validated values.
+skips = ["B101", "B404", "B603"]

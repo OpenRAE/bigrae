@@ -16,8 +16,11 @@ from engine.services import RaesImageMappingOptions, upsert_raes_image_mapping
 from shared.api_tokens import scopes
 from shared.api_tokens.models import ApiToken
 from shared.auth import THREAT_RESEARCH_GROUP
+from tests.cms._content_api_fixtures import content_policy
 
-pytestmark = pytest.mark.django_db
+__all__ = ["content_policy"]
+
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("personal_token_use_grant")]
 
 LIST_CREATE_URL = "/api/v1/cms/raes-image-mappings/"
 DISABLE_URL = "/api/v1/cms/raes-image-mappings/disable/"
@@ -31,6 +34,14 @@ _VIEW_FIELDS = {
     "machine_type",
     "disk_size_gb",
     "disk_type",
+    "management_ssh_port",
+    "management_ssh_username",
+    "image_kind",
+    "bootstrap_capability",
+    "participant_container_name",
+    "participant_username",
+    "participant_readiness_contract",
+    "participant_readiness_manifest_sha256",
     "enabled",
     "notes",
     "artifact_id",
@@ -50,27 +61,29 @@ def api_client() -> APIClient:
 
 
 @pytest.fixture
-def staff_user(django_user_model):
-    return django_user_model.objects.create_user(
-        username="raes-img-staff@example.com",
-        email="raes-img-staff@example.com",
-        is_staff=True,
+def staff_user(django_user_model, content_policy):
+    return content_policy(
+        django_user_model.objects.create_user(
+            username="raes-img-staff@example.com",
+            email="raes-img-staff@example.com",
+            is_staff=True,
+        )
     )
 
 
 @pytest.fixture
-def threat_research_user(django_user_model):
+def threat_research_user(django_user_model, content_policy):
     user = django_user_model.objects.create_user(
         username="raes-img-threat@example.com",
         email="raes-img-threat@example.com",
     )
     group, _ = Group.objects.get_or_create(name=THREAT_RESEARCH_GROUP)
     user.groups.add(group)
-    return user
+    return content_policy(user)
 
 
 @pytest.fixture
-def non_authoring_user(django_user_model):
+def non_authoring_user(django_user_model, content_policy):
     return django_user_model.objects.create_user(
         username="raes-img-viewer@example.com",
         email="raes-img-viewer@example.com",
@@ -78,6 +91,11 @@ def non_authoring_user(django_user_model):
 
 
 def _token(user, *granted: str) -> str:
+    replacements = {
+        scopes.CMS_AUTHORING_READ: scopes.AUTHORIZATION_ACTION_SCOPES["installation.read_content"],
+        scopes.CMS_AUTHORING_WRITE: scopes.AUTHORIZATION_ACTION_SCOPES["installation.prepare_content"],
+    }
+    granted = tuple(replacements.get(value, value) for value in granted)
     _, raw = ApiToken.create_token(name="raes-img", created_by=user, scopes=list(granted))
     return raw
 
@@ -88,6 +106,47 @@ def _bearer(client: APIClient, raw: str) -> APIClient:
 
 
 class TestRegister:
+    def test_registers_preconfigured_machine_host_profile(self, api_client, threat_research_user):
+        api_client.force_authenticate(user=threat_research_user)
+        response = api_client.post(
+            LIST_CREATE_URL,
+            {
+                "provider": "gce",
+                "source_name": "nested-host",
+                "image_ref": "projects/example/global/machineImages/nested-host-v1",
+                "image_kind": "machine-image",
+                "bootstrap_capability": "preconfigured-machine-host",
+                "management_ssh_username": "host-admin",
+                "participant_container_name": "participant-desktop",
+                "participant_username": "student",
+                "participant_readiness_contract": "participant-readiness/v1",
+                "participant_readiness_manifest_sha256": "a" * 64,
+            },
+            format="json",
+        )
+        assert response.status_code == 200
+        assert response.json()["image_kind"] == "machine-image"
+        assert response.json()["participant_container_name"] == "participant-desktop"
+
+    def test_management_port_survives_registration_and_list(self, api_client, staff_user):
+        api_client.force_authenticate(user=staff_user)
+        body = {
+            "provider": "gce",
+            "source_name": "container-host",
+            "image_ref": "projects/x/global/images/host",
+            "management_ssh_port": 2222,
+            "management_ssh_username": "image-admin",
+        }
+        response = api_client.post(LIST_CREATE_URL, body, format="json")
+        assert response.status_code == 200
+        assert response.json()["management_ssh_port"] == 2222
+        assert response.json()["management_ssh_username"] == "image-admin"
+        assert api_client.get(LIST_CREATE_URL).json()[0]["management_ssh_port"] == 2222
+        for invalid in (0, 65536, -1):
+            response = api_client.post(LIST_CREATE_URL, {**body, "management_ssh_port": invalid}, format="json")
+            assert response.status_code == 400
+        assert RaesImageMapping.objects.get(source_name="container-host").management_ssh_port == 2222
+
     def test_register_creates_mapping(self, api_client, threat_research_user):
         api_client.force_authenticate(user=threat_research_user)
         response = api_client.post(
@@ -226,8 +285,13 @@ class TestRegister:
 
 
 class TestList:
-    def test_lists_rows_with_allowlisted_fields(self, api_client, threat_research_user):
-        upsert_raes_image_mapping(provider="gce", source_name="alpine", image_ref="img-any")
+    def test_lists_rows_with_allowlisted_fields(self, api_client, threat_research_user, live_session_credential):
+        upsert_raes_image_mapping(
+            provider="gce",
+            source_name="alpine",
+            image_ref="img-any",
+            credential=live_session_credential(threat_research_user),
+        )
         api_client.force_authenticate(user=threat_research_user)
         response = api_client.get(LIST_CREATE_URL)
         assert response.status_code == 200
@@ -235,20 +299,22 @@ class TestList:
         assert len(results) == 1
         assert set(results[0]) == _VIEW_FIELDS
 
-    def test_include_disabled_false_filters_disabled(self, api_client, threat_research_user):
-        upsert_raes_image_mapping(provider="gce", source_name="kali", image_ref="img")
+    def test_include_disabled_false_filters_disabled(self, api_client, threat_research_user, live_session_credential):
+        credential = live_session_credential(threat_research_user)
+        upsert_raes_image_mapping(provider="gce", source_name="kali", image_ref="img", credential=credential)
         upsert_raes_image_mapping(
             provider="gce",
             source_name="ubuntu",
             image_ref="img",
             options=RaesImageMappingOptions(enabled=False),
+            credential=credential,
         )
         api_client.force_authenticate(user=threat_research_user)
         response = api_client.get(LIST_CREATE_URL, {"include_disabled": "false"})
         assert [r["source_name"] for r in response.json()] == ["kali"]
 
-    def test_read_token_can_list(self, api_client, staff_user):
-        raw = _token(staff_user, scopes.CMS_AUTHORING_READ)
+    def test_preparation_token_can_list(self, api_client, staff_user):
+        raw = _token(staff_user, scopes.AUTHORIZATION_ACTION_SCOPES["installation.prepare_content"])
         response = _bearer(api_client, raw).get(LIST_CREATE_URL)
         assert response.status_code == 200
 
@@ -267,8 +333,15 @@ class TestList:
 
 
 class TestDisable:
-    def test_disable_sets_enabled_false_preserving_image_ref(self, api_client, threat_research_user):
-        upsert_raes_image_mapping(provider="gce", source_name="kali", image_ref="img-keep")
+    def test_disable_sets_enabled_false_preserving_image_ref(
+        self, api_client, threat_research_user, live_session_credential
+    ):
+        upsert_raes_image_mapping(
+            provider="gce",
+            source_name="kali",
+            image_ref="img-keep",
+            credential=live_session_credential(threat_research_user),
+        )
         api_client.force_authenticate(user=threat_research_user)
         response = api_client.post(DISABLE_URL, {"provider": "gce", "source_name": "kali"}, format="json")
         assert response.status_code == 200
@@ -323,3 +396,70 @@ class TestAuthentication:
 
         assert response.status_code in {401, 403}
         assert RaesImageMapping.objects.get(source_name="kali").enabled is True
+
+
+def test_registry_validation_response_uses_public_message(api_client, staff_user, monkeypatch):
+    from engine.services import RaesImageMappingError
+
+    class DiagnosticError(RaesImageMappingError):
+        def __str__(self):
+            return "internal-storage-diagnostic"
+
+    def reject(**kwargs):
+        raise DiagnosticError("Unsupported image provider")
+
+    monkeypatch.setattr("cms.api.raes_image_registry.list_raes_image_mappings", reject)
+    api_client.force_authenticate(user=staff_user)
+    response = api_client.get(LIST_CREATE_URL)
+    assert response.status_code == 400
+    assert response.json()["error"]["message"] == "Unsupported image provider"
+    assert "internal-storage-diagnostic" not in response.content.decode()
+
+
+def test_registry_changes_are_audited_with_actor_and_previous_image(api_client, threat_research_user):
+    """Each boot-image change names the actor and the old and new image (#2617)."""
+    from shared.audit import AuditAction, AuditEntityType
+    from shared.models import AuditLog
+
+    api_client.force_authenticate(user=threat_research_user)
+    payload = {"provider": "gce", "source_name": "kali", "image_ref": "img-a"}
+
+    assert api_client.post(LIST_CREATE_URL, payload, format="json").status_code == 200
+    assert api_client.post(LIST_CREATE_URL, {**payload, "image_ref": "img-b"}, format="json").status_code == 200
+    assert api_client.post(DISABLE_URL, {"provider": "gce", "source_name": "kali"}, format="json").status_code == 200
+
+    rows = list(AuditLog.objects.filter(entity_type=AuditEntityType.CONFIG).order_by("sequence"))
+    assert [row.action for row in rows] == [AuditAction.CREATE, AuditAction.UPDATE, AuditAction.UPDATE]
+    assert {row.actor_id for row in rows} == {None}
+    assert {row.actor_principal_uuid for row in rows} == {threat_research_user.identity_principal.uuid}
+    assert rows[0].previous_state is None
+    assert rows[0].new_state["image_ref"] == "img-a"
+    assert rows[1].previous_state["image_ref"] == "img-a"
+    assert rows[1].new_state["image_ref"] == "img-b"
+    assert rows[2].previous_state["enabled"] is True
+    assert rows[2].new_state["enabled"] is False
+    assert rows[0].entity_ref == "raes-image-mapping:gce:kali@*"
+
+
+@pytest.mark.parametrize("operation", ["replace", "disable"])
+def test_registry_change_rolls_back_when_audit_fails(api_client, threat_research_user, monkeypatch, operation):
+    """The owning audit and boot-image change commit together for both HTTP writes."""
+    api_client.force_authenticate(user=threat_research_user)
+    payload = {"provider": "gce", "source_name": "synthetic-image", "image_ref": "img-before"}
+    assert api_client.post(LIST_CREATE_URL, payload, format="json").status_code == 200
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("Synthetic audit outage")
+
+    monkeypatch.setattr("engine.services._principal.image_registry.audit_log", fail_audit)
+    url = LIST_CREATE_URL if operation == "replace" else DISABLE_URL
+    data = (
+        {**payload, "image_ref": "img-after"}
+        if operation == "replace"
+        else {"provider": "gce", "source_name": "synthetic-image"}
+    )
+    with pytest.raises(RuntimeError, match="Synthetic audit outage"):
+        api_client.post(url, data, format="json")
+    row = RaesImageMapping.objects.get(source_name="synthetic-image")
+    assert row.image_ref == "img-before"
+    assert row.enabled is True

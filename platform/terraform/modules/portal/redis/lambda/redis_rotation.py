@@ -4,11 +4,11 @@ Implements the four-step Secrets Manager rotation protocol for the ElastiCache
 replication-group AUTH token that backs the portal Django Channels layer.
 
 The ElastiCache ``ROTATE`` update strategy keeps the *previous* token valid
-alongside the new one, so the running portal (which hydrates ``REDIS_PASSWORD``
-at container start) is never locked out mid-rotation. ``finishSecret`` promotes
-the new token to ``AWSCURRENT`` and triggers an ASG instance refresh so the
-portal restarts and picks it up; the previous token is superseded at the next
-rotation. Pure ``boto3`` + stdlib (no vendored dependencies): the test step
+alongside the new one, so pods that hydrate ``REDIS_PASSWORD`` at container
+start are never locked out mid-rotation. ``finishSecret`` promotes the new
+token to ``AWSCURRENT``. The platform credential refresh restarts the consumers
+more often than the token rotates (#3032), so every pod holds one of the two
+valid tokens. Pure ``boto3`` + stdlib (no vendored dependencies): the test step
 speaks RESP ``AUTH`` over TLS directly.
 """
 
@@ -123,15 +123,7 @@ def _test_secret(sm, arn: str, version: str) -> None:
 
 
 def _finish_secret(sm, arn: str, version: str) -> None:
-    """Promote the pending token to AWSCURRENT and restart consumers.
-
-    The consumer refresh runs on every invocation, including a retry where the
-    promotion already happened on a prior attempt: ElastiCache ROTATE keeps only
-    the two newest tokens, so a consumer that never rehydrates loses auth at the
-    next rotation. Treating the refresh as a required, idempotent finish step
-    (rather than fire-and-forget after the stage move) keeps a failed refresh
-    retryable instead of silently completing rotation.
-    """
+    """Promote the pending token to AWSCURRENT."""
     metadata = sm.describe_secret(SecretId=arn)
     current = next(
         (vid for vid, stages in metadata["VersionIdsToStages"].items() if "AWSCURRENT" in stages),
@@ -139,15 +131,14 @@ def _finish_secret(sm, arn: str, version: str) -> None:
     )
     if current == version:
         logger.info("Version %s already AWSCURRENT", version)
-    else:
-        sm.update_secret_version_stage(
-            SecretId=arn,
-            VersionStage="AWSCURRENT",
-            MoveToVersionId=version,
-            RemoveFromVersionId=current,
-        )
-        logger.info("Promoted %s to AWSCURRENT", version)
-    _trigger_instance_refresh()
+        return
+    sm.update_secret_version_stage(
+        SecretId=arn,
+        VersionStage="AWSCURRENT",
+        MoveToVersionId=version,
+        RemoveFromVersionId=current,
+    )
+    logger.info("Promoted %s to AWSCURRENT", version)
 
 
 def _redis_auth_check(host: str, port: int, token: str) -> None:
@@ -161,26 +152,3 @@ def _redis_auth_check(host: str, port: int, token: str) -> None:
             response = tls.recv(128)
     if not response.startswith(b"+OK"):
         raise ValueError(f"Redis AUTH test failed: {response!r}")
-
-
-def _trigger_instance_refresh() -> None:
-    """Roll the portal ASG so containers hydrate the new token (idempotent).
-
-    Rotation is only scheduled where a refreshable ASG exists (enable_auth_rotation
-    in rotation.tf), so ASG_NAME is normally set; the empty guard is defensive. An
-    already-running refresh is treated as success — the rehydration this rotation
-    needs is already in flight.
-    """
-    asg_name = os.environ.get("ASG_NAME", "").strip()
-    if not asg_name:
-        logger.warning("ASG_NAME unset; consumers must be restarted manually to pick up the new token")
-        return
-    autoscaling = boto3.client("autoscaling")
-    try:
-        autoscaling.start_instance_refresh(
-            AutoScalingGroupName=asg_name,
-            Preferences={"MinHealthyPercentage": 50},
-        )
-        logger.info("Triggered instance refresh on %s", asg_name)
-    except autoscaling.exceptions.InstanceRefreshInProgressException:
-        logger.info("Instance refresh already in progress on %s; rehydration in flight", asg_name)

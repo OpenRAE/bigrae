@@ -19,6 +19,7 @@ here keep the module importable and unit-testable.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -29,7 +30,11 @@ from django.db.models import Count
 
 from ctf.enums_communication import DeliveryStatus
 from ctf.exceptions import CTFCommunicationError
+from ctf.models import DeliveryAttempt
 from ctf.services.communication import metrics
+from shared.rate_limit import consume_fixed_window
+
+logger = logging.getLogger(__name__)
 
 # Namespace for per-workspace advisory locks so communication admission cannot
 # collide with any other advisory-lock user.
@@ -65,11 +70,17 @@ def _setting(name: str) -> int:
 class AdmissionRequest:
     """The bounded facts admission control needs to accept or reject one intent."""
 
-    actor_user_id: int | None
-    workspace_id: int
+    actor_user_id: int | UUID | str | None
+    scope_kind: str
+    scope_id: int
     event_ids: frozenset[UUID]
     audience_size: int
     channel_count: int
+
+
+def max_audience() -> int:
+    """Return the bounded fan-out cap that admission enforces (preview reports it)."""
+    return _setting("CTF_COMMUNICATION_MAX_AUDIENCE")
 
 
 def _deny(scope_class: str, code: str, message: str) -> None:
@@ -80,17 +91,27 @@ def _deny(scope_class: str, code: str, message: str) -> None:
 
 def _consume(scope_class: str, key: str, limit: int, window: int, code: str, message: str) -> None:
     """Fail closed when a fixed-window scope exceeds its per-window limit."""
-    from shared.rate_limit import consume_fixed_window
-
-    used = consume_fixed_window(cache, f"ctf:comm:admit:{key}", window)
+    try:
+        used = consume_fixed_window(cache, f"ctf:comm:admit:{key}", window)
+    # cache client errors can carry the connection URL; log the class only
+    except Exception as exc:  # noqa: BLE001
+        # Fail closed: deny admission when the shared rate counter is unavailable.
+        # ``from None`` keeps the cache client cause out of later tracebacks.
+        logger.error(
+            "Communication admission rate counter unavailable scope=%s exc_type=%s",
+            scope_class,
+            type(exc).__name__,
+            exc_info=False,
+        )
+        raise CTFCommunicationError(
+            "Communication admission unavailable", code="CTF_COMMUNICATION_ADMISSION_UNAVAILABLE"
+        ) from None
     if used > limit:
         _deny(scope_class, code, message)
 
 
 def _outstanding(scope_filter: dict[str, object]) -> int:
     """Count non-terminal (pending + in-flight) delivery commands in the given scope."""
-    from ctf.models import DeliveryAttempt
-
     return (
         DeliveryAttempt.objects.filter(status__in=_NON_TERMINAL, **scope_filter).aggregate(n=Count("id")).get("n") or 0
     )
@@ -114,11 +135,18 @@ def _serialize_admission() -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [_ADVISORY_LOCK_NAMESPACE, _GLOBAL_ADMISSION_KEY])
 
 
-# Admission-denial codes that are transient (clearing the rate window or draining
-# the backlog recovers the occurrence). Every other admission/authorization denial
-# is permanent for this occurrence. Callers that run at due time use this to retry
-# transient pressure within the grace window instead of discarding the occurrence.
-RETRYABLE_ADMISSION_CODES = frozenset({"CTF_COMMUNICATION_RATE_LIMITED", "CTF_COMMUNICATION_BACKLOG_FULL"})
+# Admission-denial codes that are transient (clearing the rate window, draining the
+# backlog, or recovery of the shared rate counter recovers the occurrence). Every
+# other admission/authorization denial is permanent for this occurrence. Callers
+# that run at due time use this to retry transient pressure within the grace window
+# instead of discarding the occurrence.
+RETRYABLE_ADMISSION_CODES = frozenset(
+    {
+        "CTF_COMMUNICATION_RATE_LIMITED",
+        "CTF_COMMUNICATION_BACKLOG_FULL",
+        "CTF_COMMUNICATION_ADMISSION_UNAVAILABLE",
+    }
+)
 
 
 def enforce_admission(request: AdmissionRequest) -> None:
@@ -130,44 +158,21 @@ def enforce_admission(request: AdmissionRequest) -> None:
     projected = max(request.audience_size, 0) * max(request.channel_count, 1)
 
     # 1. Fan-out cost: reject an oversized intent before reporting acceptance.
-    if request.audience_size > _setting("CTF_COMMUNICATION_MAX_AUDIENCE"):
+    if request.audience_size > max_audience():
         _deny("global", "CTF_COMMUNICATION_AUDIENCE_TOO_LARGE", "Audience exceeds the per-intent fan-out limit")
 
-    # 2. Fixed-window abuse limits (atomic, distributed).
-    window = _setting("CTF_COMMUNICATION_RATE_WINDOW_SECONDS")
-    if request.actor_user_id is not None:
-        _consume(
-            "actor",
-            f"actor:{int(request.actor_user_id)}",
-            _setting("CTF_COMMUNICATION_RATE_PER_ACTOR"),
-            window,
-            "CTF_COMMUNICATION_RATE_LIMITED",
-            "Too many communications from this actor; retry later",
-        )
-    _consume(
-        "workspace",
-        f"workspace:{int(request.workspace_id)}",
-        _setting("CTF_COMMUNICATION_RATE_PER_WORKSPACE"),
-        window,
-        "CTF_COMMUNICATION_RATE_LIMITED",
-        "Too many communications in this workspace; retry later",
-    )
-    _consume(
-        "global",
-        "global",
-        _setting("CTF_COMMUNICATION_RATE_GLOBAL"),
-        window,
-        "CTF_COMMUNICATION_RATE_LIMITED",
-        "The platform is shedding communication load; retry later",
-    )
+    enforce_operation_rate(request.actor_user_id, request.scope_kind, request.scope_id)
 
     # 3. Durable outstanding-work reservation. Serialized globally so the workspace,
     # global, and per-event counts are all consistent hard bounds, and every check
     # adds this intent's projected work before comparing to its cap.
     _serialize_admission()
-    if _outstanding({"intent__campaign__workspace_id": int(request.workspace_id)}) + projected > _setting(
-        "CTF_COMMUNICATION_MAX_OUTSTANDING_PER_WORKSPACE"
-    ):
+    scope_filter: dict[str, object] = {
+        f"intent__campaign__{request.scope_kind}_id": int(request.scope_id),
+    }
+    if request.scope_kind not in {"account", "workspace"}:
+        raise CTFCommunicationError("Communication scope unavailable", code="CTF_COMMUNICATION_ADMISSION_UNAVAILABLE")
+    if _outstanding(scope_filter) + projected > _setting("CTF_COMMUNICATION_MAX_OUTSTANDING_PER_WORKSPACE"):
         _deny(
             "workspace",
             "CTF_COMMUNICATION_BACKLOG_FULL",
@@ -186,3 +191,34 @@ def enforce_admission(request: AdmissionRequest) -> None:
                 "CTF_COMMUNICATION_BACKLOG_FULL",
                 "This event has too much outstanding delivery work; retry later",
             )
+
+
+def enforce_operation_rate(actor_user_id: int | UUID | str | None, scope_kind: str, scope_id: int) -> None:
+    """Bound draft/revision operations using the shared admission rate budgets."""
+    # 2. Fixed-window abuse limits (atomic, distributed).
+    window = _setting("CTF_COMMUNICATION_RATE_WINDOW_SECONDS")
+    if actor_user_id is not None:
+        _consume(
+            "actor",
+            f"actor:{actor_user_id}",
+            _setting("CTF_COMMUNICATION_RATE_PER_ACTOR"),
+            window,
+            "CTF_COMMUNICATION_RATE_LIMITED",
+            "Too many communications from this actor; retry later",
+        )
+    _consume(
+        scope_kind,
+        f"{scope_kind}:{int(scope_id)}",
+        _setting("CTF_COMMUNICATION_RATE_PER_WORKSPACE"),
+        window,
+        "CTF_COMMUNICATION_RATE_LIMITED",
+        "Too many communications in this workspace; retry later",
+    )
+    _consume(
+        "global",
+        "global",
+        _setting("CTF_COMMUNICATION_RATE_GLOBAL"),
+        window,
+        "CTF_COMMUNICATION_RATE_LIMITED",
+        "The platform is shedding communication load; retry later",
+    )

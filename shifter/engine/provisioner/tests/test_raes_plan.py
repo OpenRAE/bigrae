@@ -7,13 +7,15 @@ a platform-side drift test compares its extraction against raes_backend_libvirt.
 """
 
 import sys
+import traceback
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from raes_plan import (
+from realization.plan.reader import (
     RAES_PROVISIONING_PLAN_CONTRACT_VERSION,
     RAES_PROVISIONING_PLAN_KIND,
     SUPPORTED_RAES_VERSION,
@@ -36,7 +38,7 @@ def _resource(address: str, resource_type: str, payload: dict) -> dict:
 
 def _serialized(
     *resources: dict,
-    version: str | None = "3.5.0",
+    version: str | None = "12.0.0",
     contract_version: str | None = RAES_PROVISIONING_PLAN_CONTRACT_VERSION,
 ) -> dict:
     envelope: dict = {
@@ -71,6 +73,24 @@ def test_preserves_authored_os_identity_for_guest_readback():
     payload["spec"]["infrastructure"] = {}
     node = parse_plan(_serialized(_resource("provision.node.web", "node", payload))).nodes[0]
     assert (node.os_distribution, node.os_version) == ("ubuntu", "22.04")
+
+
+@pytest.mark.parametrize("field", ["identity_authorities", "platform_applications"])
+@pytest.mark.parametrize("value", [[{"name": "PRIVATE_UNSUPPORTED_INTENT"}], None, {}, "malformed"])
+@pytest.mark.parametrize("cleanup", [False, True])
+def test_unimplemented_cloud_intent_cannot_be_dropped_by_plan_reader(field, value, cleanup):
+    payload = _node_payload(runtime={field: value})
+    payload["spec"]["infrastructure"] = {}
+    plan = _serialized(_resource("provision.node.web", "node", payload))
+    with pytest.raises(RaesPlanError, match=f"native cloud runtime realization is not available|{field}") as error:
+        parse_plan(plan, cleanup_only=cleanup)
+    assert "PRIVATE_UNSUPPORTED_INTENT" not in str(error.value)
+
+
+def test_empty_native_cloud_inventories_remain_compatible():
+    payload = _node_payload(runtime={"identity_authorities": [], "platform_applications": []})
+    payload["spec"]["infrastructure"] = {}
+    assert len(parse_plan(_serialized(_resource("provision.node.web", "node", payload))).nodes) == 1
 
 
 def test_omitted_network_selection_remains_open_for_backend_adapter():
@@ -218,7 +238,7 @@ class TestParseValid:
         )
         parsed = parse_plan(plan)
         assert isinstance(parsed, RaesPlan)
-        assert parsed.raes_version == "3.5.0"
+        assert parsed.raes_version == "12.0.0"
 
         node = parsed.nodes[0]
         assert node.address == "node.attacker"
@@ -270,6 +290,59 @@ class TestParseValid:
         with pytest.raises(RaesPlanError, match="unknown network"):
             parse_plan(serialized)
 
+    def test_extracts_raes_35_static_network_address(self):
+        network = _resource(
+            "provision.network.lan",
+            "network",
+            {"name": "lan", "spec": {"infrastructure": {"properties": {"cidr": "10.50.0.0/24"}}}},
+        )
+        payload = _node_payload()
+        payload["count"] = 1
+        payload["spec"]["infrastructure"] = {
+            "links": ["lan"],
+            "properties": [{"lan": "10.50.0.10"}],
+        }
+
+        node = parse_plan(_serialized(network, _resource("provision.node.web", "node", payload))).nodes[0]
+
+        assert node.network_ip_assignments == (("provision.network.lan", "10.50.0.10"),)
+
+    @pytest.mark.parametrize(
+        "properties,count,message",
+        [
+            ({"lan": "10.50.0.10"}, 1, "properties"),
+            ([{"lan": "10.50.0.10", "dmz": "10.51.0.10"}], 1, "one network"),
+            ([{"lan": "not-an-ip"}], 1, "IPv4"),
+            ([{"lan": "10.50.0.10"}], 2, "count"),
+        ],
+    )
+    def test_static_network_address_shape_fails_closed(self, properties, count, message):
+        network = _resource(
+            "provision.network.lan",
+            "network",
+            {"name": "lan", "spec": {"infrastructure": {"properties": {"cidr": "10.50.0.0/24"}}}},
+        )
+        payload = _node_payload()
+        payload["count"] = count
+        payload["spec"]["infrastructure"] = {"links": ["lan"], "properties": properties}
+
+        with pytest.raises(RaesPlanError, match=message):
+            parse_plan(_serialized(network, _resource("provision.node.web", "node", payload)))
+
+    @pytest.mark.parametrize("address", ["10.50.0.0", "10.50.0.1", "10.50.0.2", "10.50.0.253"])
+    def test_reserved_static_network_address_fails_closed(self, address):
+        network = _resource(
+            "provision.network.lan",
+            "network",
+            {"name": "lan", "spec": {"infrastructure": {"properties": {"cidr": "10.50.0.0/24"}}}},
+        )
+        payload = _node_payload()
+        payload["count"] = 1
+        payload["spec"]["infrastructure"] = {"links": ["lan"], "properties": [{"lan": address}]}
+
+        with pytest.raises(RaesPlanError, match="reserved or unavailable"):
+            parse_plan(_serialized(network, _resource("provision.node.web", "node", payload)))
+
 
 class TestAclExtraction:
     def _node_with_acls(self, *acls: dict) -> dict:
@@ -309,7 +382,7 @@ class TestAclExtraction:
         assert acl.name == "acl-0"
 
     def test_missing_action_fails_closed(self):
-        with pytest.raises(RaesPlanError, match="missing 'action'"):
+        with pytest.raises(RaesPlanError, match="action: missing"):
             self._node_with_acls({"direction": "in"})
 
     def test_ports_with_wildcard_protocol_fails_closed(self):
@@ -317,7 +390,7 @@ class TestAclExtraction:
             self._node_with_acls({"action": "allow", "protocol": "all", "ports": [22]})
 
     def test_invalid_port_fails_closed(self):
-        with pytest.raises(RaesPlanError, match="invalid port"):
+        with pytest.raises(RaesPlanError, match="ports"):
             self._node_with_acls({"action": "allow", "protocol": "tcp", "ports": [70000]})
 
     def test_no_acls_is_empty(self):
@@ -468,7 +541,7 @@ class TestCompositionExtraction:
         )
 
         serialized = _serialized(account_resource, self._target_node())
-        with pytest.raises(RaesPlanError, match="auth_method must be a canonical string"):
+        with pytest.raises(RaesPlanError, match=r"spec\.auth_method"):
             parse_plan(serialized)
 
     @pytest.mark.parametrize("password_strength", ["none", "extreme", "MEDIUM"])
@@ -504,7 +577,7 @@ class TestCompositionExtraction:
         )
 
         serialized = _serialized(account_resource, self._target_node())
-        with pytest.raises(RaesPlanError, match="password_strength must be a canonical string"):
+        with pytest.raises(RaesPlanError, match=r"spec\.password_strength"):
             parse_plan(serialized)
 
     @pytest.mark.parametrize("username", ["a;id", "a'lice", "a lice", "-root", "a" * 33])
@@ -596,7 +669,7 @@ class TestCompositionExtraction:
     def test_extracts_supported_domain_topology_dependencies_and_account_identity(self):
         network, controller, member, authority, service, local_operator = _domain_resources()
 
-        parsed = parse_plan(_serialized(network, controller, member, authority, service, version="3.5.0"))
+        parsed = parse_plan(_serialized(network, controller, member, authority, service, version="12.0.0"))
 
         assert parsed.domains[0].domain_id == "corp"
         assert parsed.domains[0].controller_addresses == ("provision.node.dc",)
@@ -622,11 +695,11 @@ class TestCompositionExtraction:
                     "spec": {**authority["payload"]["spec"], field: value},
                 },
             )
-            serialized = _serialized(network, controller, member, unsupported_authority, service, version="3.5.0")
+            serialized = _serialized(network, controller, member, unsupported_authority, service, version="12.0.0")
             with pytest.raises(RaesPlanError, match="domain authority account is unsupported"):
                 parse_plan(serialized)
 
-        serialized = _serialized(network, controller, member, authority, service, local_operator, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, local_operator, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain topology account binding is invalid"):
             parse_plan(serialized)
 
@@ -639,7 +712,7 @@ class TestCompositionExtraction:
             },
         )
         inconsistent_member["ordering_dependencies"] = member["ordering_dependencies"]
-        serialized = _serialized(network, controller, inconsistent_member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, inconsistent_member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain topology identity is inconsistent"):
             parse_plan(serialized)
 
@@ -648,8 +721,8 @@ class TestCompositionExtraction:
             controller["resource_type"],
             {**controller["payload"], "domain_topology": "active_directory"},
         )
-        serialized = _serialized(network, malformed_controller, member, authority, service, version="3.5.0")
-        with pytest.raises(RaesPlanError, match="domain topology must be an object"):
+        serialized = _serialized(network, malformed_controller, member, authority, service, version="12.0.0")
+        with pytest.raises(RaesPlanError, match="domain_topology: model_type"):
             parse_plan(serialized)
 
         colliding_service = _resource(
@@ -661,7 +734,7 @@ class TestCompositionExtraction:
             },
         )
         colliding_service["ordering_dependencies"] = service["ordering_dependencies"]
-        serialized = _serialized(network, controller, member, authority, colliding_service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, colliding_service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="duplicate domain account identity"):
             parse_plan(serialized)
 
@@ -681,7 +754,7 @@ class TestCompositionExtraction:
         network, controller, member, authority, service, _local_operator = _domain_resources()
         service["payload"]["spec"] = {**service["payload"]["spec"], **spec_overrides}
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain account policy is unsupported"):
             parse_plan(serialized)
 
@@ -697,7 +770,7 @@ class TestCompositionExtraction:
         network, controller, member, authority, service, _local_operator = _domain_resources()
         service["payload"]["spec"] = {**service["payload"]["spec"], "spn": spn}
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="account spn is invalid") as error:
             parse_plan(serialized)
 
@@ -707,7 +780,7 @@ class TestCompositionExtraction:
         network, controller, member, authority, service, _local_operator = _domain_resources()
         controller["payload"]["count"] = 2
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain controller cardinality or operating system is unsupported"):
             parse_plan(serialized)
 
@@ -715,7 +788,7 @@ class TestCompositionExtraction:
         network, controller, member, authority, service, _local_operator = _domain_resources()
         member["payload"]["os_family"] = "linux"
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain member operating system is unsupported"):
             parse_plan(serialized)
 
@@ -738,7 +811,7 @@ class TestCompositionExtraction:
             member,
             authority,
             service,
-            version="3.5.0",
+            version="12.0.0",
         )
         with pytest.raises(RaesPlanError, match="domain member is not reachable from its controller"):
             parse_plan(serialized)
@@ -747,7 +820,7 @@ class TestCompositionExtraction:
         network, controller, member, authority, service, _local_operator = _domain_resources()
         member["ordering_dependencies"] = []
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain member ordering dependency is missing"):
             parse_plan(serialized)
 
@@ -768,7 +841,7 @@ class TestCompositionExtraction:
         )
         duplicate["ordering_dependencies"] = ["provision.node.member"]
 
-        serialized = _serialized(network, controller, member, authority, service, duplicate, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, duplicate, version="12.0.0")
         with pytest.raises(RaesPlanError, match="duplicate account spn"):
             parse_plan(serialized)
 
@@ -779,7 +852,7 @@ class TestCompositionExtraction:
             "domain_id": "other",
         }
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain account binding is invalid"):
             parse_plan(serialized)
 
@@ -792,7 +865,7 @@ class TestCompositionExtraction:
         )
         service["payload"]["target_address"] = outsider["address"]
 
-        serialized = _serialized(network, controller, member, outsider, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, outsider, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain account target is invalid"):
             parse_plan(serialized)
 
@@ -800,7 +873,7 @@ class TestCompositionExtraction:
         network, controller, member, authority, service, _local_operator = _domain_resources()
         service["payload"]["spec"] = {**service["payload"]["spec"], "domain_ref": "ghost"}
 
-        serialized = _serialized(network, controller, member, authority, service, version="3.5.0")
+        serialized = _serialized(network, controller, member, authority, service, version="12.0.0")
         with pytest.raises(RaesPlanError, match="domain account references an unsupported domain"):
             parse_plan(serialized)
 
@@ -859,7 +932,7 @@ class TestCompositionExtraction:
         # ADR-032-R7: a content resource missing its type is a malformed payload
         # and aborts rather than being silently skipped.
         serialized = _serialized(self._content_resource(path="/srv/x"))
-        with pytest.raises(RaesPlanError, match="malformed content-placement"):
+        with pytest.raises(RaesPlanError, match=r"content-placement payload: spec\.type: missing"):
             parse_plan(serialized)
 
     def test_no_composition_is_empty(self):
@@ -926,18 +999,18 @@ class TestVersionValidation:
             parse_plan(serialized)
 
     def test_prerelease_raes_version_fails_closed(self):
-        serialized = _serialized(self._node(), version="3.5.0rc1")
-        with pytest.raises(RaesPlanError, match="not a valid release version"):
+        serialized = _serialized(self._node(), version="10.2.0rc1")
+        with pytest.raises(RaesPlanError, match="unsupported raes_version"):
             parse_plan(serialized)
 
     def test_trailing_garbage_raes_version_fails_closed(self):
-        serialized = _serialized(self._node(), version="3.5.0garbage")
-        with pytest.raises(RaesPlanError, match="not a valid release version"):
+        serialized = _serialized(self._node(), version="10.2.0garbage")
+        with pytest.raises(RaesPlanError, match="unsupported raes_version"):
             parse_plan(serialized)
 
     def test_unparseable_raes_version_fails_closed(self):
         serialized = _serialized(self._node(), version="not-a-version")
-        with pytest.raises(RaesPlanError, match="not a valid release version"):
+        with pytest.raises(RaesPlanError, match="unsupported raes_version"):
             parse_plan(serialized)
 
     def test_exact_supported_raes_release_accepted(self):
@@ -1012,3 +1085,164 @@ class TestFailClosed:
         serialized = _serialized(bad)
         with pytest.raises(RaesPlanError, match="resource_type"):
             parse_plan(serialized)
+
+
+class TestWireValidation:
+    """#2874: Pydantic wire models reject malformed plans at the parser boundary."""
+
+    def test_wrong_resource_domain_fails_closed(self):
+        resource = _resource("node.a", "node", {"os_family": "linux"})
+        resource["domain"] = "orchestration"
+        with pytest.raises(RaesPlanError, match="domain"):
+            parse_plan(_serialized(resource))
+
+    def test_omitted_resource_domain_remains_provisioning(self):
+        resource = _resource("node.a", "node", {"os_family": "linux"})
+        del resource["domain"]
+        assert parse_plan(_serialized(resource)).nodes[0].address == "node.a"
+
+    @pytest.mark.parametrize("acls", ["allow-all", {"action": "allow"}, 3])
+    def test_malformed_acl_collection_fails_closed(self, acls):
+        payload = {"os_family": "linux", "spec": {"infrastructure": {"acls": acls}}}
+        with pytest.raises(RaesPlanError, match="acls"):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    @pytest.mark.parametrize("field", ["protocol", "direction", "name", "from_net"])
+    def test_non_string_acl_term_fails_closed(self, field):
+        acl = {"action": "allow", field: 5}
+        payload = {"os_family": "linux", "spec": {"infrastructure": {"acls": [acl]}}}
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    @pytest.mark.parametrize(
+        "spec,field",
+        [
+            ({"type": "file", "sensitive": "true"}, "sensitive"),
+            ({"type": "file", "text": 5}, "text"),
+            ({"type": "dataset", "items": [{"name": 5}]}, "items"),
+            ({"type": "file", "path": ["x"]}, "path"),
+        ],
+    )
+    def test_malformed_present_content_term_fails_closed(self, spec, field):
+        content = _resource(
+            "content.doc",
+            "content-placement",
+            {"content_name": "doc", "target_address": "node.a", "spec": spec},
+        )
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(content, node))
+
+    @pytest.mark.parametrize(
+        "spec,field",
+        [
+            ({"username": "alice", "disabled": "false"}, "disabled"),
+            ({"username": "alice", "groups": "ops"}, "groups"),
+            ({"username": "alice", "groups": [5]}, "groups"),
+        ],
+    )
+    def test_malformed_present_account_term_fails_closed(self, spec, field):
+        account = _resource("account.alice", "account-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(account, node))
+
+    @pytest.mark.parametrize(
+        "resources,field",
+        [
+            ({"cpu": True}, "cpu"),
+            ({"cpu": 2.5}, "cpu"),
+            ({"ram": float("inf")}, "ram"),
+            ({"ram": "2048"}, "ram"),
+        ],
+    )
+    def test_strict_sizing_scalars(self, resources, field):
+        payload = {"os_family": "linux", "spec": {"node": {"resources": resources}}}
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    def test_rejected_plan_errors_do_not_disclose_values_or_dynamic_keys(self):
+        sentinel = "CONFIDENTIAL-SENTINEL"
+        resource = _resource(f"node.{sentinel}", "node", {"os_family": "linux", "count": sentinel})
+        plan = _serialized(resource)
+        plan["resources"][f"node.{sentinel}"]["payload"][sentinel] = sentinel
+        with pytest.raises(RaesPlanError) as error:
+            parse_plan(plan)
+        rendered = "".join(traceback.format_exception(error.value))
+        assert sentinel not in rendered
+        assert error.value.__cause__ is None
+        assert error.value.__suppress_context__ is True
+
+    def test_rejected_unknown_envelope_key_is_masked(self):
+        sentinel = "CONFIDENTIAL-SENTINEL"
+        plan = _serialized(_resource("node.a", "node", {"os_family": "linux"}))
+        plan["realization_envelope"] = {sentinel: "x"}
+        with pytest.raises(RaesPlanError) as error:
+            parse_plan(plan)
+        assert sentinel not in "".join(traceback.format_exception(error.value))
+
+    def test_parse_does_not_change_the_input(self):
+        plan = _serialized(_resource("node.a", "node", _node_payload()), _resource("net.default", "network", {}))
+        before = deepcopy(plan)
+        parse_plan(plan)
+        assert plan == before
+
+
+class TestNestedIdentityPresence:
+    """core-F2: a present nested identity never disappears during projection."""
+
+    @pytest.mark.parametrize("source", [{}, {"name": None}, {"name": "  "}, "  ", ""])
+    def test_malformed_content_source_fails_closed(self, source):
+        spec = {"type": "directory", "destination": "/srv/data", "source": source}
+        content = _resource("content.doc", "content-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="source"):
+            parse_plan(_serialized(content, node))
+
+    @pytest.mark.parametrize("item", [{}, {"name": None}, {"name": " "}])
+    def test_malformed_dataset_item_fails_closed(self, item):
+        spec = {"type": "dataset", "items": [{"name": "a.json"}, item]}
+        content = _resource("content.doc", "content-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="items"):
+            parse_plan(_serialized(content, node))
+
+    @pytest.mark.parametrize("source", [{}, {"name": ""}, " "])
+    def test_malformed_feature_source_fails_closed(self, source):
+        template = {"type": "service", "source": source}
+        feature = _resource(
+            "feature.web",
+            "feature-binding",
+            {"feature_name": "web", "node_address": "node.a", "spec": {"template": template}},
+        )
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="source"):
+            parse_plan(_serialized(feature, node))
+
+    def test_blank_account_group_fails_closed(self):
+        spec = {"username": "alice", "groups": ["ops", " "]}
+        account = _resource("account.alice", "account-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="groups"):
+            parse_plan(_serialized(account, node))
+
+    def test_omitted_source_remains_valid(self):
+        spec = {"type": "directory", "destination": "/srv/data"}
+        content = _resource("content.doc", "content-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        assert parse_plan(_serialized(content, node)).content[0].source_name is None
+
+
+class TestWholeCpu:
+    """core-F3: CPU sizing is an exact whole number."""
+
+    @pytest.mark.parametrize("cpu", [1.99999999999, 2.0000000001, 0.5])
+    def test_near_whole_cpu_fails_closed(self, cpu):
+        payload = {"os_family": "linux", "spec": {"node": {"resources": {"cpu": cpu}}}}
+        with pytest.raises(RaesPlanError, match="cpu"):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    @pytest.mark.parametrize("cpu,expected", [(2.0, 2), (3, 3)])
+    def test_whole_cpu_is_accepted(self, cpu, expected):
+        payload = {"os_family": "linux", "spec": {"node": {"resources": {"cpu": cpu}}}}
+        assert parse_plan(_serialized(_resource("node.a", "node", payload))).nodes[0].vcpus == expected

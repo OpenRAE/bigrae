@@ -34,7 +34,10 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
+from cms.models import RaesPackageSource
 from shared.log_sanitize import safe_log_value
+from shared.raes.package_loader import RaesPackageError, resolve_pack_root, resolve_pack_scenario_path
+from shared.raes.runs import RunRepresentationError, read_run_parameters
 
 if TYPE_CHECKING:
     from shared.raes.runs import RunParameter
@@ -62,7 +65,6 @@ def get_run_capability(scenario_id: str) -> dict[str, Any] | None:
         - ``parameters``: bounded declaration dicts (empty when not parameterized
           or not resolvable).
     """
-    from cms.models import RaesPackageSource
 
     source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
     if source is None:
@@ -94,12 +96,6 @@ def _read_repo_pack_parameters(package_ref: str) -> tuple[RunParameter, ...] | N
     pack cannot be resolved or its SDL cannot be read (fail-soft: a catalog read
     must not raise on pack IO).
     """
-    from shared.raes.package_loader import (
-        RaesPackageError,
-        resolve_pack_root,
-        resolve_pack_scenario_path,
-    )
-    from shared.raes.runs import RunRepresentationError, read_run_parameters
 
     try:
         pack_root = resolve_pack_root(package_ref, package_root=Path(settings.RAES_PACKAGE_ROOT))

@@ -6,7 +6,7 @@ type: FUNCTIONAL
 priority: SHOULD
 wave: 2
 created_at: 2026-03-18T05:28:21.230446Z
-updated_at: 2026-03-26T06:33:55.418204Z
+updated_at: 2026-10-28T00:00:00Z
 ---
 
 # CTF-010: Scheduled Tasks & Automation
@@ -21,9 +21,9 @@ CTF events have time-bound lifecycles that require actions at specific moments, 
 
 ## Traceability
 
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models.py (CTFScheduledTask)` (CTFScheduledTask model (task_type, scheduled_for, status, mark_running/completed/failed/cancelled))
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFScheduledTask model (task_type, scheduled_for, status, mark_running/completed/failed/cancelled))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/management/commands/run_ctf_scheduler.py` (CTF scheduler management command (poll loop, signal handling, heartbeat, stale task recovery, task dispatch))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/event.py (_schedule_event_tasks, _reschedule_event_tasks, _cancel_event_tasks)` (Event task scheduling: spin_up_ranges, event_start, event_end, cleanup_ranges, send_reminder)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/event/` (Event task scheduling: spin_up_ranges, event_start, event_end, cleanup_ranges, send_reminder)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/enums.py (ScheduledTaskType, ScheduledTaskStatus)` (Scheduled task enums: SPIN_UP_RANGES, CLEANUP_RANGES, SEND_REMINDER, EVENT_START, EVENT_END + status lifecycle)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_services/test_scheduler_handlers.py` (CTF scheduler handler tests - task dispatch, lifecycle handlers, stale recovery, reminders, release and cleanup)
 - IMPLEMENTS → GITHUB_ISSUE `539` (Issue #539 - automated coverage and Ground Control TESTS trace links for active CTF requirements)
@@ -45,3 +45,9 @@ CTF events have time-bound lifecycles that require actions at specific moments, 
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_communication_lifecycle_wiring.py` (Event cancel / participant delete / account purge fire the communication fences (#2099))
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_services/test_scheduler_claim_fence.py` (Claim-fenced completion/requeue/cancel mutual exclusion (#2099))
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_communication_admission_postgres.py` (PostgreSQL races: concurrent due release idempotency, release-vs-cancel, single-claim, stale-worker fence (#2099))
+- DOCUMENTS → CODE_FILE `shifter/shifter_platform/tests/contracts/identity_authorization_surfaces.json` (ADR-066 S5 classification of intrinsic, reauthorized, and retired scheduled effects)
+- TESTS → TEST `shifter/shifter_platform/tests/contracts/test_identity_authorization_surfaces.py` (Scheduled-task classification covers every dispatched task type)
+- IMPLEMENTS → CODE `shifter/shifter_platform/ctf/services/event/scheduling.py (_reschedule_event_tasks)` (Event-time changes cancel only event-derived tasks; scheduled communications keep their authored due time (#2052))
+- IMPLEMENTS → CODE `shifter/shifter_platform/frontend/src/features/ctf/admin/communications/time.ts` (Scheduled send time-zone conversion that refuses clock-change gaps and overlaps (#2052))
+- TESTS → TEST `shifter/shifter_platform/frontend/src/features/ctf/admin/communications/time.test.ts` (Zone conversion, gap and overlap refusal (#2052))
+- IMPLEMENTS → GITHUB_ISSUE `2052` (Issue #2052 - multi-event communications scheduling and release-task state)

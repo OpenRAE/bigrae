@@ -4,15 +4,6 @@ resource "google_compute_network" "range" {
   auto_create_subnetworks = false
 }
 
-# Private Google Access egress path for range guests. The Polaris range needs to
-# reach Google APIs from VMs with no external IP and (per the per-range
-# firewall) no general internet egress: Vertex AI for the a14-kali agent, Cloud
-# Storage for the smoketest tarball, and Secret Manager for the per-range Vertex
-# key. This routes the private.googleapis.com VIP (199.36.153.8/30) over
-# Google's internal fabric and resolves *.googleapis.com to it, so the only
-# egress hole the range-cell provisioner has to open is that /30 (it emits the
-# matching egress-allow when private_google_access is set). See
-# GCERangeCellConfig.private_google_access and _firewall_plan.
 resource "google_compute_route" "range_private_googleapis" {
   name             = "${var.name_prefix}-range-private-googleapis"
   project          = var.project_id
@@ -124,6 +115,12 @@ resource "google_compute_router_nat" "range_nat" {
       source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
     }
   }
+
+  # #2535: range egress NAT logging follows settings.range_telemetry.nat_logs.
+  log_config {
+    enable = var.nat_logs.enabled
+    filter = var.nat_logs.filter
+  }
 }
 
 # #2029 multi-region range placement: a range cell placed in a region other than
@@ -178,8 +175,16 @@ resource "google_compute_router_nat" "range_nat_extra" {
       source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
     }
   }
+
+  log_config {
+    enable = var.nat_logs.enabled
+    filter = var.nat_logs.filter
+  }
 }
 
+# GCP-0074 reports a large port range, but this rule denies all ingress.
+# See ADR-004-R11 exception range-deny-ingress-port-range.
+#trivy:ignore:GCP-0074:exp:2027-11-25
 resource "google_compute_firewall" "range_deny_ingress_all" {
   name        = "${var.name_prefix}-range-deny-ingress-all"
   project     = var.project_id
@@ -270,6 +275,94 @@ resource "google_compute_firewall" "range_egress_allow_allowlist" {
   priority    = 1000
 
   destination_ranges = var.range_egress_allowed_cidrs
+
+  allow {
+    protocol = "tcp"
+    ports    = ["443"]
+  }
+}
+
+# Shared-guest firewall layout. These fixed rules replace the per-range access,
+# egress and deny rules, so a range creates only its isolation rule. The tag
+# value must match SHARED_GUEST_TAG in shifter/engine/provisioner/gcp/range_cell/firewall.py.
+locals {
+  shared_guest_tag = "shifter-range-guest"
+}
+
+resource "terraform_data" "shared_guest_firewall_inputs" {
+  count = var.shared_guest_firewalls ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition     = can(cidrhost(var.range_network_cidr, 0)) && length(var.access_network_cidrs) > 0
+      error_message = "shared_guest_firewalls needs range_network_cidr and at least one access_network_cidrs entry."
+    }
+  }
+}
+
+resource "google_compute_firewall" "shared_guest_access" {
+  count = var.shared_guest_firewalls ? 1 : 0
+
+  name          = "${var.name_prefix}-range-guest-access"
+  project       = var.project_id
+  network       = google_compute_network.range.name
+  description   = "Participant SSH and RDP from the access workloads (portal, guacd) to every shared-guest range host."
+  direction     = "INGRESS"
+  priority      = 900
+  target_tags   = [local.shared_guest_tag]
+  source_ranges = var.access_network_cidrs
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22", "3389"]
+  }
+}
+
+resource "google_compute_firewall" "shared_guest_egress_internal" {
+  count = var.shared_guest_firewalls ? 1 : 0
+
+  name               = "${var.name_prefix}-range-guest-egress-internal"
+  project            = var.project_id
+  network            = google_compute_network.range.name
+  description        = "Guest egress inside the range network. Each range's isolation rule admits ingress only from its own subnet."
+  direction          = "EGRESS"
+  priority           = 1000
+  target_tags        = [local.shared_guest_tag]
+  destination_ranges = [var.range_network_cidr]
+
+  allow {
+    protocol = "all"
+  }
+}
+
+resource "google_compute_firewall" "shared_guest_egress_deny" {
+  count = var.shared_guest_firewalls ? 1 : 0
+
+  name               = "${var.name_prefix}-range-guest-egress-deny"
+  project            = var.project_id
+  network            = google_compute_network.range.name
+  description        = "Default guest egress deny below every allow."
+  direction          = "EGRESS"
+  priority           = 65534
+  target_tags        = [local.shared_guest_tag]
+  destination_ranges = ["0.0.0.0/0"]
+
+  deny {
+    protocol = "all"
+  }
+}
+
+resource "google_compute_firewall" "shared_guest_egress_googleapis" {
+  count = var.shared_guest_firewalls && var.private_google_access ? 1 : 0
+
+  name               = "${var.name_prefix}-range-guest-egress-googleapis"
+  project            = var.project_id
+  network            = google_compute_network.range.name
+  description        = "Private Google Access TLS route through the guest egress deny. It supplies no guest credentials."
+  direction          = "EGRESS"
+  priority           = 1100
+  target_tags        = [local.shared_guest_tag]
+  destination_ranges = ["199.36.153.8/30"]
 
   allow {
     protocol = "tcp"

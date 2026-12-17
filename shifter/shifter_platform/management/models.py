@@ -3,11 +3,25 @@
 Platform administration models for user profiles and activity logging.
 """
 
-from typing import Any
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django.conf import settings
+from django.contrib.auth import SESSION_KEY, get_user_model
+from django.contrib.sessions.backends.db import SessionStore as DatabaseSessionStore
+from django.contrib.sessions.base_session import AbstractBaseSession
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q, QuerySet
+from django.utils import timezone
+
+from shared.identity_scope import PrincipalRef
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import User
 
 
 class UserProfile(models.Model):
@@ -110,6 +124,8 @@ class UserProfile(models.Model):
     anonymized_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        """Table mapping, labels, and CTF-account identity invariants."""
+
         db_table = "mission_control_userprofile"
         verbose_name = "User Profile"
         verbose_name_plural = "User Profiles"
@@ -133,22 +149,8 @@ class UserProfile(models.Model):
         super().save(*args, **kwargs)
 
     @property
-    def is_deleted(self):
+    def is_deleted(self) -> bool:
         return self.deleted_at is not None
-
-    @property
-    def is_ctf_organizer(self) -> bool:
-        """Deprecated: use shared.auth.is_ctf_organizer(user) instead."""
-        return self.user.groups.filter(name="CTF Organizer").exists()
-
-    @property
-    def is_ctf_participant(self) -> bool:
-        """Deprecated: use shared.auth.is_ctf_participant(user) instead."""
-        return self.user.groups.filter(name="CTF Participant").exists()
-
-    @property
-    def is_standard_user(self) -> bool:
-        return not self.is_ctf_organizer and not self.is_ctf_participant
 
 
 class ActivityLog(models.Model):
@@ -166,16 +168,268 @@ class ActivityLog(models.Model):
     metadata = models.JSONField(default=dict, blank=True)
 
     class Meta:
+        """Table mapping, default ordering, and labels for the activity log."""
+
         db_table = "mission_control_activitylog"
         ordering = ["-timestamp"]
         verbose_name = "Activity Log"
         verbose_name_plural = "Activity Logs"
 
-    def __str__(self):
+    def __str__(self) -> str:
         user_str = self.user.email if self.user else "anonymous"
         return f"{self.action} by {user_str} at {self.timestamp}"
 
+
+class Principal(models.Model):
+    """Stable human or service identity, separate from credentials and contacts."""
+
+    class Kind(models.TextChoices):
+        """Closed durable principal kinds."""
+
+        HUMAN = "human", "Human"
+        SERVICE = "service", "Service"
+
+    uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="identity_principal",
+    )
+    name = models.CharField(max_length=200, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_service_principals",
+    )
+    responsible_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="responsible_service_principals",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        """Database metadata and identity-shape constraints."""
+
+        db_table = "management_principal"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=("human", "service")),
+                name="principal_kind_closed",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="human", user__isnull=False, created_by__isnull=True, responsible_user__isnull=True)
+                    | models.Q(kind="service", user__isnull=True)
+                ),
+                name="principal_human_service_shape",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"principal:{self.uuid}"
+
+
+class PrincipalConflictError(ValueError):
+    """Principal or provider binding conflicts with durable identity."""
+
+
+_PRINCIPAL_UNAVAILABLE = "Principal unavailable"
+
+
+def _principal_ref(principal: Principal) -> PrincipalRef:
+    """Translate a persisted principal to its closed public reference."""
+    if principal.kind == Principal.Kind.HUMAN:
+        return PrincipalRef(uuid=principal.uuid, kind="human")
+    if principal.kind == Principal.Kind.SERVICE:
+        return PrincipalRef(uuid=principal.uuid, kind="service")
+    raise PrincipalConflictError("Principal identity conflict")
+
+
+def _active_principals() -> QuerySet[Principal]:
+    """Limit resolution to active services and active human user accounts."""
+    return Principal.objects.filter(is_active=True).filter(
+        Q(kind=Principal.Kind.SERVICE)
+        | Q(kind=Principal.Kind.HUMAN, user__is_active=True, user__profile__deleted_at__isnull=True)
+    )
+
+
+def principal_for_user(user: User) -> PrincipalRef:
+    """Resolve a pre-existing human identity without creating one on a read."""
+    if user is None or user.pk is None:
+        raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
+    principal = _active_principals().filter(user=user, kind=Principal.Kind.HUMAN).first()
+    if principal is None:
+        raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
+    return _principal_ref(principal)
+
+
+PROVIDER_SUBJECT_MAX_LENGTH = 2048
+
+
+class ProviderBinding(models.Model):
+    """Immutable exact provider tuple attached to one principal."""
+
+    principal = models.ForeignKey(Principal, on_delete=models.PROTECT, related_name="provider_bindings")
+    issuer = models.CharField(max_length=255)
+    # An AWS IAM role ARN subject may be up to 2048 characters (#2313).
+    subject = models.CharField(max_length=PROVIDER_SUBJECT_MAX_LENGTH)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        """Database metadata and immutable tuple constraints."""
+
+        db_table = "management_provider_binding"
+        constraints = [
+            models.UniqueConstraint(fields=["issuer", "subject"], name="uniq_provider_principal_tuple"),
+            models.CheckConstraint(
+                condition=~models.Q(issuer="") & ~models.Q(subject=""),
+                name="provider_binding_nonblank_tuple",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"provider-binding:{self.pk}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if self.pk:
+            prior = type(self).objects.filter(pk=self.pk).values("principal_id", "issuer", "subject").first()
+            if prior is None or (
+                prior["principal_id"] != self.principal_id
+                or prior["issuer"] != self.issuer
+                or prior["subject"] != self.subject
+            ):
+                raise PrincipalConflictError("Provider binding is immutable")
+        super().save(*args, **kwargs)
+
+
+class ServiceCredentialAdmission(models.Model):
+    """Administrator-configured limits for one native service identity."""
+
+    uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    binding = models.ForeignKey(ProviderBinding, on_delete=models.PROTECT, related_name="service_admissions")
+    audience = models.URLField(max_length=500)
+    scopes = models.JSONField(default=list)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        """Service credentials store admission metadata, never provider secrets."""
+
+        db_table = "management_service_credential_admission"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["binding", "audience"],
+                condition=models.Q(is_active=True),
+                name="unique_active_service_admission",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"service-credential:{self.uuid}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if self.pk:
+            fields = ("binding_id", "audience", "scopes", "uuid")
+            previous = type(self).objects.filter(pk=self.pk).values(*fields).first()
+            if previous is None or any(previous[field] != getattr(self, field) for field in fields):
+                raise PrincipalConflictError("Service admission is immutable; disable and register a new binding")
+        super().save(*args, **kwargs)
+
+
+class PrincipalSession(AbstractBaseSession):
+    """Django session with a non-secret lifecycle reference for admitted work.
+
+    S8 selects management.session_backend through Django's SESSION_ENGINE.
+    The cookie remains exclusively inside Django's session persistence.
+    """
+
+    credential_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    principal_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+
+    class Meta:
+        """Keep session state and its credential reference in one owning row."""
+
+        db_table = "management_principal_session"
+
     @classmethod
-    def log(cls, action: str, user=None, **metadata):
-        """Convenience method to log an activity."""
-        return cls.objects.create(user=user, action=action, metadata=metadata)
+    def get_session_store_class(cls) -> type[SessionStore]:
+        """Use the incumbent Django database-session extension seam."""
+        return SessionStore
+
+    def __str__(self) -> str:
+        return f"session-credential:{self.credential_uuid}"
+
+
+_UNAVAILABLE = "Credential unavailable"
+
+
+class SessionStore(DatabaseSessionStore):
+    """Preserve Django signing, expiry, save/cycle/delete and password checks.
+
+    The model and its store are in one module, as in Django's
+    "Extending database-backed session engines" example.
+    ``management.session_backend`` exposes this class to SESSION_ENGINE.
+    """
+
+    @classmethod
+    def get_model_class(cls) -> type[PrincipalSession]:
+        """Return the principal session model that this store reads and writes."""
+        return PrincipalSession
+
+    def create_model_instance(self, data: dict[str, Any]) -> PrincipalSession:
+        """Retain a reference on save; key cycling creates a distinct identity."""
+        row = super().create_model_instance(data)
+        if not isinstance(row, PrincipalSession):
+            raise ValueError(_UNAVAILABLE)
+        prior = (
+            PrincipalSession.objects.filter(session_key=self.session_key)
+            .values("credential_uuid", "principal_uuid")
+            .first()
+        )
+        if prior is not None:
+            row.credential_uuid = prior["credential_uuid"]
+        user_id = data.get(SESSION_KEY)
+        if user_id is not None:
+            user = get_user_model().objects.filter(pk=user_id).first()
+            if user is None:
+                raise ValueError(_UNAVAILABLE)
+            row.principal_uuid = principal_for_user(user).uuid
+        if prior is not None and prior["principal_uuid"] is not None and prior["principal_uuid"] != row.principal_uuid:
+            raise ValueError(_UNAVAILABLE)
+        return row
+
+    @property
+    def credential_uuid(self) -> UUID:
+        """Expose only the non-secret reference, never the Django session key."""
+        row = (
+            PrincipalSession.objects.filter(
+                session_key=self.session_key, expire_date__gt=timezone.now(), principal_uuid__isnull=False
+            )
+            .values_list("credential_uuid", flat=True)
+            .first()
+        )
+        if row is None:
+            raise ValueError(_UNAVAILABLE)
+        return row
+
+    @property
+    def principal_uuid(self) -> UUID:
+        """Return the immutable identity pinned to this authenticated session."""
+        value = (
+            PrincipalSession.objects.filter(session_key=self.session_key)
+            .values_list("principal_uuid", flat=True)
+            .first()
+        )
+        if value is None:
+            raise ValueError(_UNAVAILABLE)
+        return value

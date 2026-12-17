@@ -1,16 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { screen, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { AdminDashboardPage } from "./AdminDashboardPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function event(overrides: Record<string, unknown> = {}) {
   return {
@@ -24,7 +23,9 @@ function event(overrides: Record<string, unknown> = {}) {
   };
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("AdminDashboardPage", () => {
   it("summarizes events and lists them", async () => {
@@ -52,4 +53,14 @@ describe("AdminDashboardPage", () => {
     const results = await axe(container);
     expect(results.violations).toEqual([]);
   });
+});
+
+
+it("uses complete authorized aggregates even when the current page is smaller", async () => {
+  mockApi.mockResolvedValue({ events: [event()], count: 201, active_count: 150, team_mode_count: 75, next_page: 2 });
+  renderRoute(<AdminDashboardPage />);
+  await screen.findByRole("link", { name: "Spring CTF" });
+  for (const [label, value] of [["Total events", "201"], ["Active / open", "150"], ["Team-mode events", "75"]]) {
+    expect(within(screen.getByText(label).parentElement!).getByText(value)).toBeInTheDocument();
+  }
 });

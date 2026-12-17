@@ -1,8 +1,7 @@
 """Behavior tests for the engine ``Range`` model.
 
 Value-logic (status enums, computed properties, ``get_instance_by_uuid``) is
-exercised on in-memory instances; the manager lookups
-(``get_active_for_user`` / ``get_destroyable_for_user``) run against the real
+exercised on in-memory instances; the ``get_active_for_user`` lookups run against the real
 database. ``allocate_subnet_index`` has its full behavior matrix in
 ``test_range_api_agents_subnets.py``.
 """
@@ -10,6 +9,7 @@ database. ``allocate_subnet_index`` has its full behavior matrix in
 import pytest
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory, UserFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -40,54 +40,24 @@ class TestRangeStatusEnums:
 
 
 class TestRangeUserLookups:
-    """get_active_for_user / get_destroyable_for_user against real rows."""
-
-    @pytest.fixture
-    def user(self, db, django_user_model):
-        return django_user_model.objects.create_user(
-            username="rangelookup@example.com", email="rangelookup@example.com"
-        )
+    """Active range lookups against real rows."""
 
     def test_get_active_returns_none_when_no_range(self, user):
         assert Range.get_active_for_user(user) is None
 
     def test_get_active_returns_active_range(self, user):
-        active = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        active = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         assert Range.get_active_for_user(user) == active
 
     def test_get_active_excludes_destroyed_and_destroying(self, user):
-        Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYED)
-        Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING)
+        EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYED)
+        EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING)
         assert Range.get_active_for_user(user) is None
 
     def test_get_active_ignores_other_users(self, user, django_user_model):
-        other = django_user_model.objects.create_user(username="rl-other@example.com", email="rl-other@example.com")
-        Range.objects.create(workspace_id=_WORKSPACE_ID, user=other, status=Range.Status.READY)
+        other = UserFactory(username="rl-other@example.com", email="rl-other@example.com")
+        EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=other, status=Range.Status.READY)
         assert Range.get_active_for_user(user) is None
-
-    def test_get_destroyable_includes_failed(self, user):
-        failed = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.FAILED)
-        assert Range.get_destroyable_for_user(user) == failed
-
-
-class TestRangeProperties:
-    def test_is_usable_ready(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.READY).is_usable is True
-
-    def test_is_usable_paused(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.PAUSED).is_usable is True
-
-    def test_is_usable_failed(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.FAILED).is_usable is False
-
-    def test_is_terminal_destroyed(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.DESTROYED).is_terminal is True
-
-    def test_is_terminal_failed(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.FAILED).is_terminal is True
-
-    def test_is_terminal_ready(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.READY).is_terminal is False
 
 
 class TestRangeGetInstanceByUUID:

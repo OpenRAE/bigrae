@@ -83,6 +83,59 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  # GKE Workload Identity: pods mint their GSA token from the node-local GKE
+  # metadata server (169.254.169.254). Dataplane V2 enforces the default-deny
+  # egress, so without this allow the token mint hangs and every Google API call
+  # (Secret Manager, Pub/Sub) fails on auth.
+  name: allow-platform-metadata-server-egress
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  # The credential-less content egress proxy has no workload identity (#2090).
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: [content-egress]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32 # NOSONAR - GKE metadata server (Workload Identity).
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 988
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  # GKE Workload Identity token mint for range-provisioning Jobs (see the
+  # platform metadata-server policy above).
+  name: allow-jobs-metadata-server-egress
+  namespace: {{ .Values.namespaces.jobs }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32 # NOSONAR - GKE metadata server (Workload Identity).
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 988
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-public-ingress-to-platform-backends
   namespace: {{ .Values.namespaces.platform }}
   labels:
@@ -153,6 +206,94 @@ spec:
       ports:
         - protocol: TCP
           port: 4822
+---
+# The portal calls the Guacamole token API through the in-cluster
+# guacamole-client Service (GUACAMOLE_API_BASE_URL). Both halves of the
+# pod-to-pod path allow only portal to guacamole-client on TCP 8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-portal-to-guacamole-client
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: guacamole-client
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: portal
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-portal-egress-to-guacamole-client
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: portal
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: guacamole-client
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# Native session cleanup uses the same gateway API as the portal.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-bootstrap-pruner-to-guacamole-client
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: guacamole-client
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: guacamole-bootstrap-prune
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-bootstrap-pruner-egress-to-guacamole-client
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: guacamole-bootstrap-prune
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: guacamole-client
+      ports:
+        - {protocol: TCP, port: 8080}
 {{- if .Values.network.providerApiCidrs }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -167,7 +308,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: NotIn
-        values: [model-broker]
+        values: [content-egress]
   policyTypes:
     - Egress
   egress:
@@ -175,6 +316,10 @@ spec:
         {{- range .Values.network.providerApiCidrs }}
         - ipBlock:
             cidr: {{ . | quote }}
+            {{- with $.Values.network.providerApiEgressExcept }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
         {{- end }}
       ports:
         - protocol: TCP
@@ -196,6 +341,10 @@ spec:
         {{- range .Values.network.providerApiCidrs }}
         - ipBlock:
             cidr: {{ . | quote }}
+            {{- with $.Values.network.providerApiEgressExcept }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
         {{- end }}
       ports:
         - protocol: TCP
@@ -233,6 +382,68 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: allow-jobs-private-service-egress
+  namespace: {{ .Values.namespaces.jobs }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  # The RAES range provisioner runs as a Job and connects to the platform
+  # database (subnet reservation + operation step results) and cache. Mirror the
+  # platform private-service egress in the jobs namespace, or the default-deny
+  # blocks it and provisioning fails to reach Postgres.
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.network.privateServiceCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          # Plaintext Redis (AWS ElastiCache + pre-#963 GCP Memorystore).
+          port: 6379
+        - protocol: TCP
+          # Memorystore TLS endpoint (ADR-008-R6, #963).
+          port: 6378
+{{- end }}
+{{- if .Values.network.rangeAccessCidrs }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-jobs-range-access-egress
+  namespace: {{ .Values.namespaces.jobs }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  # The provisioner Job reaches range guests during provisioning (host/guest SSH
+  # setup and WinRM). Range VMs are
+  # private-only, so without this the default-deny blocks the provisioner -> range
+  # path even though the per-range GCE firewall permits it.
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.network.rangeAccessCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        {{- range .Values.network.rangeProvisionerPorts }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+{{- end }}
+{{- if .Values.network.privateServiceCidrs }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-platform-private-service-egress
   namespace: {{ .Values.namespaces.platform }}
   labels:
@@ -242,7 +453,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: NotIn
-        values: [model-broker]
+        values: [content-egress]
   policyTypes:
     - Egress
   egress:
@@ -304,8 +515,9 @@ spec:
   # range guests for the browser SSH terminal, and guacd dials them for
   # Guacamole SSH/RDP. Range VMs are private-only, so without this egress the
   # GKE default-deny blocks the portal/guacd -> range path even though the
-  # per-range GCE ingress firewall permits it. Scoped to just those two
-  # workloads (not all platform pods; guacd, not guacamole-client, is the
+  # per-range GCE ingress firewall permits it. The post-deploy smoke Job probes
+  # the same endpoints. Scoped to those dialers
+  # (not all platform pods; guacd, not guacamole-client, is the
   # dialer) and to the participant channel ports. AWS parity: the guacd egress
   # rule in platform/terraform/modules/guacamole/security.tf.
   podSelector:
@@ -315,6 +527,7 @@ spec:
         values:
           - portal
           - guacd
+          - post-deploy-smoke
   policyTypes:
     - Egress
   egress:
@@ -328,5 +541,149 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+{{- end }}
+{{- if .Values.openfga.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-publisher-to-openfga-admin
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: openfga-admin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: openfga-publisher
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-publisher-openfga-admin-egress
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: openfga-publisher
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: openfga-admin
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-portal-to-openfga
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: openfga
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - portal
+                  - identity-cutover
+                  - catalog-initializer
+                  - worker-cms
+                  - worker-engine
+                  - worker-mc
+                  - worker-reconciler
+                  - worker-outbox-drainer
+                  - worker-provisioner-launcher
+                  - worker-warm-pool-reconciler
+                  - worker-operation-result-applier
+                  - worker-pack-removal-reconciler
+                  - ctf-scheduler
+                  - ctf-communication-worker
+                  - guacamole-bootstrap-prune
+                  - raes-operation-record-prune
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-portal-openfga-egress
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - portal
+          - identity-cutover
+          - catalog-initializer
+          - worker-cms
+          - worker-engine
+          - worker-mc
+          - worker-reconciler
+          - worker-outbox-drainer
+          - worker-provisioner-launcher
+          - worker-warm-pool-reconciler
+          - worker-operation-result-applier
+          - worker-pack-removal-reconciler
+          - ctf-scheduler
+          - ctf-communication-worker
+          - guacamole-bootstrap-prune
+          - raes-operation-record-prune
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: openfga
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-openfga-postgres-egress
+  namespace: {{ .Values.namespaces.platform }}
+  labels:
+    {{- include "shifter.partOfLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [openfga, openfga-admin]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range .Values.openfga.databaseCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ ternary 3307 .Values.openfga.databasePort .Values.cloudSqlProxy.enabled }}
 {{- end }}
 {{- end }}

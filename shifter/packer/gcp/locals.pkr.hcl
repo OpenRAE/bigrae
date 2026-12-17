@@ -2,8 +2,11 @@
 //
 // Single source of truth for the WinRM-over-TLS bootstrap so both Windows
 // templates harden identically (#505 codex security review): an HTTPS WinRM
-// listener on 5986 bound to a self-signed cert, Basic-over-HTTP disabled, and
-// only 5986 opened on the firewall. The transient local admin (packer_user)
+// listener on 5986 bound to the per-build certificate in var.winrm_tls_pfx
+// (scripts/bake/winrm-tls.sh), Basic-over-HTTP disabled, and only 5986 opened
+// on the firewall. Packer reaches the listener through the IAP tunnel at
+// "localhost" and verifies the certificate against the one-build CA in
+// SSL_CERT_FILE. The transient local admin (packer_user)
 // and this listener live on the ephemeral builder VM only; GCESysprep removes
 // them before the image is captured, so the bootstrap password never persists
 // into the published image and never crosses the wire in cleartext.
@@ -19,21 +22,24 @@ locals {
     winrm set winrm/config/service '@{AllowUnencrypted="false"}'
     winrm set winrm/config/service/auth '@{Basic="false"}'
 
-    # Self-signed cert for the ephemeral builder; bind an HTTPS listener on 5986
-    # and remove any plaintext HTTP listener that quickconfig created.
-    $cert = New-SelfSignedCertificate -DnsName ([System.Net.Dns]::GetHostName()) -CertStoreLocation Cert:\LocalMachine\My
+    # Bind the HTTPS listener on 5986 to the per-build certificate, which Packer
+    # verifies, and remove any plaintext HTTP listener that quickconfig created.
+    $pfx = Join-Path $env:TEMP 'winrm-build.pfx'
+    [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String('${var.winrm_tls_pfx}'))
+    $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\LocalMachine\My -Password $pw
+    Remove-Item -Path $pfx -Force
     $thumb = $cert.Thumbprint
     Remove-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTPS"} -ErrorAction SilentlyContinue
-    New-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTPS"} -ValueSet @{Hostname=([System.Net.Dns]::GetHostName());CertificateThumbprint=$thumb}
+    New-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTPS"} -ValueSet @{Hostname='localhost';CertificateThumbprint=$thumb}
     Remove-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTP"} -ErrorAction SilentlyContinue
 
     netsh advfirewall firewall add rule name="WinRM-HTTPS-5986" protocol=TCP dir=in localport=5986 action=allow
     netsh advfirewall firewall delete rule name="WinRM-5985" protocol=TCP localport=5985
   EOT
 
-  # Variant for the polaris-dc (BOREAS.LOCAL) GDC image bake. Uses the built-in
+  # Variant for the pre-promoted domain-controller image bake. Uses the built-in
   # Administrator so the identity survives the AD promotion reboot as the domain
-  # Administrator; the polaris-dc builder disables the GCE account manager so it
+  # Administrator; the pre-promoted-DC builder disables the GCE account manager so it
   # does not reset the password out from under packer's WinRM connection. This
   # image is captured un-sysprepped on purpose (a promoted DC cannot be
   # generalized), so the bootstrap identity is retained by design.
@@ -43,15 +49,19 @@ locals {
     # a possibly-disabled account) so the identity survives the promotion reboot
     # as the domain Administrator.
     net user Administrator '${var.winrm_bootstrap_password}' /active:yes
+    $pw = ConvertTo-SecureString '${var.winrm_bootstrap_password}' -AsPlainText -Force
 
     winrm quickconfig -quiet
     winrm set winrm/config/service '@{AllowUnencrypted="false"}'
     winrm set winrm/config/service/auth '@{Basic="false"}'
 
-    $cert = New-SelfSignedCertificate -DnsName ([System.Net.Dns]::GetHostName()) -CertStoreLocation Cert:\LocalMachine\My
+    $pfx = Join-Path $env:TEMP 'winrm-build.pfx'
+    [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String('${var.winrm_tls_pfx}'))
+    $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\LocalMachine\My -Password $pw
+    Remove-Item -Path $pfx -Force
     $thumb = $cert.Thumbprint
     Remove-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTPS"} -ErrorAction SilentlyContinue
-    New-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTPS"} -ValueSet @{Hostname=([System.Net.Dns]::GetHostName());CertificateThumbprint=$thumb}
+    New-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTPS"} -ValueSet @{Hostname='localhost';CertificateThumbprint=$thumb}
     Remove-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTP"} -ErrorAction SilentlyContinue
 
     netsh advfirewall firewall add rule name="WinRM-HTTPS-5986" protocol=TCP dir=in localport=5986 action=allow

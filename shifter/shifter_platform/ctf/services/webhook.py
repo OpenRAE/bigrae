@@ -12,16 +12,26 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+from django.db import DatabaseError, transaction
+from django.utils import timezone
+
+from ctf.exceptions import CTFNotFoundError, CTFValidationError
+from ctf.models import CTFWebhook
+from ctf.services.authorization import assert_event_action
+from ctf.validators._ssrf import _BlockedDestinationError, is_blocked_url, pinned_https_response
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from uuid import UUID
 
-    from ctf.models import CTFEvent, CTFWebhook
+    from ctf.models import CTFEvent
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +44,7 @@ def create_event_webhook(
     url: str,
     secret: str,
     subscribed_events: list[str],
-    actor_id: int,
+    actor_id: object,
 ) -> CTFWebhook:
     """Register a webhook on an event, asserting the ``config`` capability (#1922).
 
@@ -42,30 +52,23 @@ def create_event_webhook(
     the event policy is enforced at the final write, not only at the HTTP
     resolver.
     """
-    from ctf.enums import EventCapability
-    from ctf.models import CTFWebhook
-    from ctf.services.authorization import assert_event_capability
-
-    assert_event_capability(actor_id, event, EventCapability.CONFIG)
+    assert_event_action(actor_id, event, "event.manage_communications")
+    if not isinstance(url, str) or not url.startswith("https://") or is_blocked_url(url):
+        raise CTFValidationError("Webhook destination is unavailable.", code="CTF_WEBHOOK_DESTINATION_BLOCKED")
     return CTFWebhook.objects.create(event=event, url=url, secret=secret, subscribed_events=subscribed_events)
 
 
-def delete_event_webhook(webhook_id: UUID, *, actor_id: int) -> None:
+def delete_event_webhook(webhook_id: UUID, *, actor_id: object) -> None:
     """Soft-delete a webhook, asserting the ``config`` capability on its event (#1922).
 
     Raises:
         CTFNotFoundError: If the webhook does not exist.
         CTFPermissionError: If ``actor_id`` lacks the ``config`` capability.
     """
-    from ctf.enums import EventCapability
-    from ctf.exceptions import CTFNotFoundError
-    from ctf.models import CTFWebhook
-    from ctf.services.authorization import assert_event_capability
-
     webhook = CTFWebhook.objects.select_related("event").filter(pk=webhook_id, deleted_at__isnull=True).first()
     if webhook is None:
         raise CTFNotFoundError("Webhook not found", details={"webhook_id": str(webhook_id)})
-    assert_event_capability(actor_id, webhook.event, EventCapability.CONFIG)
+    assert_event_action(actor_id, webhook.event, "event.manage_communications")
     webhook.delete(soft=True)
 
 
@@ -76,21 +79,27 @@ _BACKOFF_BASE_SECONDS = 5
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ctf-webhook")
 
 
+def _post_pinned(url: str, body: bytes, headers: dict[str, str]) -> int:
+    """POST over TLS to one validated IP; redirects never become new requests."""
+    with pinned_https_response(
+        url, method="POST", timeout=_DELIVERY_TIMEOUT_SECONDS, headers=headers, body=body
+    ) as response:
+        return int(response.status)
+
+
 def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
-    """Queue delivery of one milestone to every subscribed webhook.
+    """Queue delivery of one milestone to every subscribed webhook after commit.
 
-    Returns the number of deliveries queued. Never raises: webhook problems
-    must not affect the triggering action.
+    Delivery starts only when the surrounding transaction commits, so a rolled
+    back action sends nothing. Returns the number of deliveries scheduled.
+    Never raises: webhook problems must not affect the triggering action.
     """
-    from django.utils import timezone
-
-    from ctf.models import CTFWebhook
-
     try:
+        # A savepoint keeps a failed lookup from aborting the caller's transaction.
+        with transaction.atomic():
+            subscriptions = list(CTFWebhook.objects.filter(event=event, active=True, deleted_at__isnull=True))
         webhooks = [
-            hook
-            for hook in CTFWebhook.objects.filter(event=event, active=True, deleted_at__isnull=True)
-            if not hook.subscribed_events or event_type in hook.subscribed_events
+            hook for hook in subscriptions if not hook.subscribed_events or event_type in hook.subscribed_events
         ]
         if not webhooks:
             return 0
@@ -104,32 +113,78 @@ def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
             default=str,
         ).encode()
         for hook in webhooks:
-            _executor.submit(_deliver_with_retries, hook.pk, hook.url, hook.secret, body)
+            transaction.on_commit(_queue_delivery(hook, body, event_type), robust=True)
         return len(webhooks)
     except Exception:
         logger.exception("Failed to queue %s webhooks for event %s", event_type, event.pk)
         return 0
 
 
-def _deliver_with_retries(webhook_pk: UUID, url: str, secret: str, body: bytes) -> None:
-    """POST with exponential backoff (5s, 25s) and record the final status."""
-    import requests
+def _queue_delivery(hook: CTFWebhook, body: bytes, event_type: str) -> Callable[[], None]:
+    """Bind one delivery for a commit callback; Django names the callback when it logs a failure."""
+    webhook_pk, url, secret = hook.pk, hook.url, hook.secret
 
+    def queue_webhook_delivery() -> None:
+        """Submit the bound delivery to the webhook worker pool."""
+        _executor.submit(_deliver_with_retries, webhook_pk, url, secret, body, event_type)
+
+    return queue_webhook_delivery
+
+
+def _delivery_is_current(webhook_pk: UUID, url: str, secret: str, event_type: str | None) -> bool:
+    """Deny a queued send after the subscription or event binding changes."""
+    row = CTFWebhook.objects.filter(
+        pk=webhook_pk, active=True, deleted_at__isnull=True, event__deleted_at__isnull=True
+    ).first()
+    return bool(
+        row is not None
+        and row.url == url
+        # Compare UTF-8 bytes: compare_digest raises TypeError for non-ASCII str values.
+        and hmac.compare_digest(row.secret.encode("utf-8"), secret.encode("utf-8"))
+        and (event_type is None or not row.subscribed_events or event_type in row.subscribed_events)
+    )
+
+
+def _attempt_delivery(
+    webhook_pk: UUID, url: str, secret: str, body: bytes, event_type: str | None, headers: dict[str, str]
+) -> str:
+    """Return one current subscription's HTTP outcome, or refuse a revoked one."""
+    if not _delivery_is_current(webhook_pk, url, secret, event_type):
+        return "failed:revoked"
+    status = _post_pinned(url, body, headers)
+    return f"{'ok' if 200 <= status < 300 else 'failed'}:{status}"
+
+
+def _deliver_with_retries(webhook_pk: UUID, url: str, secret: str, body: bytes, event_type: str | None = None) -> None:
+    """Recheck the live subscription before each pinned POST and record the outcome."""
     headers = {"Content-Type": "application/json"}
     if secret:
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
         headers["X-Shifter-Signature"] = f"sha256={signature}"
+        headers["X-BigRAE-Signature"] = headers["X-Shifter-Signature"]
 
     status = "failed"
     for attempt in range(1, _MAX_ATTEMPTS + 1):
         try:
-            response = requests.post(url, data=body, headers=headers, timeout=_DELIVERY_TIMEOUT_SECONDS)
-            if response.ok:
-                status = f"ok:{response.status_code}"
+            status = _attempt_delivery(webhook_pk, url, secret, body, event_type, headers)
+            if status.startswith("ok:") or status == "failed:revoked":
                 break
-            status = f"failed:{response.status_code}"
-        except requests.RequestException as exc:
-            status = f"failed:{type(exc).__name__}"
+        except _BlockedDestinationError:
+            status = "failed:blocked_destination"
+            break
+        except DatabaseError:
+            status = "failed:unavailable"
+            break
+        except (OSError, http.client.HTTPException):
+            status = "failed:transport"
+        # delivery errors may carry the webhook URL, which can embed a token
+        except Exception as exc:  # noqa: BLE001
+            # Thread-pool boundary: an unexpected error must not end the delivery without a record.
+            logger.error(
+                "Webhook %s delivery failed unexpectedly exc_type=%s", webhook_pk, type(exc).__name__, exc_info=False
+            )
+            status = "failed"
+            break
         if attempt < _MAX_ATTEMPTS:
             time.sleep(_BACKOFF_BASE_SECONDS**attempt)
     _record_delivery(webhook_pk, status)
@@ -137,10 +192,6 @@ def _deliver_with_retries(webhook_pk: UUID, url: str, secret: str, body: bytes) 
 
 def _record_delivery(webhook_pk: UUID, status: str) -> None:
     """Persist the delivery outcome; best-effort (worker thread)."""
-    from django.utils import timezone
-
-    from ctf.models import CTFWebhook
-
     try:
         CTFWebhook.objects.filter(pk=webhook_pk).update(last_status=status, last_delivery_at=timezone.now())
         if status.startswith("failed"):

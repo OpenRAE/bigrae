@@ -5,7 +5,7 @@ more than one scenario composition and that access revokes when the range is
 destroyed. These drive the provider-agnostic portal resolvers
 (``get_ssh_connection_info`` / ``get_rdp_connection_info``) against real GCP
 ``Range.provisioned_instances`` -- the same top-level shape
-``engine/provisioner/state_helpers.py`` writes (``private_ip``,
+``engine/provisioner/db/state.py`` writes (``private_ip``,
 ``ssh_key_secret_arn``, ``rdp_password_secret_arn``, ``ssh_username``,
 ``os_type``, ``cloud_provider="gcp"``) -- so GCP user range access reaches
 parity with AWS. The network path itself (portal/guacd -> range guests) is
@@ -13,9 +13,9 @@ authorized by the ``allow-platform-range-access-egress`` NetworkPolicy.
 """
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory
 
 from .conftest import SSH_KEY_PEM, boto3_secrets, make_secrets_client
 
@@ -25,13 +25,6 @@ from .conftest import SSH_KEY_PEM, boto3_secrets, make_secrets_client
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="range-1349@example.com", email="range-1349@example.com")
 
 
 def _gcp_instance(
@@ -43,7 +36,7 @@ def _gcp_instance(
     *,
     rdp_secret: str | None = None,
 ) -> dict:
-    """A GCP provisioned-instance record in the shape state_helpers writes.
+    """A GCP provisioned-instance record in the shape db.state writes.
 
     ``channels`` is the scenario-declared participant access binding the portal
     authorizes against (issue #1349) -- the closed realized target/channel
@@ -65,7 +58,7 @@ def _gcp_instance(
 
 
 def _range(user, instances: list[dict], *, status=Range.Status.READY) -> Range:
-    return Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=instances)
+    return EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=instances)
 
 
 class TestLinuxOnlyComposition:

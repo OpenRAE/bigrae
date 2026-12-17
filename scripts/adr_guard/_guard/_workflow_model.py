@@ -4,11 +4,10 @@ The constrained ``if:`` expression evaluator lives in ``_workflow_model_expr``
 (split out to keep each module under the file-length limit) and is re-exported
 here, so this module remains the single import site for the whole model.
 """
+
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -17,10 +16,6 @@ from ._workflow_model_expr import (
     _DW_EXPR_TOKEN,
     _DW_EXPR_WRAPPER,
     _DW_RESULT_REF,
-    _DwExprError,
-    _DwParser,
-    _DwScenario,
-    _DwShapeError,
     _dw_call_function,
     _dw_evaluate_if,
     _dw_evaluate_scenario,
@@ -37,13 +32,11 @@ from ._workflow_model_expr import (
     _dw_tokenize,
     _dw_truthy,
     _dw_unwrap_expr,
+    _DwExprError,
+    _DwParser,
+    _DwScenario,
+    _DwShapeError,
 )
-
-
-_CORE_WORKFLOW_PATH = ".github/workflows/_core.yml"
-_RANGE_WORKFLOW_PATH = ".github/workflows/_range.yml"
-_PLATFORM_WORKFLOW_PATH = ".github/workflows/_shifter-platform.yml"
-
 
 # ===========================================================================
 # Deploy control-plane model + checks (ADR-003)
@@ -57,15 +50,9 @@ _PLATFORM_WORKFLOW_PATH = ".github/workflows/_shifter-platform.yml"
 # matrix, and #913 change-filter invariants. No cloud calls, no Actions
 # execution - only literal event/branch strings ever reach the env script.
 # ===========================================================================
-_ENGINE_WORKFLOW_PATH = ".github/workflows/_shifter-engine.yml"
-_GCP_DEV_WORKFLOW_PATH = ".github/workflows/_gcp-dev.yml"
-_DW_REUSABLE_WORKFLOW_PATHS = (
-    _CORE_WORKFLOW_PATH,
-    _RANGE_WORKFLOW_PATH,
-    _ENGINE_WORKFLOW_PATH,
-    _PLATFORM_WORKFLOW_PATH,
-    _GCP_DEV_WORKFLOW_PATH,
-)
+# The GitHub AWS (#2573, ADR-073) and GCP (#2672, ADR-070) reusable tenant
+# deploy workflows are retired.
+_DW_REUSABLE_WORKFLOW_PATHS: tuple[str, ...] = ()
 
 # The top-level deploy workflow, used as the error-message name for the jobs and
 # steps this model reads out of it.
@@ -119,29 +106,51 @@ def _dw_runs_on(job: dict[str, object]) -> str | list[str] | None:
     return job.get("runs-on")
 
 
-# Runner labels the ADR-003-R5 exposure check treats as self-hosted-class. A
-# GCP-native runner (issue #1546) registers with `--no-default-labels` + a custom
-# label, so a job selecting it never carries the literal `self-hosted` label;
-# without this set the exposure check would skip that job and leave a
-# pull_request-reachability blind spot when GCP-dev CI is cut over to its own
-# runner. New self-hosted runner labels (e.g. a future gcp-prod, or a per-account
-# AWS tenant label) MUST be added here so the gate cannot be bypassed.
-_SELF_HOSTED_CLASS_LABELS = frozenset({"self-hosted", "gcp-dev"})
+# Standard GitHub-hosted runner labels. Every non-reusable job whose `runs-on`
+# is not exclusively drawn from this closed set — including literal `self-hosted`,
+# custom deployment labels (`deploy.py runners --labels ...`), runner-group
+# mappings, and computed expressions (`${{ inputs.environment }}`,
+# `${{ matrix.runner }}`) — fails closed as self-hosted-class for ADR-003-R5
+# pull_request exposure and ADR-037-R1 cloud-credentialed action SHA pinning.
+_GITHUB_HOSTED_RUNNER_LABELS = frozenset(
+    {
+        "ubuntu-latest",
+        "ubuntu-24.04",
+        "ubuntu-22.04",
+        "ubuntu-20.04",
+        "ubuntu-24.04-arm",
+        "ubuntu-22.04-arm",
+        "ubuntu-slim",
+        "macos-latest",
+        "macos-15",
+        "macos-14",
+        "macos-13",
+        "windows-latest",
+        "windows-2025",
+        "windows-2022",
+        "windows-2019",
+    }
+)
+_SELF_HOSTED_CLASS_LABELS = frozenset({"self-hosted", "gcp-dev", "${{ inputs.environment }}"})
 
 
 def _dw_is_self_hosted(job: dict[str, object]) -> bool:
-    """True iff the job selects a runner label treated as self-hosted-class."""
+    """True iff the job is not proven to run exclusively on GitHub-hosted runners."""
+    if "runs-on" not in job and isinstance(job.get("uses"), str):
+        return False
     ro = _dw_runs_on(job)
     if isinstance(ro, str):
-        return ro in _SELF_HOSTED_CLASS_LABELS
-    if isinstance(ro, (list, tuple)):
-        return any(label in _SELF_HOSTED_CLASS_LABELS for label in ro)
-    return False
+        labels: tuple[object, ...] = (ro,)
+    elif isinstance(ro, (list, tuple)):
+        labels = tuple(ro)
+    else:
+        labels = ()
+    return not labels or any(
+        not isinstance(label, str) or label not in _GITHUB_HOSTED_RUNNER_LABELS for label in labels
+    )
 
 
-def _dw_upstream_gating_violations(
-    wf: dict[str, object], deploy_job_ids: Iterable[str]
-) -> list[tuple[str, str, str]]:
+def _dw_upstream_gating_violations(wf: dict[str, object], deploy_job_ids: Iterable[str]) -> list[tuple[str, str, str]]:
     """Return ``[(job_id, upstream, result), ...]`` for deploy jobs that still
     RUN when a result-gated upstream is ``failure`` or ``cancelled`` (fail-open,
     the #781 class). Empty list means every deploy job fails closed."""
@@ -221,90 +230,73 @@ def _dw_path_matches_any(path: str, patterns: Iterable[str]) -> bool:
     return False
 
 
-# --- branch/event routing (#892) ------------------------------------------- #
-def _dw_extract_set_environment_script(
-    wf: dict[str, object], name: str = _DW_DEPLOY_WORKFLOW_NAME
-) -> str:
-    """Return the ``run`` body of the ``changes`` job's ``Set environment`` step."""
-    job = _dw_get_job(wf, "changes", name)
-    for step in job.get("steps", []) or []:
-        if step.get("id") == "env" or step.get("name") == "Set environment":
-            run = step.get("run")
-            if not isinstance(run, str):
-                raise _DwShapeError(f"{name}: 'Set environment' step has no run script")
-            return run
-    raise _DwShapeError(f"{name}: no 'Set environment' step in 'changes' job")
+_CLOUD_AUTH_ACTIONS = (
+    "aws-actions/configure-aws-credentials",
+    "google-github-actions/auth",
+)
 
 
-def _dw_evaluate_env(
-    script: str, event_name: str, ref: str = "", base_ref: str = ""
-) -> dict[str, str]:
-    """Execute the workflow's own ``Set environment`` bash and return its
-    ``GITHUB_OUTPUT`` key/value pairs. Only literal event/branch strings reach
-    bash - no secrets, no shell trace - matching GitHub's default
-    ``bash -e -o pipefail`` shell."""
-    import tempfile
-
-    rendered = script.replace("${{ github.event_name }}", event_name).replace(
-        "${{ github.base_ref }}", base_ref
+def _dw_iter_workflow_files(repo_root: Path) -> list[str]:
+    """Repo-relative paths of every GitHub Actions workflow file, sorted."""
+    wf_dir = repo_root / ".github" / "workflows"
+    if not wf_dir.is_dir():
+        return []
+    return sorted(
+        f".github/workflows/{p.name}" for p in wf_dir.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml")
     )
-    with tempfile.TemporaryDirectory() as tmp:
-        out_path = os.path.join(tmp, "github_output")
-        Path(out_path).touch()
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "GITHUB_REF": ref,
-            "GITHUB_OUTPUT": out_path,
-        }
-        proc = subprocess.run(
-            ["bash", "-eo", "pipefail", "-c", rendered],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise _DwShapeError(
-                f"Set environment script exited {proc.returncode}: {proc.stderr.strip()}"
-            )
-        outputs = {}
-        for line in Path(out_path).read_text().splitlines():
-            line = line.strip()
-            if "=" in line:
-                key, val = line.split("=", 1)
-                outputs[key] = val
-    return outputs
+
+
+def _dw_job_steps(job: dict[str, object]) -> list[object]:
+    """Return a job's `steps:` list, or [] when it declares none."""
+    steps = job.get("steps")
+    return steps if isinstance(steps, list) else []
+
+
+def _dw_step_uses(step: object) -> str | None:
+    """Return a step's `uses:` reference, or None when it is not an action step."""
+    if isinstance(step, dict):
+        uses = step.get("uses")
+        if isinstance(uses, str):
+            return uses.strip()
+    return None
+
+
+def _dw_step_uses_cloud_auth(step: object) -> bool:
+    """True when a step authenticates to AWS or GCP."""
+    uses = _dw_step_uses(step)
+    if uses and any(uses == a or uses.startswith(a + "@") for a in _CLOUD_AUTH_ACTIONS):
+        return True
+    if isinstance(step, dict):
+        with_block = step.get("with")
+        if isinstance(with_block, dict) and "workload_identity_provider" in with_block:
+            return True
+    return False
 
 
 # Public surface of the workflow-as-data model, including the names re-exported
 # from ``_workflow_model_expr`` so importers see one module.
 __all__ = [
-    "_CORE_WORKFLOW_PATH",
+    "_CLOUD_AUTH_ACTIONS",
     "_DW_CANONICAL_REPOSITORY",
     "_DW_DEPLOY_WORKFLOW_NAME",
     "_DW_EXPR_TOKEN",
     "_DW_EXPR_WRAPPER",
     "_DW_RESULT_REF",
     "_DW_REUSABLE_WORKFLOW_PATHS",
+    "_GITHUB_HOSTED_RUNNER_LABELS",
+    "_SELF_HOSTED_CLASS_LABELS",
     "_DwExprError",
     "_DwParser",
     "_DwScenario",
     "_DwShapeError",
-    "_ENGINE_WORKFLOW_PATH",
-    "_GCP_DEV_WORKFLOW_PATH",
-    "_PLATFORM_WORKFLOW_PATH",
-    "_RANGE_WORKFLOW_PATH",
-    "_SELF_HOSTED_CLASS_LABELS",
     "_dw_call_function",
-    "_dw_evaluate_env",
     "_dw_evaluate_if",
     "_dw_evaluate_scenario",
-    "_dw_extract_set_environment_script",
     "_dw_get_job",
     "_dw_glob_to_regex",
     "_dw_head_repo_full_name",
     "_dw_is_self_hosted",
+    "_dw_iter_workflow_files",
     "_dw_job_denied_on_pull_request",
     "_dw_job_denied_when_upstream",
     "_dw_job_if",

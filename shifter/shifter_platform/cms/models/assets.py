@@ -11,13 +11,19 @@ Imports from :mod:`cms.models.catalogs` for the foreign-key targets
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Coalesce
 
 from cms.credential_encryption import EncryptedCredentialDataField
 from cms.models.catalogs import AgentType, CredentialType, OperatingSystem
 from shared.db import ExpiringStateMixin, SoftDeleteManager, SoftDeleteMixin, SoftDeleteQuerySet
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import AbstractBaseUser
 
 logger = logging.getLogger(__name__)
 
@@ -49,25 +55,33 @@ class Asset(SoftDeleteMixin, models.Model):
     name = models.CharField(max_length=100, help_text="User-friendly name")
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
+    owner_principal_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    scope_kind = models.CharField(max_length=16, blank=True, default="", editable=False)
+    account_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    organization_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    workspace_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    scope_generation = models.PositiveBigIntegerField(default=0, editable=False)
 
     objects = SoftDeleteManager()
     all_objects = SoftDeleteQuerySet.as_manager()
 
     class Meta:
+        """Abstract model options for asset bases."""
+
         abstract = True
         base_manager_name = "all_objects"
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
     @classmethod
-    def active_for_user(cls, user):
+    def active_for_user(cls, user: AbstractBaseUser) -> SoftDeleteQuerySet:
         """Return non-deleted assets for a user.
 
         Thin wrapper around ``cls.objects.filter(user=user)`` — kept as a
         named method for callers that prefer the explicit verb.
         """
-        return cls.objects.filter(user=user)
+        return cls.objects.filter(user=user, scope_kind="")
 
 
 class FileAsset(Asset):
@@ -86,10 +100,12 @@ class FileAsset(Asset):
     sha256_hash = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
+        """Abstract model options for file-backed assets."""
+
         abstract = True
 
     @property
-    def file_size_mb(self):
+    def file_size_mb(self) -> float:
         """Return file size in megabytes, rounded to 1 decimal."""
         return round(self.file_size_bytes / (1024 * 1024), 1)
 
@@ -123,6 +139,8 @@ class CredentialBase(ExpiringStateMixin, Asset):
     )
 
     class Meta:
+        """Abstract model options for credential bases."""
+
         abstract = True
 
 
@@ -150,7 +168,9 @@ class Credential(CredentialBase):
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="credentials",
     )
     credential_type = models.ForeignKey(
@@ -164,6 +184,8 @@ class Credential(CredentialBase):
     )
 
     class Meta:
+        """Model options for the credential model."""
+
         ordering = ["-created_at"]
         verbose_name = "Credential"
         verbose_name_plural = "Credentials"
@@ -172,6 +194,16 @@ class Credential(CredentialBase):
         # admin introspection stay on the unfiltered manager.
         base_manager_name = "all_objects"
         constraints = [
+            models.UniqueConstraint(
+                models.F("owner_principal_uuid"),
+                models.F("scope_kind"),
+                Coalesce("account_uuid", models.Value(UUID(int=0))),
+                Coalesce("organization_uuid", models.Value(UUID(int=0))),
+                Coalesce("workspace_uuid", models.Value(UUID(int=0))),
+                models.F("name"),
+                condition=models.Q(owner_principal_uuid__isnull=False, deleted_at__isnull=True),
+                name="uq_credential_principal_scope_name",
+            ),
             models.UniqueConstraint(
                 fields=["user", "name"],
                 condition=models.Q(deleted_at__isnull=True),
@@ -193,9 +225,13 @@ class AgentConfig(FileAsset):
     - agent_type: Type of agent (xdr, xdr_collector, cloud_identity_engine)
     """
 
+    object_version = models.CharField(max_length=1024, blank=True, default="", editable=False)
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="cms_agents",
     )
     os = models.ForeignKey(
@@ -211,11 +247,13 @@ class AgentConfig(FileAsset):
     )
 
     class Meta:
+        """Model options for the agent-config model."""
+
         ordering = ["-created_at"]
         verbose_name = "Agent Config"
         verbose_name_plural = "Agent Configs"
         # See Credential.Meta.base_manager_name for rationale.
         base_manager_name = "all_objects"
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.name} ({self.os.name})"

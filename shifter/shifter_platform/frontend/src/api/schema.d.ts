@@ -4,6 +4,872 @@
  */
 
 export interface paths {
+    "/api/v1/account-workspaces/{workspace_uuid}/invitations/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List/issue through the existing signed-token and delivery seam. */
+        get: operations["api_v1_workspace_invitations_list"];
+        put?: never;
+        /** @description List/issue through the existing signed-token and delivery seam. */
+        post: operations["api_v1_workspace_invitations_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-workspaces/{workspace_uuid}/invitations/{invitation_uuid}/resend/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Resend the exact invitation through the current native authority boundary. */
+        post: operations["api_v1_workspace_invitations_resend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-workspaces/{workspace_uuid}/invitations/{invitation_uuid}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Revoke the exact invitation through the current native authority boundary. */
+        post: operations["api_v1_workspace_invitations_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-workspaces/{workspace_uuid}/membership/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Only the admitted principal's own membership fact. */
+        get: operations["api_v1_workspace_membership_self"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-workspaces/{workspace_uuid}/memberships/leave/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Self leave retains the last-owner invariant and never changes policy tuples. */
+        post: operations["api_v1_workspace_memberships_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-workspaces/{workspace_uuid}/ownership/transfer/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Transfer a resource fact without changing membership or policy. */
+        post: operations["api_v1_workspace_transfer_ownership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page accounts visible to the current native administration credential. */
+        get: operations["prepared_accounts_list"];
+        put?: never;
+        /** @description Create or resume an account declaration under installation authority. */
+        post: operations["accounts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read the exact account after its current policy decision. */
+        get: operations["accounts_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Read/update the canonical account name without altering account identity. */
+        patch: operations["accounts_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/memberships/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page explicit principal memberships after current account authority. */
+        get: operations["accounts_memberships_retrieve"];
+        put?: never;
+        /** @description Add one explicit principal membership through the owning native service. */
+        post: operations["accounts_memberships_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/memberships/{principal_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Remove the exact principal membership under current account authority. */
+        delete: operations["accounts_memberships_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page organizations under the authorized account. */
+        get: operations["prepared_organizations_list"];
+        put?: never;
+        /** @description Create or resume one organization under the admitted business account. */
+        post: operations["accounts_organizations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Retain the existing profile response and PATCH mask under exact account policy. */
+        get: operations["accounts_organizations_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Retain the existing profile response and PATCH mask under exact account policy. */
+        patch: operations["accounts_organizations_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page authorized workspaces with validated search and archive filters. */
+        get: operations["prepared_workspaces_list"];
+        put?: never;
+        /** @description Create or resume a workspace beneath its exact account and organization. */
+        post: operations["accounts_organizations_workspaces_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/{workspace_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read the exact workspace beneath the selected account and organization. */
+        get: operations["accounts_organizations_workspaces_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/direct-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change one direct principal or group action assignment. */
+        post: operations["accounts_organizations_authorization_direct_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create display metadata at an exact account or organization. */
+        get: operations["accounts_organizations_authorization_groups_list"];
+        put?: never;
+        /** @description List or create display metadata at an exact account or organization. */
+        post: operations["accounts_organizations_authorization_groups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/{group_uuid}/memberships/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply an exact-principal group membership through the durable journal. */
+        post: operations["accounts_organizations_authorization_groups_memberships_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/operations/{operation_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        get: operations["accounts_organizations_authorization_operations_retrieve"];
+        put?: never;
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        post: operations["accounts_organizations_authorization_operations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create scoped display-only policy identities. */
+        get: operations["accounts_organizations_authorization_policies_list"];
+        put?: never;
+        /** @description List or create scoped display-only policy identities. */
+        post: operations["accounts_organizations_authorization_policies_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/{policy_uuid}/actions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change a custom policy's exact action assignment. */
+        post: operations["accounts_organizations_authorization_policies_actions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/{policy_uuid}/assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a scoped custom policy assignment through the durable journal. */
+        post: operations["accounts_organizations_authorization_policies_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/predefined-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a catalog administrator policy at its matching scope. */
+        post: operations["accounts_organizations_authorization_predefined_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/direct-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change one direct principal or group action assignment. */
+        post: operations["accounts_authorization_direct_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/groups/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create display metadata at an exact account or organization. */
+        get: operations["accounts_authorization_groups_list"];
+        put?: never;
+        /** @description List or create display metadata at an exact account or organization. */
+        post: operations["accounts_authorization_groups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/groups/{group_uuid}/memberships/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply an exact-principal group membership through the durable journal. */
+        post: operations["accounts_authorization_groups_memberships_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/operations/{operation_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        get: operations["accounts_authorization_operations_retrieve"];
+        put?: never;
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        post: operations["accounts_authorization_operations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/policies/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create scoped display-only policy identities. */
+        get: operations["accounts_authorization_policies_list"];
+        put?: never;
+        /** @description List or create scoped display-only policy identities. */
+        post: operations["accounts_authorization_policies_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/policies/{policy_uuid}/actions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change a custom policy's exact action assignment. */
+        post: operations["accounts_authorization_policies_actions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/policies/{policy_uuid}/assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a scoped custom policy assignment through the durable journal. */
+        post: operations["accounts_authorization_policies_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{target_uuid}/authorization/predefined-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a catalog administrator policy at its matching scope. */
+        post: operations["accounts_authorization_predefined_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/context/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return native principal context and current action hints. */
+        get: operations["accounts_context_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/current/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Resolve the admitted human principal's individual account. */
+        get: operations["accounts_current_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/direct-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change one direct principal or group action assignment. */
+        post: operations["administer_authorization_direct_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/groups/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create display metadata at an exact account or organization. */
+        get: operations["administer_authorization_groups_list"];
+        put?: never;
+        /** @description List or create display metadata at an exact account or organization. */
+        post: operations["administer_authorization_groups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/groups/{group_uuid}/memberships/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply an exact-principal group membership through the durable journal. */
+        post: operations["administer_authorization_groups_memberships_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/operations/{operation_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        get: operations["administer_authorization_operations_retrieve"];
+        put?: never;
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        post: operations["administer_authorization_operations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/policies/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create scoped display-only policy identities. */
+        get: operations["administer_authorization_policies_list"];
+        put?: never;
+        /** @description List or create scoped display-only policy identities. */
+        post: operations["administer_authorization_policies_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/policies/{policy_uuid}/actions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change a custom policy's exact action assignment. */
+        post: operations["administer_authorization_policies_actions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/policies/{policy_uuid}/assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a scoped custom policy assignment through the durable journal. */
+        post: operations["administer_authorization_policies_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/authorization/predefined-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a catalog administrator policy at its matching scope. */
+        post: operations["administer_authorization_predefined_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/credentials/personal/{credential_uuid}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Prepared administrator revocation; issuance remains a human-owner ceremony. */
+        post: operations["administer_credentials_personal_revoke_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/mission-control/lease-policy/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Prepared read through the canonical revision-aware settings service. */
+        get: operations["api_v1_administer_mission_control_lease_policy_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/mission-control/lease-policy/groups/{group_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Prepared installation-policy group replacement. */
+        put: operations["api_v1_administer_mission_control_lease_policy_group_replace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/mission-control/lease-policy/groups/{group_id}/reset/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Prepared installation-policy group reset. */
+        post: operations["api_v1_administer_mission_control_lease_policy_group_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/mission-control/lease-policy/tenant/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Prepared installation-policy tenant replacement. */
+        put: operations["api_v1_administer_mission_control_lease_policy_tenant_replace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/mission-control/lease-policy/tenant/reset/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Prepared installation-policy tenant reset. */
+        post: operations["api_v1_administer_mission_control_lease_policy_tenant_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/organizations/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page organizations admitted for the requested integration action. */
+        get: operations["prepared_integration_organizations_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/principals/{principal_uuid}/event-creation-grants/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Record the scoped organizer grant through the current administrator credential. */
+        post: operations["api_v1_administer_principals_event_creation_grants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/principals/{principal_uuid}/personal-credentials/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Prepared safe credential inspection, including for inactive owners. */
+        get: operations["administer_principals_personal_credentials_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/administer/scopes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page authorized descendant scopes without inferring a parent account. */
+        get: operations["administer_scopes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/administer/users/": {
         parameters: {
             query?: never;
@@ -11,7 +877,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Paginated, filterable, read-only user list. Requires ``auth.view_user``. */
+        /** @description Global identity list; policy is checked before filtering and pagination. */
         get: operations["api_v1_administer_users_list"];
         put?: never;
         post?: never;
@@ -28,14 +894,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Read-only user detail. Includes soft-deleted accounts. ``auth.view_user``. */
+        /** @description Read one user only after the installation policy check. */
         get: operations["api_v1_administer_users_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description Read one user only after the installation policy check. */
+        patch: operations["api_v1_administer_users_update"];
         trace?: never;
     };
     "/api/v1/administer/users/{id}/delete/": {
@@ -47,38 +914,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Soft-delete (disable) a user account. Requires ``auth.delete_user``.
-         *
-         *     Sets the profile ``deleted_at`` marker; it never hard-deletes the row, never
-         *     anonymizes, and never unbinds a provider identity — those are distinct
-         *     lifecycle actions with their own contracts.
-         */
+        /** @description Preserve the v1 soft-delete command through the policy lifecycle service. */
         post: operations["api_v1_administer_users_soft_delete"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/administer/users/{id}/grant-organizer/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * @description Grant local CTF Organizer to a user (grant-only). Requires ``auth.change_user``.
-         *
-         *     Additive and audited with ``local`` provenance by
-         *     ``config.organizer_authority`` (its own strict ROLE_SYNC audit), so provider
-         *     reconciliation never auto-revokes it. Local revocation has no complete
-         *     service contract and is intentionally not offered here.
-         */
-        post: operations["api_v1_administer_users_grant_organizer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -94,14 +931,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Activate, deactivate, or suspend a user account. Requires ``auth.change_user``.
-         *
-         *     The one closed desired-state lifecycle command (PLAT-236, #1943). Suspend and
-         *     deactivate both block sign-in and retain assignments; they differ only in the
-         *     suspension discriminator. Soft deletion is the separate ``/delete/`` endpoint
-         *     (``auth.delete_user``).
-         */
+        /** @description Run the one locked lifecycle service for human or service administrators. */
         post: operations["api_v1_administer_users_lifecycle"];
         delete?: never;
         options?: never;
@@ -118,14 +948,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Trigger a Django password-reset email for an eligible account. ``auth.change_user``.
-         *
-         *     Uses Django's proven password-reset machinery for an active local, non-CTF
-         *     account only; a provider-bound account resets at its provider and a temporary
-         *     CTF account keeps its event-scoped credential flow (PLAT-236, #1943). Returns
-         *     a safe accepted/error envelope; no secret is ever returned.
-         */
+        /** @description Request a local reset through the installation policy and proven delivery service. */
         post: operations["api_v1_administer_users_reset_password"];
         delete?: never;
         options?: never;
@@ -142,7 +965,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Activate or deactivate a user's login. Requires ``auth.change_user``. */
+        /** @description Preserve the v1 set-active command through the policy lifecycle service. */
         post: operations["api_v1_administer_users_set_active"];
         delete?: never;
         options?: never;
@@ -159,25 +982,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Transfer a departing user's owned resources to a replacement. Superuser-only.
-         *
-         *     A single bounded composition-root command (never sequential SPA calls): it
-         *     resolves and authorizes both accounts, then delegates to
-         *     ``cms.services.transfer_user_ownership`` (the only layer permitted to reach
-         *     both the range and workspace domains). Both transfer kinds are the
-         *     ADR-046-R13 platform-administrator offboarding override.
-         *
-         *     This command requires a **superuser** session, not merely ``auth.change_user``
-         *     (issue #1943 review F5): a superuser already holds cross-tenant/root authority,
-         *     so transferring ranges and workspaces during offboarding is not an escalation.
-         *     Gating on ``auth.change_user`` alone would let a staff user who is merely a
-         *     member of another tenant's workspace acquire ranges they could not otherwise
-         *     administer. Range reassignment reuses the existing CMS/Engine authority and
-         *     refuses live-VPN ranges; workspace transfer requires the replacement to be an
-         *     existing member. It never removes memberships, transfers credentials/agents,
-         *     or rewrites provenance.
-         */
+        /** @description Root identity authority composes independently authorized resource effects. */
         post: operations["api_v1_administer_users_transfer_ownership"];
         delete?: never;
         options?: never;
@@ -192,7 +997,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description List and retrieve audit events with the existing filter surface. */
+        /** @description List and retrieve audit events under current native policy. */
         get: operations["audit_list"];
         put?: never;
         post?: never;
@@ -209,7 +1014,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description List and retrieve audit events with the existing filter surface. */
+        /** @description List and retrieve audit events under current native policy. */
         get: operations["audit_retrieve"];
         put?: never;
         post?: never;
@@ -311,7 +1116,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description List the canonical RAES-backed catalog projection. */
+        /** @description List the catalog visible to the current credential in its explicit content scope. */
         get: operations["cms_catalog_list"];
         put?: never;
         post?: never;
@@ -328,7 +1133,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return one canonical RAES-backed catalog projection. */
+        /** @description Read one visible catalog entry or return the opaque not-found response. */
         get: operations["cms_catalog_retrieve"];
         put?: never;
         post?: never;
@@ -347,8 +1152,198 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Register an untrusted pack through the uniform ingestion service. */
+        /** @description Register a validated pack declaration under explicit native content authority. */
         post: operations["cms_catalog_packs_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/content-scopes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List a bounded page of content scopes admitted for this credential. */
+        get: operations["cms_content_scopes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/gcp-range-projects/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List one authorized page without provider inventory or credentials. */
+        get: operations["cms_gcp_range_projects_retrieve"];
+        put?: never;
+        /** @description Queue metadata capture for the operator-selected existing project. */
+        post: operations["cms_gcp_range_projects_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/gcp-range-projects/{registration_id}/disable/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Fence new allocations while retaining existing range custody. */
+        post: operations["cms_gcp_range_projects_disable_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/gcp-range-projects/{registration_id}/retry/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Queue capture or original-baseline verification with current authority. */
+        post: operations["cms_gcp_range_projects_retry_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/organizations/{organization_uuid}/packs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Validate and install an organization-owned scenario pack. */
+        post: operations["cms_organizations_packs_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/organizations/{organization_uuid}/packs/{pack_id}/removal/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Remove an organization-owned pack, or resume its pending cleanup. */
+        post: operations["cms_organizations_packs_removal_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/organizations/{organization_uuid}/plugin-packs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List packs that the organization administrator can bind. */
+        get: operations["cms_organizations_plugin_packs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/organizations/{organization_uuid}/plugin-packs/{pack_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect verified guests and update the organization's binding. */
+        get: operations["cms_organizations_plugin_packs_retrieve"];
+        put?: never;
+        /** @description Inspect verified guests and update the organization's binding. */
+        post: operations["cms_organizations_plugin_packs_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/organizations/{organization_uuid}/plugins/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Organization administrators install their own plugins without staff status. */
+        get: operations["cms_organizations_plugins_retrieve"];
+        put?: never;
+        /** @description Organization administrators install their own plugins without staff status. */
+        post: operations["cms_organizations_plugins_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/organizations/{organization_uuid}/plugins/{plugin_id}/actions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply authorized lifecycle actions to an organization's adapter. */
+        post: operations["cms_organizations_plugins_actions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/preparation-adapter-grants/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Grant selection is read-only; cloud authority is installed separately. */
+        get: operations["cms_preparation_adapter_grants_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -425,7 +1420,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cms/ranges/{request_id}/workspace/": {
+    "/api/v1/cms/ranges/{request_id}/scope/": {
         parameters: {
             query?: never;
             header?: never;
@@ -434,7 +1429,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reassign a range's workspace scope. Staff + rebind op in both scopes. */
+        /** @description Owning service authorizes source and destination, never a staff fallback. */
         post: operations["api_v1_cms_range_workspace_rebind"];
         delete?: never;
         options?: never;
@@ -449,7 +1444,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return a read-only RAES scenario detail projection. */
+        /** @description Return the authorized RAES-backed scenario projection. */
         get: operations["cms_scenarios_retrieve"];
         put?: never;
         post?: never;
@@ -472,7 +1467,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Update the availability/audience overlay for a RAES package source. */
+        /** @description Update validated catalog metadata under the authenticated native proof. */
         patch: operations["cms_scenarios_metadata_partial_update"];
         trace?: never;
     };
@@ -483,7 +1478,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return the backend realizability assessment for one RAES source. */
+        /** @description Read realizability only after current authority admits the source scope. */
         get: operations["cms_scenarios_realizability_retrieve"];
         put?: never;
         post?: never;
@@ -500,10 +1495,114 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Paginated ranges scoped to a workspace by its public UUID. Staff + list op. */
+        /** @description Replace admission and the query gate; keep pagination and aggregate hints. */
         get: operations["api_v1_cms_workspace_range_scope_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/personal/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List the current user's safe personal credential metadata. */
+        get: operations["credentials_personal_retrieve"];
+        put?: never;
+        /** @description Issue one bounded personal credential and return its proof once. */
+        post: operations["credentials_personal_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/personal/{credential_uuid}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Idempotently revoke an owned personal credential. */
+        post: operations["credentials_personal_revoke_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/personal/{credential_uuid}/rotate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Issue a replacement and revoke the selected old credential. */
+        post: operations["credentials_personal_rotate_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/services/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List safe service-principal admission metadata. */
+        get: operations["credentials_services_retrieve"];
+        put?: never;
+        /** @description Register a native cloud service identity admission. */
+        post: operations["credentials_services_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/services/{credential_uuid}/disable/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Disable admission while retaining its audit identity. */
+        post: operations["credentials_services_disable_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/services/principals/{principal_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply lifecycle or contact changes without transferring identity. */
+        post: operations["credentials_services_principals_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -651,6 +1750,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ctf/challenges/{challenge_id}/submissions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Return one page of own attempts, or 404/403/503 per challenge and admission policy.
+         *
+         *     ``history_visible`` carries the challenge event's setting; when it is off
+         *     the page has no rows and a zero total (CTF-1305).
+         */
+        get: operations["ctf_challenges_submissions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ctf/challenges/{challenge_id}/submit/": {
         parameters: {
             query?: never;
@@ -668,6 +1789,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ctf/communications/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page authorized campaigns beneath one explicit native parent. */
+        get: operations["ctf_communications_list"];
+        put?: never;
+        /** @description Create an immutable draft under the selected parent and live request proof. */
+        post: operations["ctf_communications_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read the campaign projection after complete current target admission. */
+        get: operations["ctf_communications_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/activity/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the body-free campaign timeline under current target authority. */
+        get: operations["ctf_communications_activity_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/cancel/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancel unclaimed campaign work under current communication authority. */
+        post: operations["ctf_communications_cancel_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/delivery/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page admitted delivery state grouped by occurrence, event and channel. */
+        get: operations["ctf_communications_delivery_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/preview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Preview the reviewed revision and current audience without creating delivery work. */
+        get: operations["ctf_communications_preview_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/recipients/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Page minimal recipient state for one admitted occurrence and target event. */
+        get: operations["ctf_communications_recipients_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/release/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Release a reviewed revision now or retain its scheduled declaration. */
+        post: operations["ctf_communications_release_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/{campaign_id}/revisions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Append a validated message revision to the admitted campaign. */
+        post: operations["ctf_communications_revisions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/target-options/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List current communication parents and events under the request credential. */
+        get: operations["ctf_communications_target_options_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/communications/targets/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Project authorized workspace targets through the shared discovery helper. */
+        get: operations["ctf_communications_targets_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/content-images/{image_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the verified bytes, or 404 for any image the actor cannot read. */
+        get: operations["ctf_content_images_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ctf/events/": {
         parameters: {
             query?: never;
@@ -678,22 +2004,18 @@ export interface paths {
         /**
          * @description Return the events the actor may administer (authority-aware, bounded).
          *
-         *     A platform administrator sees all live events; an ordinary organizer sees
-         *     owned plus live staff-assigned events. Search/status/owner/ordering are
-         *     allowlisted data filters; the admin path is bounded to the canonical page
-         *     size. The v1 ``{"events": [...]}`` envelope is unchanged (ADR-040).
+         *     Every row and aggregate count uses the same live event-read policy.
+         *     Search/status/stable-owner/ordering are allowlisted data filters. Bounded
+         *     pages include continuation and counts for the complete readable result.
          */
         get: operations["ctf_events_list"];
         put?: never;
         /**
          * @description Create an event from the request body.
          *
-         *     Creation is organizer authority, never the platform-admin override
-         *     (ADR-052): a new event has no existing event on which to resolve override
-         *     authority, and creation makes the actor ``created_by``. The list GET is
-         *     admitted for organizers or platform admins, but POST requires a genuine
-         *     CTF organizer, so a pure superuser cannot create an event and acquire
-         *     ownership.
+         *     The selected existing account parent is the authorization target. Human
+         *     and service administrators use the same principal policy; creator
+         *     attribution is separate from event ownership.
          */
         post: operations["ctf_events_create"];
         delete?: never;
@@ -807,6 +2129,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ctf/events/{event_id}/content-images/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return every image row of the event, newest source first. */
+        get: operations["ctf_events_content_images_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ctf/events/{event_id}/content/refresh/": {
         parameters: {
             query?: never;
@@ -824,25 +2163,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return the per-event custom template, or 404 when using the default. */
-        get: operations["ctf_events_email_templates_retrieve"];
-        /** @description Create or update the per-event custom template from the request body. */
-        put: operations["ctf_events_email_templates_update"];
-        post?: never;
-        /** @description Soft-delete the per-event template, reverting to the platform default. */
-        delete: operations["ctf_events_email_templates_destroy"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ctf/events/{event_id}/force-delete/": {
         parameters: {
             query?: never;
@@ -854,23 +2174,6 @@ export interface paths {
         put?: never;
         /** @description Validate the confirmation name and force-delete the event. */
         post: operations["ctf_events_force_delete_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ctf/events/{event_id}/invitations/send/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Rate-limit, enforce ownership, then queue the invitation emails. */
-        post: operations["ctf_events_invitations_send_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -894,18 +2197,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/events/{event_id}/notifications/": {
+    "/api/v1/ctf/events/{event_id}/organizer-alerts/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description Return the notifications for an owned event, newest first. */
-        get: operations["ctf_events_notifications_retrieve"];
+        /** @description Return one page of the current organizer's alerts and inbox-wide counts. */
+        get: operations["ctf_organizer_alert_inbox_list"];
         put?: never;
-        /** @description Send an announcement to an owned event from the request body. */
-        post: operations["ctf_events_notifications_create"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return one alert from the authorized organizer inbox. */
+        get: operations["ctf_organizer_alert_inbox_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/dismiss/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Hide an organizer alert from the default view without reading it. */
+        post: operations["ctf_events_organizer_alerts_dismiss_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/read/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Record an explicit, idempotent organizer read. */
+        post: operations["ctf_events_organizer_alerts_read_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -923,6 +2276,23 @@ export interface paths {
         get: operations["ctf_organizer_scoreboard"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/ownership/transfer/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Promote a current co-organizer to owner; the previous owner stays a co-organizer. */
+        post: operations["ctf_events_ownership_transfer_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -987,6 +2357,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ctf/events/{event_id}/principal-participants/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Admit an existing service principal into one event. */
+        post: operations["ctf_events_principal_participants_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ctf/events/{event_id}/ranges/": {
         parameters: {
             query?: never;
@@ -1015,6 +2402,23 @@ export interface paths {
         put?: never;
         /** @description Enqueue (or coalesce onto) a background spin-up task and return 202 immediately. */
         post: operations["ctf_events_ranges_provision_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/registration-requests/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the bounded pending queue for one authorized event. */
+        get: operations["ctf_events_registration_requests_retrieve"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1072,7 +2476,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/events/{event_id}/staff/": {
+    "/api/v1/ctf/events/{event_id}/staff-members/": {
         parameters: {
             query?: never;
             header?: never;
@@ -1080,17 +2484,17 @@ export interface paths {
             cookie?: never;
         };
         /** @description Return the event's staff assignments (owner-only). */
-        get: operations["ctf_events_staff_retrieve"];
+        get: operations["ctf_events_staff_members_retrieve"];
         put?: never;
-        /** @description Assign (or re-role) a staff member by email. */
-        post: operations["ctf_events_staff_create"];
+        /** @description Assign (or re-role) a staff member by canonical principal UUID. */
+        post: operations["ctf_events_staff_members_create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/events/{event_id}/staff/{user_id}/": {
+    "/api/v1/ctf/events/{event_id}/staff-members/{principal_uuid}/": {
         parameters: {
             query?: never;
             header?: never;
@@ -1101,7 +2505,24 @@ export interface paths {
         put?: never;
         post?: never;
         /** @description Remove the assignment; the user keeps their platform account. */
-        delete: operations["ctf_events_staff_destroy"];
+        delete: operations["ctf_events_staff_members_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/submissions/search/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Authorize the event, validate the filters, and return one page of rows. */
+        post: operations["ctf_events_submissions_search_create"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1135,23 +2556,6 @@ export interface paths {
         put?: never;
         /** @description Reschedule the task to now; the scheduler executes it on its next poll. */
         post: operations["ctf_events_tasks_run_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ctf/events/{event_id}/transfer-ownership/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Promote a current co-organizer to owner; the previous owner stays a co-organizer. */
-        post: operations["ctf_events_transfer_ownership_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1244,23 +2648,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/me/announcements/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return sent announcements, newest first. */
-        get: operations["ctf_me_announcements_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ctf/me/briefing/": {
         parameters: {
             query?: never;
@@ -1312,6 +2699,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ctf/me/content-images/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return ready copies of images in content the participant can read now. */
+        get: operations["ctf_me_content_images_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ctf/me/event/": {
         parameters: {
             query?: never;
@@ -1321,6 +2725,108 @@ export interface paths {
         };
         /** @description Return the current-event projection, or 404 when there is none. */
         get: operations["ctf_me_event_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/me/events/{event_id}/communications/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List retained messages for the current participant and event. */
+        get: operations["ctf_communication_inbox_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Fetch one message within the authorized participant inbox. */
+        get: operations["ctf_me_events_communications_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/acknowledge/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Record acknowledgement under the pinned message policy. */
+        post: operations["ctf_me_events_communications_acknowledge_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/dismiss/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Hide a message from the default view without reading or acknowledging it. */
+        post: operations["ctf_me_events_communications_dismiss_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/read/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Record an explicit, idempotent read interaction. */
+        post: operations["ctf_me_events_communications_read_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/me/events/{event_id}/participant/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the current-event projection for the authenticated principal. */
+        get: operations["ctf_me_events_participant_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1366,7 +2872,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Update display name and/or affiliation; omitted fields stay put. */
+        /** @description Update display name, affiliation, and/or time zone; omitted fields stay put. */
         patch: operations["ctf_me_profile_partial_update"];
         trace?: never;
     };
@@ -1464,7 +2970,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Invalidate the old invite code and return the new one. */
+        /**
+         * @description Invalidate the old invite code and return the new one.
+         *
+         *     An empty body keeps the current settings. ``single_use`` and
+         *     ``expires_in_seconds`` are optional; an omitted field keeps its value.
+         */
         post: operations["ctf_me_team_regenerate_code_create"];
         delete?: never;
         options?: never;
@@ -1534,40 +3045,6 @@ export interface paths {
         put?: never;
         /** @description Validate, apply, and audit the self-rename; return the fresh profile. */
         post: operations["ctf_me_username_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ctf/notifications/{notification_id}/cancel-schedule/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Revert the notification to draft and cancel its scheduler task. */
-        post: operations["ctf_notifications_cancel_schedule_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ctf/notifications/{notification_id}/send/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Resolve the notification, enforce ownership, then send it. */
-        post: operations["ctf_notifications_send_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1832,26 +3309,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/participants/{participant_id}/resend-invite/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * @deprecated
-         * @description Rate-limit, enforce ownership, then resend non-secret login information.
-         */
-        post: operations["ctf_participants_resend_invite_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ctf/participants/{participant_id}/role/": {
         parameters: {
             query?: never;
@@ -1937,26 +3394,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/range/access/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * @deprecated
-         * @description Return the Guacamole RDP endpoint pointer (deprecated; see class docstring).
-         */
-        post: operations["ctf_range_access_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ctf/range/status/": {
         parameters: {
             query?: never;
@@ -1991,7 +3428,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/scenarios/": {
+    "/api/v1/ctf/registration-requests/{request_id}/disposition/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Validate authority and apply exactly one terminal disposition. */
+        post: operations["ctf_registration_requests_disposition_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/scenario-options/": {
         parameters: {
             query?: never;
             header?: never;
@@ -1999,7 +3453,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description Return scenario id/name pairs from the CMS registry. */
-        get: operations["ctf_scenarios_retrieve"];
+        get: operations["ctf_scenario_options_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2015,10 +3469,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return the active participant's own submission history. */
+        /**
+         * @description Return the admitted participant's own submissions, newest first.
+         *
+         *     The rows are empty when the event turns participant history off (CTF-1305).
+         */
         get: operations["ctf_submissions_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/teams/{team_id}/captain/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Authorize the event and assign the requested teammate as captain. */
+        post: operations["ctf_teams_captain_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2110,6 +3585,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-control/files/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return scoped metadata without signed downloads or material. */
+        get: operations["api_v1_mission_control_files_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-control/files/{file_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Use the actual asset's owning scope, never a caller-supplied parent. */
+        delete: operations["api_v1_mission_control_files_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-control/files/upload/cancel/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Keep exact capability cleanup evidence after cancellation. */
+        post: operations["api_v1_mission_control_file_upload_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-control/files/upload/complete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Return metadata for the installed immutable version. */
+        post: operations["api_v1_mission_control_file_upload_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-control/files/upload/initiate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Issue the existing bounded upload capability for a file asset. */
+        post: operations["api_v1_mission_control_file_upload_initiate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-control/guacamole/bootstrap/{request_id}/": {
         parameters: {
             query?: never;
@@ -2172,6 +3732,23 @@ export interface paths {
         put?: never;
         /** @description Queue an SSH bootstrap request for a range instance. */
         post: operations["api_v1_mission_control_guacamole_ssh_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-control/launch-workspaces/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return active workspaces admitted by exact launch-range policy. */
+        get: operations["api_v1_mission_control_launch_workspaces_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2263,6 +3840,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-control/range/{request_id}/cleanup-outcome/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the cleanup outcome for the owned range's request_id. */
+        get: operations["api_v1_mission_control_range_cleanup_outcome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-control/range/{request_id}/raes/operation-receipts/": {
         parameters: {
             query?: never;
@@ -2289,40 +3883,6 @@ export interface paths {
         };
         /** @description Return newest-first redacted records for the owned range's request_id. */
         get: operations["api_v1_mission_control_raes_operation_status_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return newest-first redacted records for the owned range's request_id. */
-        get: operations["api_v1_mission_control_raes_participant_implementations_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return newest-first redacted records for the owned range's request_id. */
-        get: operations["api_v1_mission_control_raes_participant_runtimes_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2552,40 +4112,231 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/": {
+    "/api/v1/organizations/{target_uuid}/authorization/operations/{operation_uuid}/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description List an organization's workspaces or create a new one (org-admin authority). */
-        get: operations["api_v1_workspaces_list"];
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        get: operations["organizations_authorization_operations_retrieve"];
         put?: never;
-        /** @description List an organization's workspaces or create a new one (org-admin authority). */
-        post: operations["api_v1_workspaces_create"];
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        post: operations["organizations_authorization_operations_create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspace_uuid}/": {
+    "/api/v1/organizations/{target_uuid}/memberships/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description Read a workspace's administrative detail or rename it (workspace role seam). */
-        get: operations["api_v1_workspace_detail"];
+        /** @description Authorize the exact parent for both principal kinds and direct roster operations. */
+        get: operations["organizations_memberships_retrieve"];
         put?: never;
-        post?: never;
+        /** @description Authorize the exact parent for both principal kinds and direct roster operations. */
+        post: operations["organizations_memberships_create"];
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Read a workspace's administrative detail or rename it (workspace role seam). */
-        patch: operations["api_v1_workspace_rename"];
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{target_uuid}/memberships/{principal_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Remove a membership fact, preserving independently recorded ownership. */
+        delete: operations["organizations_memberships_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/direct-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change one direct principal or group action assignment. */
+        post: operations["workspaces_authorization_direct_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/groups/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create display metadata at an exact account or organization. */
+        get: operations["workspaces_authorization_groups_list"];
+        put?: never;
+        /** @description List or create display metadata at an exact account or organization. */
+        post: operations["workspaces_authorization_groups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/groups/{group_uuid}/memberships/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply an exact-principal group membership through the durable journal. */
+        post: operations["workspaces_authorization_groups_memberships_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/operations/{operation_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        get: operations["workspaces_authorization_operations_retrieve"];
+        put?: never;
+        /** @description Inspect or explicitly reconcile a scoped durable mutation. */
+        post: operations["workspaces_authorization_operations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/policies/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List or create scoped display-only policy identities. */
+        get: operations["workspaces_authorization_policies_list"];
+        put?: never;
+        /** @description List or create scoped display-only policy identities. */
+        post: operations["workspaces_authorization_policies_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/policies/{policy_uuid}/actions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Change a custom policy's exact action assignment. */
+        post: operations["workspaces_authorization_policies_actions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/policies/{policy_uuid}/assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a scoped custom policy assignment through the durable journal. */
+        post: operations["workspaces_authorization_policies_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/authorization/predefined-assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply a catalog administrator policy at its matching scope. */
+        post: operations["workspaces_authorization_predefined_assignments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/memberships/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Authorize the exact parent for both principal kinds and direct roster operations. */
+        get: operations["workspaces_memberships_retrieve"];
+        put?: never;
+        /** @description Authorize the exact parent for both principal kinds and direct roster operations. */
+        post: operations["workspaces_memberships_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{target_uuid}/memberships/{principal_uuid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Remove a membership fact, preserving independently recorded ownership. */
+        delete: operations["workspaces_memberships_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/workspaces/{workspace_uuid}/archive/": {
@@ -2597,7 +4348,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Archive a workspace (reversible soft-state marker). */
+        /** @description Archive the exact workspace while retaining the owning lifecycle safeguards. */
         post: operations["api_v1_workspace_archive"];
         delete?: never;
         options?: never;
@@ -2613,7 +4364,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Set the network egress policy of a workspace (owner/admin, PLAT-238, #1945). */
+        /** @description Apply the validated egress policy through the owning workspace service. */
         put: operations["api_v1_workspace_set_egress_policy"];
         post?: never;
         delete?: never;
@@ -2622,25 +4373,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspace_uuid}/invitations/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description List invitation projections visible to the authorized actor. */
-        get: operations["api_v1_workspace_invitations_list"];
-        put?: never;
-        /** @description Issue and deliver one current workspace invitation. */
-        post: operations["api_v1_workspace_invitations_issue"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/resend/": {
+    "/api/v1/workspaces/{workspace_uuid}/owners/": {
         parameters: {
             query?: never;
             header?: never;
@@ -2649,15 +4382,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Rotate and resend one authorized current invitation. */
-        post: operations["api_v1_workspace_invitations_resend"];
+        /** @description Grant a resource ownership fact, without assigning policy or membership. */
+        post: operations["workspaces_owners_create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/revoke/": {
+    "/api/v1/workspaces/{workspace_uuid}/owners/{principal_uuid}/": {
         parameters: {
             query?: never;
             header?: never;
@@ -2665,96 +4398,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        /** @description Revoke one authorized current invitation. */
-        post: operations["api_v1_workspace_invitations_revoke"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_uuid}/membership/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Read the caller's own effective membership. */
-        get: operations["api_v1_workspace_membership_self"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_uuid}/memberships/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Read the roster or add an existing active account. */
-        get: operations["api_v1_workspace_memberships_list"];
-        put?: never;
-        /** @description Read the roster or add an existing active account. */
-        post: operations["api_v1_workspace_memberships_add"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/remove/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Remove another workspace member. */
-        post: operations["api_v1_workspace_memberships_remove"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/role/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Change one membership's role. */
-        post: operations["api_v1_workspace_memberships_change_role"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{workspace_uuid}/memberships/leave/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Remove the caller's own workspace membership. */
-        post: operations["api_v1_workspace_memberships_leave"];
-        delete?: never;
+        /** @description Remove a resource owner while preserving the last-owner invariant. */
+        delete: operations["workspaces_owners_destroy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2767,16 +4414,44 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description Read a workspace's resource quota usage and recent decisions (owner/admin, PLAT-239).
-         *
-         *     Read-only. Usage against configured limits and the recent quota decisions let
-         *     an administrator see when and why a cap applied. Quota *policy* is authored
-         *     only through the superuser-only Django-admin escape hatch, never here.
-         */
+        /** @description Expose the same bounded quota projection to authorized humans/services. */
         get: operations["api_v1_workspace_quota"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_uuid}/quota-policy/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Apply a validated quota policy under current workspace administration authority. */
+        put: operations["workspaces_quota_policy_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_uuid}/rename/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Rename the admitted workspace with the validated declaration and request audit. */
+        post: operations["workspaces_rename_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2792,7 +4467,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Restore an archived workspace. */
+        /** @description Restore the exact workspace under its persisted account ancestry. */
         post: operations["api_v1_workspace_restore"];
         delete?: never;
         options?: never;
@@ -2800,46 +4475,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspace_uuid}/transfer/": {
+    "/api/v1/workspaces/authorization/catalog/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** @description Transfer workspace ownership to an existing member (owner-only). */
-        post: operations["api_v1_workspace_transfer_ownership"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/context/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * @description Read the caller's own organization/workspace context for the admin console.
-         *
-         *     A side-effect-free projection of the caller's existing workspace memberships
-         *     (organization, workspace, role, and role-permitted operations), used by the
-         *     ``/administer`` organization console shell and switcher (ADR-046-R11, #1938).
-         *
-         *     Staff-session only and deliberately **not** token-capable: the bearer-first,
-         *     fail-closed authentication ordering parses an invalid token before session
-         *     fallback, and ``IsStaffSession`` rejects any valid platform token (including
-         *     one owned by a staff user). Staff admission and workspace authority stay
-         *     additive -- staff admits the console, but each child resource endpoint still
-         *     reauthorizes its own workspace operation. The read never creates or repairs
-         *     tenancy state, so a staff caller with no membership receives an empty page.
-         */
-        get: operations["api_v1_workspaces_principal_context"];
+        /** @description Expose the closed action vocabulary to authenticated callers. */
+        get: operations["workspaces_authorization_catalog_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2848,79 +4492,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/organizations/": {
+    "/api/v1/workspaces/authorization/predefined-catalog/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description List the organizations the caller may administer (ADR-048 authority).
-         *
-         *     Session-only, like the profile detail view. The list is the authority-owned
-         *     discovery source for the settings surface: a superuser sees every
-         *     organization, every other actor sees only the organizations it holds an
-         *     ``admin`` membership in, and workspace reachability is never used. A caller
-         *     who administers none receives an empty page.
-         */
-        get: operations["api_v1_organizations_administrable_list"];
+        /** @description Expose immutable predefined policy definitions to authenticated callers. */
+        get: operations["workspaces_authorization_predefined_catalog_list"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/organizations/{organization_uuid}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * @description Read or partially update an organization profile, keyed by public UUID.
-         *
-         *     Session-only and authorized by the ADR-048 organization-admin seam (or a
-         *     Django superuser override) inside ``workspaces.services``; a platform token
-         *     principal is refused by ``IsAuthenticatedSession``. A missing organization,
-         *     an organization outside the actor's authority, and insufficient authority
-         *     all return the same opaque 403 so the endpoint is not a tenant-enumeration
-         *     oracle.
-         */
-        get: operations["api_v1_organization_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * @description Read or partially update an organization profile, keyed by public UUID.
-         *
-         *     Session-only and authorized by the ADR-048 organization-admin seam (or a
-         *     Django superuser override) inside ``workspaces.services``; a platform token
-         *     principal is refused by ``IsAuthenticatedSession``. A missing organization,
-         *     an organization outside the actor's authority, and insufficient authority
-         *     all return the same opaque 403 so the endpoint is not a tenant-enumeration
-         *     oracle.
-         */
-        patch: operations["api_v1_organization_update"];
         trace?: never;
     };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Closed account declaration with an explicit individual principal. */
+        AccountCommand: {
+            kind: components["schemas"]["AccountCommandKindEnum"];
+            name: string;
+            /** Format: uuid */
+            individual_principal_uuid?: string;
+            /** Format: uuid */
+            publication_receipt?: string;
+        };
+        /**
+         * @description * `individual` - individual
+         *     * `team` - team
+         *     * `enterprise` - enterprise
+         * @enum {string}
+         */
+        AccountCommandKindEnum: "individual" | "team" | "enterprise";
+        /** @description Add one active principal without inferring a group or role. */
+        AccountMemberCommand: {
+            /** Format: uuid */
+            principal_uuid: string;
+            principal_kind: components["schemas"]["PrincipalKindEnum"];
+        };
+        /** @description Membership collection counted after the parent policy check. */
+        AccountMemberPage: {
+            readonly count: number;
+            readonly results: components["schemas"]["AccountMemberView"][];
+        };
+        /** @description Public membership identity without contact or policy fields. */
+        AccountMemberView: {
+            /** Format: uuid */
+            readonly principal_uuid: string;
+        };
+        /** @description Filtered count and one authorized page. */
+        AccountPage: {
+            readonly count: number;
+            readonly results: components["schemas"]["AccountView"][];
+        };
+        /** @description Current display scope and policy hints, never authorization credentials. */
+        AccountPrincipalContext: {
+            /** Format: uuid */
+            readonly principal_uuid: string;
+            readonly principal_kind: string;
+            readonly accounts: components["schemas"]["AccountPage"];
+            readonly individual_account: components["schemas"]["AccountView"] | null;
+            readonly installation_actions: string[];
+            readonly has_descendant_scopes: boolean;
+        };
+        /** @description Public account fields; internal database IDs never cross the API. */
+        AccountView: {
+            /** Format: uuid */
+            readonly uuid: string;
+            readonly kind: string;
+            readonly name: string;
+        };
+        /**
+         * @description * `none` - none
+         *     * `read` - read
+         *     * `explicit` - explicit
+         * @enum {string}
+         */
+        AcknowledgementPolicyEnum: "none" | "read" | "explicit";
         /**
          * @description * `user` - User
          *     * `apikey` - API Key
          *     * `system` - System
          *     * `cognito` - Cognito
+         *     * `principal` - Principal
          * @enum {string}
          */
-        ActorTypeEnum: "user" | "apikey" | "system" | "cognito";
+        ActorTypeEnum: "user" | "apikey" | "system" | "cognito" | "principal";
+        /** @description Select existing authority without returning its private cloud configuration. */
+        AdapterGrantView: {
+            /** Format: uuid */
+            id: string;
+            active: boolean;
+            /** Format: date-time */
+            verified_at: string | null;
+        };
         /** @description Only an existing grant and the closed versioned manifest enter installation. */
         AdapterInstall: {
             /** Format: uuid */
@@ -2929,8 +4599,15 @@ export interface components {
         };
         /** @description Lifecycle changes retain immutable registration and cleanup references. */
         AdapterState: {
-            state: components["schemas"]["StateEnum"];
+            state: components["schemas"]["AdapterStateStateEnum"];
         };
+        /**
+         * @description * `enabled` - enabled
+         *     * `disabled` - disabled
+         *     * `retired` - retired
+         * @enum {string}
+         */
+        AdapterStateStateEnum: "enabled" | "disabled" | "retired";
         /** @description Private administrative detail, never a public discovery/catalog response. */
         AdapterView: {
             /** Format: uuid */
@@ -2941,41 +4618,6 @@ export interface components {
             manifest_digest: string;
             manifest: unknown;
             state: string;
-        };
-        /** @description Add-existing-account command. */
-        AddWorkspaceMember: {
-            /** Format: email */
-            email: string;
-            role: components["schemas"]["WorkspaceRoleEnum"];
-        };
-        /**
-         * @description Read-only detail view: list fields plus role provenance and group names.
-         *
-         *     ``groups`` are Django role group names (e.g. "CTF Organizer"), never the
-         *     provider group claims captured on the profile.
-         */
-        AdminUserDetail: {
-            readonly id: number;
-            readonly username: string;
-            /** Format: email */
-            readonly email: string;
-            readonly display_name: string;
-            readonly is_active: boolean;
-            readonly is_staff: boolean;
-            readonly is_superuser: boolean;
-            readonly user_type: string;
-            readonly account_origin: string;
-            readonly is_ctf_organizer: boolean;
-            readonly is_deleted: boolean;
-            /** Format: date-time */
-            readonly date_joined: string;
-            /** Format: date-time */
-            readonly last_login: string | null;
-            readonly organizer_grant_source: string;
-            readonly must_change_password: boolean;
-            readonly groups: string[];
-            readonly lifecycle_state: string;
-            readonly available_actions: string[];
         };
         /**
          * @description Read-only summary of a user for the Administer list.
@@ -3000,6 +4642,35 @@ export interface components {
             readonly date_joined: string;
             /** Format: date-time */
             readonly last_login: string | null;
+        };
+        /** @description An independently authorized scope and non-secret routing ancestry. */
+        AdministrationScope: {
+            readonly kind: components["schemas"]["AdministrationScopeKindEnum"];
+            /** Format: uuid */
+            readonly uuid: string;
+            readonly name: string;
+            /** Format: uuid */
+            readonly account_uuid: string;
+            /** Format: uuid */
+            readonly organization_uuid: string;
+            readonly is_default: boolean;
+        };
+        /**
+         * @description * `organization` - organization
+         *     * `workspace` - workspace
+         * @enum {string}
+         */
+        AdministrationScopeKindEnum: "organization" | "workspace";
+        /** @description Bounded policy-filtered scope discovery page for administration clients. */
+        AdministrationScopePage: {
+            readonly count: number;
+            readonly results: components["schemas"]["AdministrationScope"][];
+        };
+        /** @description Validate admission of one existing service principal into an event. */
+        AdmitPrincipalParticipant: {
+            /** Format: uuid */
+            principal_uuid: string;
+            name: string;
         };
         /** @description One entry from ``cms.services.list_agents`` (``_agent_projection_dict``). */
         AgentListItem: {
@@ -3033,6 +4704,36 @@ export interface components {
          * @enum {string}
          */
         AgentTypeEnum: "xdr" | "xdr_collector" | "cloud_identity_engine";
+        /** @description Solve rate against point value for one challenge. */
+        AnalyticsChallenge: {
+            name: string;
+            points: number;
+            solves: number;
+            attempts: number;
+            /** Format: double */
+            solve_rate: number;
+        };
+        /** @description Cohort activity, attempt breadth, and hint use. */
+        AnalyticsEngagement: {
+            registered: number;
+            active: number;
+            with_submissions: number;
+            /** Format: double */
+            avg_challenges_attempted: number;
+            hints_used: number;
+        };
+        /** @description One fixed-width score histogram bucket. */
+        AnalyticsScoreBucket: {
+            to: number;
+            count: number;
+            from: number;
+        };
+        /** @description Correct solves in one hour of the event. */
+        AnalyticsSolvePoint: {
+            /** Format: date-time */
+            hour: string | null;
+            solves: number;
+        };
         /**
          * @description Schema-only component for the canonical platform API error envelope.
          *
@@ -3078,6 +4779,8 @@ export interface components {
             readonly action: string;
             readonly actor_type: components["schemas"]["ActorTypeEnum"];
             readonly actor_id: number | null;
+            /** Format: uuid */
+            readonly actor_principal_uuid: string | null;
             /** Format: date-time */
             readonly timestamp: string;
             readonly previous_state: unknown;
@@ -3088,6 +4791,53 @@ export interface components {
             readonly user_agent: string;
             readonly request_id: string;
         };
+        /** @description One closed action-catalog entry. */
+        AuthorizationAction: {
+            readonly code: string;
+            readonly target_type: string;
+            readonly administrative: boolean;
+            readonly delegable: boolean;
+            readonly principal_kinds: string[];
+        };
+        /**
+         * @description * `principal` - principal
+         *     * `group` - group
+         * @enum {string}
+         */
+        AuthorizationAssignmentSubjectKindEnum: "principal" | "group";
+        /** @description UUID-only group/policy display metadata. */
+        AuthorizationMetadata: {
+            /** Format: uuid */
+            readonly uuid: string;
+            readonly name: string;
+            readonly description: string;
+            readonly predefined_code: string;
+            readonly is_active: boolean;
+        };
+        /** @description Bounded durable-operation projection. */
+        AuthorizationMutation: {
+            /** Format: uuid */
+            readonly operation_id: string;
+            readonly state: components["schemas"]["AuthorizationOperationStateEnum"];
+        };
+        /** @description Bounded operation-status projection with no provider payload. */
+        AuthorizationOperation: {
+            /** Format: uuid */
+            readonly uuid: string;
+            readonly relationship_kind: components["schemas"]["RelationshipKindEnum"];
+            readonly action: string;
+            readonly effect: components["schemas"]["EffectEnum"];
+            readonly state: components["schemas"]["AuthorizationOperationStateEnum"];
+            readonly outcome_reason: string;
+        };
+        /**
+         * @description * `requested` - requested
+         *     * `confirmed` - confirmed
+         *     * `denied` - denied
+         *     * `unresolved` - unresolved
+         * @enum {string}
+         */
+        AuthorizationOperationStateEnum: "requested" | "confirmed" | "denied" | "unresolved";
         /** @description One organizer-granted award row (CTF-204). */
         Award: {
             readonly id: string;
@@ -3105,6 +4855,8 @@ export interface components {
             points: number;
             reason: string;
         };
+        /** @enum {unknown} */
+        BlankEnum: "";
         /** @description Top-level SPA bootstrap payload. */
         Bootstrap: {
             principal: components["schemas"]["BootstrapPrincipal"];
@@ -3126,6 +4878,12 @@ export interface components {
             can_view_users: boolean;
             can_change_users: boolean;
             can_delete_users: boolean;
+            can_manage_adapters?: boolean;
+            can_administer_accounts: boolean;
+            can_administer_platform: boolean;
+            can_read_audit: boolean;
+            can_inspect_operations: boolean;
+            can_manage_lease_policy: boolean;
         };
         /** @description Authenticated principal summary for the SPA shell. */
         BootstrapPrincipal: {
@@ -3135,6 +4893,11 @@ export interface components {
             is_authenticated: boolean;
             is_staff: boolean;
             is_superuser: boolean;
+        };
+        /** @description A bounded page; offset advances across authorized workspace candidates. */
+        CampaignList: {
+            results: components["schemas"]["CommunicationCampaignSummary"][];
+            next_offset: number | null;
         };
         /**
          * @description Read-only catalog entry projection for the CMS catalog API.
@@ -3152,6 +4915,26 @@ export interface components {
             readonly staff_only: boolean;
             readonly launchable: boolean;
             readonly raes: components["schemas"]["RaesCatalogFields"] | null;
+        };
+        /** @description One of the requesting participant's own attempts on one challenge (CTF-1305). */
+        ChallengeAttempt: {
+            readonly id: string;
+            readonly is_correct: boolean;
+            readonly points_awarded: number;
+            readonly attempt_number: number;
+            /** Format: date-time */
+            readonly submitted_at: string | null;
+            /** @description The participant's own stored submitted value */
+            readonly submitted_flag: string;
+        };
+        /** @description One page of own attempts on one challenge, the total count, and the challenge event's setting. */
+        ChallengeAttemptListResponse: {
+            readonly submissions: components["schemas"]["ChallengeAttempt"][];
+            readonly total: number;
+            readonly page: number;
+            readonly next_page: number | null;
+            /** @description Whether the challenge's event lets participants see their own history */
+            readonly history_visible: boolean;
         };
         /** @description Target-instance connection info, surfaced only when the range is ready. */
         ChallengeConnectionInfo: {
@@ -3190,6 +4973,11 @@ export interface components {
             readonly display_name: string;
             readonly file_size_bytes: number;
             readonly file_size_display: string;
+        };
+        /** @description The first solver shown in challenge statistics (display name only). */
+        ChallengeFirstBlood: {
+            readonly participant_name: string;
+            readonly time: string;
         };
         /** @description Organizer-facing hint projection (full text is exposed). */
         ChallengeHint: {
@@ -3233,6 +5021,20 @@ export interface components {
             readonly count: number;
             readonly own_rating: number | null;
             readonly public: boolean;
+        };
+        /**
+         * @description Per-challenge statistics shared by the participant and organizer detail (CTF-407).
+         *
+         *     Organizers always receive this. Participants receive it only when the event
+         *     enables it; otherwise the challenge detail carries ``statistics: null``.
+         */
+        ChallengeStatistics: {
+            readonly challenge_id: string;
+            readonly total_attempts: number;
+            readonly solve_count: number;
+            /** Format: double */
+            readonly solve_rate: number;
+            readonly first_blood: components["schemas"]["ChallengeFirstBlood"] | null;
         };
         /** @description List projection of one challenge for an event. */
         ChallengeSummary: {
@@ -3282,10 +5084,12 @@ export interface components {
             topics?: string[];
             next_challenge?: string | null;
         };
-        /** @description Closed role-change command. */
-        ChangeWorkspaceMemberRole: {
-            role: components["schemas"]["WorkspaceRoleEnum"];
-        };
+        /**
+         * @description * `in_app` - in_app
+         *     * `email` - email
+         * @enum {string}
+         */
+        ChannelsEnum: "in_app" | "email";
         /** @description Defer or cancel the pending automated range cleanup (CTF-1003). */
         CleanupControlRequest: {
             action: components["schemas"]["CleanupControlRequestActionEnum"];
@@ -3297,24 +5101,581 @@ export interface components {
          * @enum {string}
          */
         CleanupControlRequestActionEnum: "defer" | "cancel";
+        /** @description One retained cleanup obligation (#2086, ADR-063-R4). */
+        CleanupObligation: {
+            code: string;
+            detail: string;
+        };
+        /** @description The campaign timeline; ``truncated`` reports the row bound. */
+        CommunicationActivity: {
+            readonly entries: components["schemas"]["CommunicationActivityEntry"][];
+            readonly truncated: boolean;
+        };
+        /** @description One body-free timeline entry. */
+        CommunicationActivityEntry: {
+            readonly kind: components["schemas"]["CommunicationActivityEntryKindEnum"];
+            /** Format: date-time */
+            readonly at: string;
+            readonly actor: components["schemas"]["CommunicationActor"] | null;
+            readonly revision_number: number | null;
+            /** Format: uuid */
+            readonly intent_id: string | null;
+            readonly status: string | null;
+            /** Format: date-time */
+            readonly due_at: string | null;
+        };
+        /**
+         * @description * `created` - created
+         *     * `revised` - revised
+         *     * `scheduled` - scheduled
+         *     * `released` - released
+         *     * `expired` - expired
+         *     * `fenced` - fenced
+         *     * `cancelled` - cancelled
+         * @enum {string}
+         */
+        CommunicationActivityEntryKindEnum: "created" | "revised" | "scheduled" | "released" | "expired" | "fenced" | "cancelled";
+        /** @description Display actor for a timeline entry. */
+        CommunicationActor: {
+            readonly label: string;
+            /** @description session | api_token | credential | scheduler */
+            readonly via: string;
+            /** Format: uuid */
+            readonly principal_uuid: string | null;
+        };
+        /** @description Closed audience variants; semantics remain in the domain contract. */
+        CommunicationAudience: {
+            kind: components["schemas"]["CommunicationAudienceKindEnum"];
+            participant_ids?: string[];
+            team_ids?: string[];
+            event_ids?: string[];
+        } & ({
+            kind: string & "participant";
+            participant_ids: string[];
+        } | {
+            kind: string & "participant_set";
+            participant_ids: string[];
+        } | {
+            kind: string & "team";
+            team_ids: string[];
+        } | {
+            kind: string & "event";
+            event_ids: string[];
+        } | {
+            kind: string & "multi_event";
+            event_ids: string[];
+        });
+        /**
+         * @description * `participant` - participant
+         *     * `participant_set` - participant_set
+         *     * `team` - team
+         *     * `event` - event
+         *     * `multi_event` - multi_event
+         * @enum {string}
+         */
+        CommunicationAudienceKindEnum: "participant" | "participant_set" | "team" | "event" | "multi_event";
+        /** @description Organizer-facing campaign summary; carries shape and counts, never recipients. */
+        CommunicationCampaignSummary: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly title: string;
+            readonly status: string;
+            readonly origin: string;
+            readonly channels: string[];
+            readonly acknowledgement_policy: string;
+            /** @description Return the number of events the campaign targets. */
+            readonly target_event_count: number;
+            readonly target_events: components["schemas"]["CommunicationTargetRef"][];
+            readonly latest_revision: components["schemas"]["CommunicationRevisionRef"] | null;
+            readonly trigger: components["schemas"]["CommunicationTriggerProjection"];
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        /** @description Whether a selected channel has a registered transport now. */
+        CommunicationChannelAvailability: {
+            readonly channel: string;
+            readonly available: boolean;
+        };
+        /** @description Delivery-command counts by truthful status for one channel. */
+        CommunicationChannelCounts: {
+            readonly channel: string;
+            readonly queued: number;
+            readonly claimed: number;
+            readonly retry_due: number;
+            readonly accepted: number;
+            readonly permanent_failure: number;
+            readonly cancelled: number;
+            readonly suppressed: number;
+            readonly expired: number;
+        };
+        /** @description Organizer authoring input; actor and provenance are always server derived. */
+        CommunicationCreate: {
+            subject: string;
+            body: string;
+            /** Format: uuid */
+            account?: string;
+            /** Format: uuid */
+            organization?: string;
+            /** Format: uuid */
+            workspace?: string;
+            title: string;
+            target_event_ids: string[];
+            audience_spec: components["schemas"]["CommunicationAudience"];
+            trigger_spec: components["schemas"]["CommunicationTrigger"];
+            channels: components["schemas"]["ChannelsEnum"][];
+            /** @default none */
+            acknowledgement_policy: components["schemas"]["AcknowledgementPolicyEnum"];
+        };
+        /** @description Per-event recipients, inbox receipts, and per-channel command counts. */
+        CommunicationDeliveryEvent: {
+            /** Format: uuid */
+            readonly event_id: string;
+            readonly name: string;
+            readonly recipients: number;
+            readonly inbox_available: number;
+            readonly read: number;
+            readonly acknowledged: number;
+            readonly channels: components["schemas"]["CommunicationChannelCounts"][];
+        };
+        /** @description One occurrence: admission state, release-task state, and delivery facts. */
+        CommunicationDeliveryOccurrence: {
+            /** Format: uuid */
+            readonly intent_id: string;
+            readonly status: string;
+            readonly trigger_kind: string;
+            readonly revision_number: number;
+            /** Format: date-time */
+            readonly due_at: string | null;
+            /** Format: date-time */
+            readonly released_at: string | null;
+            readonly schedule_status: string | null;
+            readonly delivery_state: components["schemas"]["DeliveryStateEnum"];
+            readonly events: components["schemas"]["CommunicationDeliveryEvent"][];
+            readonly totals: components["schemas"]["CommunicationDeliveryTotals"];
+        };
+        /** @description A bounded page of occurrences, newest first. */
+        CommunicationDeliveryReport: {
+            readonly results: components["schemas"]["CommunicationDeliveryOccurrence"][];
+            readonly next_offset: number | null;
+        };
+        /** @description Occurrence totals across all target events. */
+        CommunicationDeliveryTotals: {
+            readonly recipients: number;
+            readonly inbox_available: number;
+            readonly read: number;
+            readonly acknowledged: number;
+            readonly channels: components["schemas"]["CommunicationChannelCounts"][];
+        };
+        /** @description Actions with no caller-controlled state. */
+        CommunicationEmpty: Record<string, never>;
+        /**
+         * @description One inbox item for the requesting participant (never another's).
+         *
+         *     Bound to a ``RecipientSnapshot`` with its intent, revision, and receipt. The
+         *     encrypted delivery coordinate, the participant email, and every other
+         *     recipient are intentionally absent from the declared fields.
+         */
+        CommunicationInboxItem: {
+            /** Format: uuid */
+            readonly message_id: string;
+            readonly subject: string;
+            readonly body: string;
+            readonly content_profile: string;
+            readonly origin: string;
+            readonly acknowledgement_policy: string;
+            /** Format: date-time */
+            readonly read_at: string | null;
+            /** Format: date-time */
+            readonly acknowledged_at: string | null;
+            /** Format: date-time */
+            readonly dismissed_at: string | null;
+            /** @description True while the pinned policy still needs a read or an explicit acknowledgement */
+            readonly action_required: boolean;
+            /** Format: date-time */
+            readonly created_at: string | null;
+        };
+        /** @description Acceptance is distinct from channel delivery or participant interaction. */
+        CommunicationIntent: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly status: string;
+            /** Format: date-time */
+            readonly due_at: string | null;
+            /** Format: date-time */
+            readonly released_at: string | null;
+        };
+        /** @description A native target with explicit placement and display time zone. */
+        CommunicationNativeTargetEvent: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly status: string;
+            readonly event_timezone: string;
+            /** Format: date-time */
+            readonly event_start: string;
+            /** Format: date-time */
+            readonly event_end: string;
+            readonly parent: components["schemas"]["CommunicationParent"];
+        };
+        /** @description The exact direct placement of an authorized event. */
+        CommunicationParent: {
+            readonly kind: components["schemas"]["HierarchyParentKindEnum"];
+            /** Format: uuid */
+            readonly id: string;
+        };
+        /** @description One authorized event's parent display label, without directory authority. */
+        CommunicationParentOption: {
+            readonly kind: components["schemas"]["HierarchyParentKindEnum"];
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+        };
+        /** @description A side-effect-free preview; counts are estimates, not a delivery claim. */
+        CommunicationPreview: {
+            /** Format: uuid */
+            readonly campaign_id: string;
+            readonly revision: components["schemas"]["CommunicationPreviewRevision"];
+            readonly channels: components["schemas"]["CommunicationChannelAvailability"][];
+            readonly acknowledgement_policy: string;
+            readonly trigger: components["schemas"]["CommunicationTriggerProjection"];
+            readonly events: components["schemas"]["CommunicationPreviewEvent"][];
+            readonly recipient_total: number;
+            readonly audience_cap: number;
+            readonly exceeds_audience_cap: boolean;
+            /** Format: date-time */
+            readonly observed_at: string;
+            /** @description Deployment HTTPS link hosts the renderer may link to, as in the participant inbox */
+            readonly allowed_link_hosts: string[];
+        };
+        /** @description Current audience estimate and local due time for one target event. */
+        CommunicationPreviewEvent: {
+            /** Format: uuid */
+            readonly event_id: string;
+            readonly name: string;
+            readonly event_timezone: string;
+            readonly recipient_count: number;
+            readonly local_due_at: string | null;
+        };
+        /** @description The immutable revision under review. */
+        CommunicationPreviewRevision: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly revision_number: number;
+            readonly subject: string;
+            readonly body: string;
+            readonly content_profile: string;
+            readonly content_digest: string;
+        };
+        /** @description Minimal recipient state: name and team only, never a coordinate. */
+        CommunicationRecipient: {
+            /** Format: uuid */
+            readonly participant_id: string;
+            readonly name: string | null;
+            readonly team: string | null;
+            readonly removed: boolean;
+            readonly inbox_available: boolean;
+            /** Format: date-time */
+            readonly read_at: string | null;
+            /** Format: date-time */
+            readonly acknowledged_at: string | null;
+            readonly channels: components["schemas"]["CommunicationRecipientChannel"][];
+        };
+        /** @description One delivery command's status for a recipient. */
+        CommunicationRecipientChannel: {
+            readonly channel: string;
+            readonly status: string;
+        };
+        /** @description A bounded page of recipient rows. */
+        CommunicationRecipientPage: {
+            readonly results: components["schemas"]["CommunicationRecipient"][];
+            readonly next_offset: number | null;
+        };
+        /** @description Stable occurrence identity; scheduling time comes from the pinned trigger. */
+        CommunicationRelease: {
+            occurrence_key: string;
+            /** Format: uuid */
+            revision_id?: string;
+        };
+        /** @description Append-only content revision input. */
+        CommunicationRevision: {
+            subject: string;
+            body: string;
+        };
+        /** @description Immutable revision identity. */
+        CommunicationRevisionRef: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly revision_number: number;
+        };
+        /** @description An event the actor may message, with its display time zone. */
+        CommunicationTargetEvent: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly status: string;
+            readonly event_timezone: string;
+            /** Format: date-time */
+            readonly event_start: string;
+            /** Format: date-time */
+            readonly event_end: string;
+            /** Format: uuid */
+            readonly workspace_id: string;
+        };
+        /** @description All currently authorized parents and a bounded page of their events. */
+        CommunicationTargetOptions: {
+            readonly parents: components["schemas"]["CommunicationParentOption"][];
+            readonly events: components["schemas"]["CommunicationNativeTargetEvent"][];
+            readonly next_offset: number | null;
+        };
+        /** @description Target event identity and display name. */
+        CommunicationTargetRef: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+        };
+        /** @description Authorized workspaces and a bounded page of events. */
+        CommunicationTargets: {
+            readonly workspaces: components["schemas"]["CommunicationWorkspace"][];
+            readonly events: components["schemas"]["CommunicationTargetEvent"][];
+            readonly next_offset: number | null;
+        };
+        /** @description Typed trigger fields with UTC/reference rules delegated to the domain. */
+        CommunicationTrigger: {
+            kind: components["schemas"]["CommunicationTriggerKindEnum"];
+            due_at?: string;
+            event_status?: string;
+            declaration_ref?: string;
+            occurrence_ref?: string;
+        } & ({
+            kind: string & "manual";
+        } | {
+            kind: string & "absolute_time";
+            due_at: string;
+        } | {
+            kind: string & "event_lifecycle";
+            event_status: string;
+        } | {
+            kind: string & "raes_occurrence";
+            declaration_ref: string;
+            occurrence_ref: string;
+        } | {
+            kind: string & "range_signal";
+            declaration_ref: string;
+        });
+        /**
+         * @description * `manual` - manual
+         *     * `event_lifecycle` - event_lifecycle
+         *     * `absolute_time` - absolute_time
+         *     * `raes_occurrence` - raes_occurrence
+         *     * `range_signal` - range_signal
+         * @enum {string}
+         */
+        CommunicationTriggerKindEnum: "manual" | "event_lifecycle" | "absolute_time" | "raes_occurrence" | "range_signal";
+        /** @description The closed trigger kind and its UTC instant (null when untimed). */
+        CommunicationTriggerProjection: {
+            readonly kind: string;
+            /** Format: date-time */
+            readonly due_at: string | null;
+        };
+        /** @description Public workspace identity and display name. */
+        CommunicationWorkspace: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+        };
         /** @description One entry from ``mission_control.utils.build_connection_urls``. */
         ConnectionUrl: {
             uuid: string | null;
             terminal_url: string;
         };
-        /**
-         * @description Create-workspace command: an organization UUID and a display name.
-         *
-         *     The serializer owns HTTP shape (presence, length, UUID form);
-         *     ``workspaces.services`` owns authority and the name invariants.
-         */
-        CreateWorkspace: {
-            /** Format: uuid */
-            organization_uuid: string;
-            name: string;
+        /** @description One external image URL and its first-party copy. */
+        ContentImageMapEntry: {
+            /** Format: uri */
+            source_url: string;
+            url: string;
         };
+        /** @description Expose only authorized parent names and exact native scope. */
+        ContentScopeOption: {
+            kind: components["schemas"]["ContentScopeOptionKindEnum"];
+            name: string;
+            scope_kind: components["schemas"]["ScopeKindEnum"];
+            /** Format: uuid */
+            account: string | null;
+            /** Format: uuid */
+            organization: string | null;
+            /** Format: uuid */
+            workspace: string | null;
+        };
+        /**
+         * @description * `installation` - installation
+         *     * `account` - account
+         *     * `organization` - organization
+         *     * `workspace` - workspace
+         * @enum {string}
+         */
+        ContentScopeOptionKindEnum: "installation" | "account" | "organization" | "workspace";
+        /** @description Return authorized content parents with a bounded count. */
+        ContentScopePage: {
+            count: number;
+            results: components["schemas"]["ContentScopeOption"][];
+        };
+        /** @description Closed custom group/policy creation command. */
+        CreateAuthorizationMetadata: {
+            name: string;
+            /** @default  */
+            description: string;
+        };
+        /** @description Validate a closed native service admission command. */
+        CreateServiceCredential: {
+            name: string;
+            subject: string;
+            scopes: components["schemas"]["CreateServiceCredentialScopesEnum"][];
+            /** Format: uuid */
+            principal_uuid?: string | null;
+        };
+        /**
+         * @description * `authorization:account.access_devices` - authorization:account.access_devices
+         *     * `authorization:account.create_event` - authorization:account.create_event
+         *     * `authorization:account.delegate_authorization` - authorization:account.delegate_authorization
+         *     * `authorization:account.delete` - authorization:account.delete
+         *     * `authorization:account.launch_range` - authorization:account.launch_range
+         *     * `authorization:account.manage_adapters` - authorization:account.manage_adapters
+         *     * `authorization:account.manage_authorization` - authorization:account.manage_authorization
+         *     * `authorization:account.manage_content` - authorization:account.manage_content
+         *     * `authorization:account.manage_credentials` - authorization:account.manage_credentials
+         *     * `authorization:account.manage_devices` - authorization:account.manage_devices
+         *     * `authorization:account.manage_members` - authorization:account.manage_members
+         *     * `authorization:account.manage_organizations` - authorization:account.manage_organizations
+         *     * `authorization:account.manage_range_scope` - authorization:account.manage_range_scope
+         *     * `authorization:account.manage_sources` - authorization:account.manage_sources
+         *     * `authorization:account.prepare_content` - authorization:account.prepare_content
+         *     * `authorization:account.publish_content` - authorization:account.publish_content
+         *     * `authorization:account.read` - authorization:account.read
+         *     * `authorization:account.read_content` - authorization:account.read_content
+         *     * `authorization:account.read_devices` - authorization:account.read_devices
+         *     * `authorization:account.update` - authorization:account.update
+         *     * `authorization:event.delegate_authorization` - authorization:event.delegate_authorization
+         *     * `authorization:event.delete` - authorization:event.delete
+         *     * `authorization:event.manage` - authorization:event.manage
+         *     * `authorization:event.manage_awards` - authorization:event.manage_awards
+         *     * `authorization:event.manage_challenges` - authorization:event.manage_challenges
+         *     * `authorization:event.manage_communications` - authorization:event.manage_communications
+         *     * `authorization:event.manage_config` - authorization:event.manage_config
+         *     * `authorization:event.manage_content` - authorization:event.manage_content
+         *     * `authorization:event.manage_lifecycle` - authorization:event.manage_lifecycle
+         *     * `authorization:event.manage_participants` - authorization:event.manage_participants
+         *     * `authorization:event.manage_ranges` - authorization:event.manage_ranges
+         *     * `authorization:event.manage_scoring` - authorization:event.manage_scoring
+         *     * `authorization:event.manage_staff` - authorization:event.manage_staff
+         *     * `authorization:event.manage_submissions` - authorization:event.manage_submissions
+         *     * `authorization:event.manage_teams` - authorization:event.manage_teams
+         *     * `authorization:event.participate` - authorization:event.participate
+         *     * `authorization:event.read` - authorization:event.read
+         *     * `authorization:event.transfer_ownership` - authorization:event.transfer_ownership
+         *     * `authorization:installation.access_devices` - authorization:installation.access_devices
+         *     * `authorization:installation.delegate_authorization` - authorization:installation.delegate_authorization
+         *     * `authorization:installation.inspect_operations` - authorization:installation.inspect_operations
+         *     * `authorization:installation.launch_range` - authorization:installation.launch_range
+         *     * `authorization:installation.manage_accounts` - authorization:installation.manage_accounts
+         *     * `authorization:installation.manage_adapters` - authorization:installation.manage_adapters
+         *     * `authorization:installation.manage_authorization` - authorization:installation.manage_authorization
+         *     * `authorization:installation.manage_cloud_authority` - authorization:installation.manage_cloud_authority
+         *     * `authorization:installation.manage_content` - authorization:installation.manage_content
+         *     * `authorization:installation.manage_credentials` - authorization:installation.manage_credentials
+         *     * `authorization:installation.manage_devices` - authorization:installation.manage_devices
+         *     * `authorization:installation.manage_lease_policy` - authorization:installation.manage_lease_policy
+         *     * `authorization:installation.manage_principals` - authorization:installation.manage_principals
+         *     * `authorization:installation.manage_service_credentials` - authorization:installation.manage_service_credentials
+         *     * `authorization:installation.manage_sources` - authorization:installation.manage_sources
+         *     * `authorization:installation.prepare_content` - authorization:installation.prepare_content
+         *     * `authorization:installation.publish_content` - authorization:installation.publish_content
+         *     * `authorization:installation.read_audit` - authorization:installation.read_audit
+         *     * `authorization:installation.read_content` - authorization:installation.read_content
+         *     * `authorization:installation.read_devices` - authorization:installation.read_devices
+         *     * `authorization:installation.revoke_personal_tokens` - authorization:installation.revoke_personal_tokens
+         *     * `authorization:installation.use_personal_tokens` - authorization:installation.use_personal_tokens
+         *     * `authorization:organization.access_devices` - authorization:organization.access_devices
+         *     * `authorization:organization.create_event` - authorization:organization.create_event
+         *     * `authorization:organization.delegate_authorization` - authorization:organization.delegate_authorization
+         *     * `authorization:organization.launch_range` - authorization:organization.launch_range
+         *     * `authorization:organization.manage_adapters` - authorization:organization.manage_adapters
+         *     * `authorization:organization.manage_authorization` - authorization:organization.manage_authorization
+         *     * `authorization:organization.manage_content` - authorization:organization.manage_content
+         *     * `authorization:organization.manage_credentials` - authorization:organization.manage_credentials
+         *     * `authorization:organization.manage_devices` - authorization:organization.manage_devices
+         *     * `authorization:organization.manage_members` - authorization:organization.manage_members
+         *     * `authorization:organization.manage_range_scope` - authorization:organization.manage_range_scope
+         *     * `authorization:organization.manage_sources` - authorization:organization.manage_sources
+         *     * `authorization:organization.manage_workspaces` - authorization:organization.manage_workspaces
+         *     * `authorization:organization.prepare_content` - authorization:organization.prepare_content
+         *     * `authorization:organization.publish_content` - authorization:organization.publish_content
+         *     * `authorization:organization.read` - authorization:organization.read
+         *     * `authorization:organization.read_content` - authorization:organization.read_content
+         *     * `authorization:organization.read_devices` - authorization:organization.read_devices
+         *     * `authorization:organization.update` - authorization:organization.update
+         *     * `authorization:range.access` - authorization:range.access
+         *     * `authorization:range.manage` - authorization:range.manage
+         *     * `authorization:range.read` - authorization:range.read
+         *     * `authorization:range.transfer_ownership` - authorization:range.transfer_ownership
+         *     * `authorization:workspace.access_devices` - authorization:workspace.access_devices
+         *     * `authorization:workspace.archive` - authorization:workspace.archive
+         *     * `authorization:workspace.create_event` - authorization:workspace.create_event
+         *     * `authorization:workspace.delegate_authorization` - authorization:workspace.delegate_authorization
+         *     * `authorization:workspace.launch_range` - authorization:workspace.launch_range
+         *     * `authorization:workspace.leave` - authorization:workspace.leave
+         *     * `authorization:workspace.manage_adapters` - authorization:workspace.manage_adapters
+         *     * `authorization:workspace.manage_authorization` - authorization:workspace.manage_authorization
+         *     * `authorization:workspace.manage_content` - authorization:workspace.manage_content
+         *     * `authorization:workspace.manage_credentials` - authorization:workspace.manage_credentials
+         *     * `authorization:workspace.manage_devices` - authorization:workspace.manage_devices
+         *     * `authorization:workspace.manage_egress` - authorization:workspace.manage_egress
+         *     * `authorization:workspace.manage_invitations` - authorization:workspace.manage_invitations
+         *     * `authorization:workspace.manage_members` - authorization:workspace.manage_members
+         *     * `authorization:workspace.manage_quota` - authorization:workspace.manage_quota
+         *     * `authorization:workspace.manage_range_scope` - authorization:workspace.manage_range_scope
+         *     * `authorization:workspace.manage_sources` - authorization:workspace.manage_sources
+         *     * `authorization:workspace.prepare_content` - authorization:workspace.prepare_content
+         *     * `authorization:workspace.publish_content` - authorization:workspace.publish_content
+         *     * `authorization:workspace.read` - authorization:workspace.read
+         *     * `authorization:workspace.read_content` - authorization:workspace.read_content
+         *     * `authorization:workspace.read_devices` - authorization:workspace.read_devices
+         *     * `authorization:workspace.restore` - authorization:workspace.restore
+         *     * `authorization:workspace.transfer` - authorization:workspace.transfer
+         *     * `authorization:workspace.update` - authorization:workspace.update
+         *     * `cms:authoring:read` - cms:authoring:read
+         *     * `cms:authoring:write` - cms:authoring:write
+         *     * `cms:preparation-adapters:read` - cms:preparation-adapters:read
+         *     * `cms:preparation-adapters:write` - cms:preparation-adapters:write
+         *     * `cms:preparation:read` - cms:preparation:read
+         *     * `cms:preparation:write` - cms:preparation:write
+         *     * `ctf:communication:read` - ctf:communication:read
+         *     * `ctf:communication:write` - ctf:communication:write
+         *     * `ctf:event:read` - ctf:event:read
+         *     * `ctf:event:write` - ctf:event:write
+         *     * `ctf:play:read` - ctf:play:read
+         *     * `ctf:play:write` - ctf:play:write
+         *     * `ctf:vpn-profile:read` - ctf:vpn-profile:read
+         *     * `mission_control:credentials:write` - mission_control:credentials:write
+         *     * `mission_control:guacamole:read` - mission_control:guacamole:read
+         *     * `mission_control:ngfw:read` - mission_control:ngfw:read
+         *     * `mission_control:ngfw:write` - mission_control:ngfw:write
+         *     * `mission_control:range:read` - mission_control:range:read
+         *     * `mission_control:range:write` - mission_control:range:write
+         *     * `mission_control:upload:write` - mission_control:upload:write
+         *     * `mission_control:vpn-profile:read` - mission_control:vpn-profile:read
+         *     * `workspaces:membership:read` - workspaces:membership:read
+         *     * `workspaces:membership:write` - workspaces:membership:write
+         * @enum {string}
+         */
+        CreateServiceCredentialScopesEnum: "authorization:account.access_devices" | "authorization:account.create_event" | "authorization:account.delegate_authorization" | "authorization:account.delete" | "authorization:account.launch_range" | "authorization:account.manage_adapters" | "authorization:account.manage_authorization" | "authorization:account.manage_content" | "authorization:account.manage_credentials" | "authorization:account.manage_devices" | "authorization:account.manage_members" | "authorization:account.manage_organizations" | "authorization:account.manage_range_scope" | "authorization:account.manage_sources" | "authorization:account.prepare_content" | "authorization:account.publish_content" | "authorization:account.read" | "authorization:account.read_content" | "authorization:account.read_devices" | "authorization:account.update" | "authorization:event.delegate_authorization" | "authorization:event.delete" | "authorization:event.manage" | "authorization:event.manage_awards" | "authorization:event.manage_challenges" | "authorization:event.manage_communications" | "authorization:event.manage_config" | "authorization:event.manage_content" | "authorization:event.manage_lifecycle" | "authorization:event.manage_participants" | "authorization:event.manage_ranges" | "authorization:event.manage_scoring" | "authorization:event.manage_staff" | "authorization:event.manage_submissions" | "authorization:event.manage_teams" | "authorization:event.participate" | "authorization:event.read" | "authorization:event.transfer_ownership" | "authorization:installation.access_devices" | "authorization:installation.delegate_authorization" | "authorization:installation.inspect_operations" | "authorization:installation.launch_range" | "authorization:installation.manage_accounts" | "authorization:installation.manage_adapters" | "authorization:installation.manage_authorization" | "authorization:installation.manage_cloud_authority" | "authorization:installation.manage_content" | "authorization:installation.manage_credentials" | "authorization:installation.manage_devices" | "authorization:installation.manage_lease_policy" | "authorization:installation.manage_principals" | "authorization:installation.manage_service_credentials" | "authorization:installation.manage_sources" | "authorization:installation.prepare_content" | "authorization:installation.publish_content" | "authorization:installation.read_audit" | "authorization:installation.read_content" | "authorization:installation.read_devices" | "authorization:installation.revoke_personal_tokens" | "authorization:installation.use_personal_tokens" | "authorization:organization.access_devices" | "authorization:organization.create_event" | "authorization:organization.delegate_authorization" | "authorization:organization.launch_range" | "authorization:organization.manage_adapters" | "authorization:organization.manage_authorization" | "authorization:organization.manage_content" | "authorization:organization.manage_credentials" | "authorization:organization.manage_devices" | "authorization:organization.manage_members" | "authorization:organization.manage_range_scope" | "authorization:organization.manage_sources" | "authorization:organization.manage_workspaces" | "authorization:organization.prepare_content" | "authorization:organization.publish_content" | "authorization:organization.read" | "authorization:organization.read_content" | "authorization:organization.read_devices" | "authorization:organization.update" | "authorization:range.access" | "authorization:range.manage" | "authorization:range.read" | "authorization:range.transfer_ownership" | "authorization:workspace.access_devices" | "authorization:workspace.archive" | "authorization:workspace.create_event" | "authorization:workspace.delegate_authorization" | "authorization:workspace.launch_range" | "authorization:workspace.leave" | "authorization:workspace.manage_adapters" | "authorization:workspace.manage_authorization" | "authorization:workspace.manage_content" | "authorization:workspace.manage_credentials" | "authorization:workspace.manage_devices" | "authorization:workspace.manage_egress" | "authorization:workspace.manage_invitations" | "authorization:workspace.manage_members" | "authorization:workspace.manage_quota" | "authorization:workspace.manage_range_scope" | "authorization:workspace.manage_sources" | "authorization:workspace.prepare_content" | "authorization:workspace.publish_content" | "authorization:workspace.read" | "authorization:workspace.read_content" | "authorization:workspace.read_devices" | "authorization:workspace.restore" | "authorization:workspace.transfer" | "authorization:workspace.update" | "cms:authoring:read" | "cms:authoring:write" | "cms:preparation-adapters:read" | "cms:preparation-adapters:write" | "cms:preparation:read" | "cms:preparation:write" | "ctf:communication:read" | "ctf:communication:write" | "ctf:event:read" | "ctf:event:write" | "ctf:play:read" | "ctf:play:write" | "ctf:vpn-profile:read" | "mission_control:credentials:write" | "mission_control:guacamole:read" | "mission_control:ngfw:read" | "mission_control:ngfw:write" | "mission_control:range:read" | "mission_control:range:write" | "mission_control:upload:write" | "mission_control:vpn-profile:read" | "workspaces:membership:read" | "workspaces:membership:write";
         /** @description Validate credential creation requests before schema-specific validation. */
         CredentialCreate: {
+            /** Format: uuid */
+            account_uuid?: string;
+            /** Format: uuid */
+            organization_uuid?: string;
+            /** Format: uuid */
+            workspace_uuid?: string;
             credential_type: string;
             name?: string;
             expires_at?: string | null;
@@ -3347,11 +5708,9 @@ export interface components {
             raes_projection: {
                 [key: string]: unknown;
             } | null;
-            raes_participant_runtime: {
-                [key: string]: unknown;
-            } | null;
             lifecycle: components["schemas"]["RangeLease"] | null;
             vpn_profile_available: boolean;
+            scenario_name: string | null;
         };
         /** @description Bounded active-event summary. */
         DashboardEvent: {
@@ -3379,36 +5738,88 @@ export interface components {
             readonly success: boolean;
         };
         /**
+         * @description * `not_released` - Not Released
+         *     * `pending` - Pending
+         *     * `accepted` - Accepted
+         *     * `partial` - Partial
+         *     * `failed` - Failed
+         *     * `withdrawn` - Withdrawn
+         *     * `empty` - Empty
+         * @enum {string}
+         */
+        DeliveryStateEnum: "not_released" | "pending" | "accepted" | "partial" | "failed" | "withdrawn" | "empty";
+        /**
+         * @description * `pending` - Pending
+         *     * `accepted` - Accepted
+         *     * `failed` - Failed
+         *     * `unavailable` - Unavailable
+         *     * `unknown` - Unknown
+         * @enum {string}
+         */
+        DeliveryStatusEnum: "pending" | "accepted" | "failed" | "unavailable" | "unknown";
+        /** @description Assign an action directly to a principal or group. */
+        DirectActionAssignmentMutation: {
+            subject_kind: components["schemas"]["AuthorizationAssignmentSubjectKindEnum"];
+            /** Format: uuid */
+            subject_uuid: string;
+            effect: components["schemas"]["EffectEnum"];
+            idempotency_key: string;
+            action: string;
+        };
+        /**
+         * @description * `` -
+         *     * `NVME` - NVME
+         *     * `SCSI` - SCSI
+         * @enum {string}
+         */
+        DiskInterfaceEnum: "NVME" | "SCSI";
+        /**
+         * @description * `grant` - grant
+         *     * `revoke` - revoke
+         * @enum {string}
+         */
+        EffectEnum: "grant" | "revoke";
+        /**
+         * @description * `deployment` - deployment
+         *     * `runtime` - runtime
+         * @enum {string}
+         */
+        EffectiveSourceEnum: "deployment" | "runtime";
+        /**
          * @description * `status-quo` - Inherit deployment baseline
          *     * `none` - Zero egress (no outbound NAT path)
          * @enum {string}
          */
         EgressPolicyEnum: "status-quo" | "none";
-        /** @description Per-event email-template override projection. */
-        EmailTemplateResponse: {
+        /** @description Organizer analytics response for one event (CTF-1302). */
+        EventAnalytics: {
+            /** Format: uuid */
+            event_id: string;
+            score_distribution: components["schemas"]["AnalyticsScoreBucket"][];
+            solve_timeline: components["schemas"]["AnalyticsSolvePoint"][];
+            challenges: components["schemas"]["AnalyticsChallenge"][];
+            engagement: components["schemas"]["AnalyticsEngagement"];
+        };
+        /** @description Observational receipt for an exact pending domain authority command. */
+        EventAuthorityPending: {
+            /** Format: uuid */
             readonly id: string;
-            readonly notification_type: string;
-            readonly subject: string;
-            readonly html_body: string;
-            readonly text_body: string;
+            readonly kind: components["schemas"]["EventAuthorityPendingKindEnum"];
+            /** Format: uuid */
+            readonly target_principal_uuid: string;
+            readonly requested_role: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            readonly total_effects: number;
+            readonly completed_effects: number;
         };
         /**
-         * @description Request body for creating/updating a per-event email-template override.
-         *
-         *     Fields are blank-tolerant so the view keeps the legacy validation: a missing
-         *     or empty ``html_body`` / ``text_body`` and any disallowed template syntax
-         *     both surface as a controlled 400. Organizer templates are restricted to the
-         *     flat ``{{ name }}`` placeholder grammar over the per-notification-type
-         *     allowlist enforced by ``ctf.services.email_template`` (CWE-1336, issue #1095).
+         * @description * `assign` - assign
+         *     * `revoke` - revoke
+         *     * `transfer` - transfer
+         * @enum {string}
          */
-        EmailTemplateWrite: {
-            /** @default  */
-            subject: string;
-            /** @default  */
-            html_body: string;
-            /** @default  */
-            text_body: string;
-        };
+        EventAuthorityPendingKindEnum: "assign" | "revoke" | "transfer";
         /**
          * @description Refresh managed event content to the configured revision (issue #1971).
          *
@@ -3439,6 +5850,9 @@ export interface components {
             readonly id: string;
             readonly name: string;
             readonly description: string;
+            readonly public_registration_enabled: boolean;
+            /** Format: uri */
+            readonly public_registration_url: string | null;
             readonly status: string;
             /** Format: date-time */
             readonly event_start: string;
@@ -3452,6 +5866,8 @@ export interface components {
             readonly max_participants: number | null;
             readonly team_mode: boolean;
             readonly team_size_limit: number | null;
+            /** @description Report whether an event-shared initial password is set, never its value. */
+            readonly participant_shared_password_set: boolean;
             readonly range_config: {
                 [key: string]: unknown;
             };
@@ -3460,6 +5876,9 @@ export interface components {
             readonly attempt_limit_mode: string;
             readonly attempt_limit_cooldown_seconds: number;
             readonly rating_visibility: string;
+            readonly participant_challenge_stats_visible: boolean;
+            /** @description Whether participants can view their own submission history (CTF-1305) */
+            submission_history_visible?: boolean;
             readonly scoring_mode: string;
             readonly scoreboard_visible: boolean;
             readonly scoreboard_visibility: string;
@@ -3467,10 +5886,17 @@ export interface components {
             readonly scoreboard_freeze_at: string | null;
             readonly rules: string;
             readonly reminder_hours: number[];
+            readonly live_notifications: string[];
             readonly event_timezone: string;
             readonly capacity_hints: {
                 [key: string]: unknown;
             };
+            /** @description Return the event's public account identity. */
+            readonly account: string | null;
+            /** @description Return the event's public organization identity when present. */
+            readonly organization: string | null;
+            /** @description Return the event's public workspace identity when present. */
+            readonly workspace: string | null;
             readonly logo_url: string;
             readonly visible_os_types: string[];
             readonly theme_color: string;
@@ -3493,6 +5919,12 @@ export interface components {
         /** @description Envelope returned by the organizer event list. */
         EventListResponse: {
             readonly events: components["schemas"]["EventSummary"][];
+            readonly count: number;
+            readonly active_count: number;
+            readonly team_mode_count: number;
+            readonly page: number;
+            readonly page_size: number;
+            readonly next_page: number | null;
         };
         /** @description Compact result returned after creating or updating an event. */
         EventMutationResult: {
@@ -3500,9 +5932,10 @@ export interface components {
             readonly name: string;
             readonly status: string;
         };
-        /** @description Ownership-transfer request: the target user's id (an existing co-organizer). */
+        /** @description Ownership-transfer request for an existing co-organizer principal. */
         EventOwnershipTransferRequest: {
-            user_id: number;
+            /** Format: uuid */
+            principal_uuid: string;
         };
         /** @description One organizer-authored event page (CTF-1303). */
         EventPage: {
@@ -3523,31 +5956,64 @@ export interface components {
         EventPagesResponse: {
             readonly pages: components["schemas"]["EventPage"][];
         };
-        /**
-         * @description Assignment request: organizer-tier user email plus staff role.
-         *
-         *     ``role`` stays an unconstrained ``CharField`` at the HTTP boundary to keep the
-         *     v1 request contract backward-compatible (ADR-040 — a request enum is a
-         *     breaking change). The closed ``EventStaffRole`` vocabulary is still enforced
-         *     fail-closed in ``assign_event_staff``, which rejects an unknown role with a
-         *     400 (#1922).
-         */
+        /** @description Assign one exact active human or service principal to an event role. */
         EventStaffAssignRequest: {
-            /** Format: email */
-            email: string;
+            /** Format: uuid */
+            principal_uuid: string;
             role: string;
         };
         /** @description Envelope for the event staff listing. */
         EventStaffListResponse: {
             readonly staff: components["schemas"]["EventStaffMember"][];
+            readonly pending_transition: components["schemas"]["EventAuthorityPending"] | null;
         };
         /** @description One delegated staff assignment on an event (CTF-607). */
         EventStaffMember: {
-            readonly user_id: number;
-            readonly email: string;
+            /** Format: uuid */
+            readonly principal_uuid: string;
             readonly role: string;
             /** Format: date-time */
             readonly created_at: string | null;
+        };
+        /** @description One page of the organizer log with the filtered total and the next page number. */
+        EventSubmissionPage: {
+            readonly submissions: components["schemas"]["EventSubmissionRow"][];
+            readonly count: number;
+            readonly page: number;
+            readonly page_size: number;
+            readonly next_page: number | null;
+        };
+        /** @description One submission in the organizer log. */
+        EventSubmissionRow: {
+            readonly id: string;
+            readonly participant_id: string;
+            readonly participant_name: string;
+            readonly challenge_id: string;
+            readonly challenge_name: string;
+            readonly is_correct: boolean;
+            /** @description The stored submitted value; a signed receipt keeps its redaction marker */
+            readonly submitted_flag: string;
+            readonly points_awarded: number;
+            readonly attempt_number: number;
+            /** Format: date-time */
+            readonly submitted_at: string;
+        };
+        /** @description Typed filters, literal search text, and the page for one event's submission log. */
+        EventSubmissionSearch: {
+            result?: components["schemas"]["ResultEnum"];
+            /** Format: uuid */
+            participant?: string;
+            /** Format: uuid */
+            challenge?: string;
+            /** Format: date-time */
+            submitted_after?: string;
+            /** Format: date-time */
+            submitted_before?: string;
+            search?: string;
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            page_size: number;
         };
         /** @description List projection of one event with owner and server-derived access context. */
         EventSummary: {
@@ -3574,6 +6040,7 @@ export interface components {
         EventWrite: {
             name: string;
             description?: string;
+            public_registration_enabled?: boolean;
             /** Format: date-time */
             event_start: string;
             /** Format: date-time */
@@ -3594,25 +6061,74 @@ export interface components {
             attempt_limit_mode?: string;
             attempt_limit_cooldown_seconds?: number;
             rating_visibility?: string;
+            participant_challenge_stats_visible?: boolean;
+            submission_history_visible?: boolean;
             scoring_mode?: string;
             scoreboard_visibility?: string;
             /** Format: date-time */
             scoreboard_freeze_at?: string | null;
             rules?: string;
             reminder_hours?: number[];
+            live_notifications?: components["schemas"]["LiveNotificationsEnum"][];
             event_timezone?: string;
             capacity_hints?: {
                 [key: string]: unknown;
             };
-            /** Format: uri */
+            /** Format: uuid */
+            account?: string;
+            /** Format: uuid */
+            organization?: string;
+            /** Format: uuid */
+            workspace?: string;
             logo_url?: string;
             visible_os_types?: string[];
             theme_color?: string;
+            /** @description Event-shared initial participant password for new accounts. An empty value turns it off. */
+            participant_password_override?: string;
+        };
+        /** @description Display metadata, with no content, object key, owner or digest. */
+        FileAsset: {
+            id: number;
+            /** Format: uuid */
+            uuid: string;
+            name: string;
+            original_filename: string;
+            file_size_bytes: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Active files and the same server-owned bound used by upload admission. */
+        FileAssetList: {
+            files: components["schemas"]["FileAsset"][];
+            max_file_size_bytes: number;
         };
         /** @description Presigned download URL for a challenge attachment. */
         FileDownloadResponse: {
             readonly url: string;
             readonly filename: string;
+        };
+        /** @description The new immutable version, not a storage capability. */
+        FileUploadComplete: {
+            success: boolean;
+            file_id: number;
+            message: string;
+        };
+        /** @description Closed opaque-file metadata; storage and ownership are server-selected. */
+        FileUploadInitiate: {
+            /** Format: uuid */
+            account_uuid?: string;
+            /** Format: uuid */
+            organization_uuid?: string;
+            /** Format: uuid */
+            workspace_uuid?: string;
+            name: string;
+            filename: string;
+            file_size: unknown;
+            replaces?: number;
+        };
+        /** @description The signed reference alone selects a retained file-purpose admission. */
+        FileUploadToken: {
+            upload_token: string;
         };
         /** @description Result returned after adding a flag (validator_config only when set). */
         FlagCreateResult: {
@@ -3689,6 +6205,21 @@ export interface components {
         GuacamoleInstance: {
             instance_uuid: string;
         };
+        /**
+         * @description * `account` - account
+         *     * `organization` - organization
+         *     * `workspace` - workspace
+         * @enum {string}
+         */
+        HierarchyParentKindEnum: "account" | "organization" | "workspace";
+        /** @description A committed creation awaiting policy publication. */
+        HierarchyPendingReceipt: {
+            /** Format: uuid */
+            readonly uuid: string;
+            /** Format: uuid */
+            readonly publication_receipt: string;
+            readonly publication_state: components["schemas"]["PublicationStateEnum"];
+        };
         /** @description Envelope returned by the challenge hint list. */
         HintListResponse: {
             readonly hints: components["schemas"]["ChallengeHint"][];
@@ -3702,36 +6233,184 @@ export interface components {
             penalty?: number;
             order?: number;
         };
+        /**
+         * @description * `image` - image
+         *     * `machine-image` - machine-image
+         * @enum {string}
+         */
+        ImageKindEnum: "image" | "machine-image";
+        /** @description Project one inbox page, its continuation offset, and inbox-wide counts. */
+        InboxPage: {
+            results: components["schemas"]["CommunicationInboxItem"][];
+            next_offset: number | null;
+            /** @description Unread messages in the default view */
+            unread_count: number;
+            /** @description Messages whose pinned policy needs an action */
+            action_required_count: number;
+            /** @description Deployment HTTPS link hosts the renderer may link to */
+            allowed_link_hosts: string[];
+        };
         /** @description Response-only projection of ``shared.schemas.InstanceContext``. */
         InstancePresentation: {
             uuid: string | null;
             name: string;
-            role: components["schemas"]["InstancePresentationRoleEnum"];
+            role: components["schemas"]["RoleEnum"];
             os_type: components["schemas"]["OsTypeEnum"];
             join_domain: boolean;
             ami_key: string | null;
             private_ip: string | null;
         };
-        /**
-         * @description * `attacker` - attacker
-         *     * `victim` - victim
-         *     * `dc` - dc
-         *     * `ngfw` - ngfw
-         * @enum {string}
-         */
-        InstancePresentationRoleEnum: "attacker" | "victim" | "dc" | "ngfw";
-        /** @description Closed invitation-issuance command. */
-        IssueWorkspaceInvitation: {
-            /** Format: email */
-            email: string;
-            role: components["schemas"]["WorkspaceRoleEnum"];
+        /** @description Validate a closed personal credential issue or rotation command. */
+        IssuePersonalCredential: {
+            name: string;
+            scopes: components["schemas"]["IssuePersonalCredentialScopesEnum"][];
+            /** Format: date-time */
+            expires_at: string;
+            target_type: components["schemas"]["IssuePersonalCredentialTargetTypeEnum"];
+            /** Format: uuid */
+            target_uuid?: string | null;
         };
         /**
-         * @description * `generated` - generated
-         *     * `set` - set
+         * @description * `authorization:account.access_devices` - authorization:account.access_devices
+         *     * `authorization:account.create_event` - authorization:account.create_event
+         *     * `authorization:account.delegate_authorization` - authorization:account.delegate_authorization
+         *     * `authorization:account.delete` - authorization:account.delete
+         *     * `authorization:account.launch_range` - authorization:account.launch_range
+         *     * `authorization:account.manage_adapters` - authorization:account.manage_adapters
+         *     * `authorization:account.manage_authorization` - authorization:account.manage_authorization
+         *     * `authorization:account.manage_content` - authorization:account.manage_content
+         *     * `authorization:account.manage_credentials` - authorization:account.manage_credentials
+         *     * `authorization:account.manage_devices` - authorization:account.manage_devices
+         *     * `authorization:account.manage_members` - authorization:account.manage_members
+         *     * `authorization:account.manage_organizations` - authorization:account.manage_organizations
+         *     * `authorization:account.manage_range_scope` - authorization:account.manage_range_scope
+         *     * `authorization:account.manage_sources` - authorization:account.manage_sources
+         *     * `authorization:account.prepare_content` - authorization:account.prepare_content
+         *     * `authorization:account.publish_content` - authorization:account.publish_content
+         *     * `authorization:account.read` - authorization:account.read
+         *     * `authorization:account.read_content` - authorization:account.read_content
+         *     * `authorization:account.read_devices` - authorization:account.read_devices
+         *     * `authorization:account.update` - authorization:account.update
+         *     * `authorization:event.delegate_authorization` - authorization:event.delegate_authorization
+         *     * `authorization:event.delete` - authorization:event.delete
+         *     * `authorization:event.manage` - authorization:event.manage
+         *     * `authorization:event.manage_awards` - authorization:event.manage_awards
+         *     * `authorization:event.manage_challenges` - authorization:event.manage_challenges
+         *     * `authorization:event.manage_communications` - authorization:event.manage_communications
+         *     * `authorization:event.manage_config` - authorization:event.manage_config
+         *     * `authorization:event.manage_content` - authorization:event.manage_content
+         *     * `authorization:event.manage_lifecycle` - authorization:event.manage_lifecycle
+         *     * `authorization:event.manage_participants` - authorization:event.manage_participants
+         *     * `authorization:event.manage_ranges` - authorization:event.manage_ranges
+         *     * `authorization:event.manage_scoring` - authorization:event.manage_scoring
+         *     * `authorization:event.manage_staff` - authorization:event.manage_staff
+         *     * `authorization:event.manage_submissions` - authorization:event.manage_submissions
+         *     * `authorization:event.manage_teams` - authorization:event.manage_teams
+         *     * `authorization:event.participate` - authorization:event.participate
+         *     * `authorization:event.read` - authorization:event.read
+         *     * `authorization:event.transfer_ownership` - authorization:event.transfer_ownership
+         *     * `authorization:installation.access_devices` - authorization:installation.access_devices
+         *     * `authorization:installation.delegate_authorization` - authorization:installation.delegate_authorization
+         *     * `authorization:installation.inspect_operations` - authorization:installation.inspect_operations
+         *     * `authorization:installation.launch_range` - authorization:installation.launch_range
+         *     * `authorization:installation.manage_accounts` - authorization:installation.manage_accounts
+         *     * `authorization:installation.manage_adapters` - authorization:installation.manage_adapters
+         *     * `authorization:installation.manage_authorization` - authorization:installation.manage_authorization
+         *     * `authorization:installation.manage_cloud_authority` - authorization:installation.manage_cloud_authority
+         *     * `authorization:installation.manage_content` - authorization:installation.manage_content
+         *     * `authorization:installation.manage_credentials` - authorization:installation.manage_credentials
+         *     * `authorization:installation.manage_devices` - authorization:installation.manage_devices
+         *     * `authorization:installation.manage_lease_policy` - authorization:installation.manage_lease_policy
+         *     * `authorization:installation.manage_principals` - authorization:installation.manage_principals
+         *     * `authorization:installation.manage_service_credentials` - authorization:installation.manage_service_credentials
+         *     * `authorization:installation.manage_sources` - authorization:installation.manage_sources
+         *     * `authorization:installation.prepare_content` - authorization:installation.prepare_content
+         *     * `authorization:installation.publish_content` - authorization:installation.publish_content
+         *     * `authorization:installation.read_audit` - authorization:installation.read_audit
+         *     * `authorization:installation.read_content` - authorization:installation.read_content
+         *     * `authorization:installation.read_devices` - authorization:installation.read_devices
+         *     * `authorization:installation.revoke_personal_tokens` - authorization:installation.revoke_personal_tokens
+         *     * `authorization:installation.use_personal_tokens` - authorization:installation.use_personal_tokens
+         *     * `authorization:organization.access_devices` - authorization:organization.access_devices
+         *     * `authorization:organization.create_event` - authorization:organization.create_event
+         *     * `authorization:organization.delegate_authorization` - authorization:organization.delegate_authorization
+         *     * `authorization:organization.launch_range` - authorization:organization.launch_range
+         *     * `authorization:organization.manage_adapters` - authorization:organization.manage_adapters
+         *     * `authorization:organization.manage_authorization` - authorization:organization.manage_authorization
+         *     * `authorization:organization.manage_content` - authorization:organization.manage_content
+         *     * `authorization:organization.manage_credentials` - authorization:organization.manage_credentials
+         *     * `authorization:organization.manage_devices` - authorization:organization.manage_devices
+         *     * `authorization:organization.manage_members` - authorization:organization.manage_members
+         *     * `authorization:organization.manage_range_scope` - authorization:organization.manage_range_scope
+         *     * `authorization:organization.manage_sources` - authorization:organization.manage_sources
+         *     * `authorization:organization.manage_workspaces` - authorization:organization.manage_workspaces
+         *     * `authorization:organization.prepare_content` - authorization:organization.prepare_content
+         *     * `authorization:organization.publish_content` - authorization:organization.publish_content
+         *     * `authorization:organization.read` - authorization:organization.read
+         *     * `authorization:organization.read_content` - authorization:organization.read_content
+         *     * `authorization:organization.read_devices` - authorization:organization.read_devices
+         *     * `authorization:organization.update` - authorization:organization.update
+         *     * `authorization:range.access` - authorization:range.access
+         *     * `authorization:range.manage` - authorization:range.manage
+         *     * `authorization:range.read` - authorization:range.read
+         *     * `authorization:range.transfer_ownership` - authorization:range.transfer_ownership
+         *     * `authorization:workspace.access_devices` - authorization:workspace.access_devices
+         *     * `authorization:workspace.archive` - authorization:workspace.archive
+         *     * `authorization:workspace.create_event` - authorization:workspace.create_event
+         *     * `authorization:workspace.delegate_authorization` - authorization:workspace.delegate_authorization
+         *     * `authorization:workspace.launch_range` - authorization:workspace.launch_range
+         *     * `authorization:workspace.leave` - authorization:workspace.leave
+         *     * `authorization:workspace.manage_adapters` - authorization:workspace.manage_adapters
+         *     * `authorization:workspace.manage_authorization` - authorization:workspace.manage_authorization
+         *     * `authorization:workspace.manage_content` - authorization:workspace.manage_content
+         *     * `authorization:workspace.manage_credentials` - authorization:workspace.manage_credentials
+         *     * `authorization:workspace.manage_devices` - authorization:workspace.manage_devices
+         *     * `authorization:workspace.manage_egress` - authorization:workspace.manage_egress
+         *     * `authorization:workspace.manage_invitations` - authorization:workspace.manage_invitations
+         *     * `authorization:workspace.manage_members` - authorization:workspace.manage_members
+         *     * `authorization:workspace.manage_quota` - authorization:workspace.manage_quota
+         *     * `authorization:workspace.manage_range_scope` - authorization:workspace.manage_range_scope
+         *     * `authorization:workspace.manage_sources` - authorization:workspace.manage_sources
+         *     * `authorization:workspace.prepare_content` - authorization:workspace.prepare_content
+         *     * `authorization:workspace.publish_content` - authorization:workspace.publish_content
+         *     * `authorization:workspace.read` - authorization:workspace.read
+         *     * `authorization:workspace.read_content` - authorization:workspace.read_content
+         *     * `authorization:workspace.read_devices` - authorization:workspace.read_devices
+         *     * `authorization:workspace.restore` - authorization:workspace.restore
+         *     * `authorization:workspace.transfer` - authorization:workspace.transfer
+         *     * `authorization:workspace.update` - authorization:workspace.update
          * @enum {string}
          */
-        KindEnum: "generated" | "set";
+        IssuePersonalCredentialScopesEnum: "authorization:account.access_devices" | "authorization:account.create_event" | "authorization:account.delegate_authorization" | "authorization:account.delete" | "authorization:account.launch_range" | "authorization:account.manage_adapters" | "authorization:account.manage_authorization" | "authorization:account.manage_content" | "authorization:account.manage_credentials" | "authorization:account.manage_devices" | "authorization:account.manage_members" | "authorization:account.manage_organizations" | "authorization:account.manage_range_scope" | "authorization:account.manage_sources" | "authorization:account.prepare_content" | "authorization:account.publish_content" | "authorization:account.read" | "authorization:account.read_content" | "authorization:account.read_devices" | "authorization:account.update" | "authorization:event.delegate_authorization" | "authorization:event.delete" | "authorization:event.manage" | "authorization:event.manage_awards" | "authorization:event.manage_challenges" | "authorization:event.manage_communications" | "authorization:event.manage_config" | "authorization:event.manage_content" | "authorization:event.manage_lifecycle" | "authorization:event.manage_participants" | "authorization:event.manage_ranges" | "authorization:event.manage_scoring" | "authorization:event.manage_staff" | "authorization:event.manage_submissions" | "authorization:event.manage_teams" | "authorization:event.participate" | "authorization:event.read" | "authorization:event.transfer_ownership" | "authorization:installation.access_devices" | "authorization:installation.delegate_authorization" | "authorization:installation.inspect_operations" | "authorization:installation.launch_range" | "authorization:installation.manage_accounts" | "authorization:installation.manage_adapters" | "authorization:installation.manage_authorization" | "authorization:installation.manage_cloud_authority" | "authorization:installation.manage_content" | "authorization:installation.manage_credentials" | "authorization:installation.manage_devices" | "authorization:installation.manage_lease_policy" | "authorization:installation.manage_principals" | "authorization:installation.manage_service_credentials" | "authorization:installation.manage_sources" | "authorization:installation.prepare_content" | "authorization:installation.publish_content" | "authorization:installation.read_audit" | "authorization:installation.read_content" | "authorization:installation.read_devices" | "authorization:installation.revoke_personal_tokens" | "authorization:installation.use_personal_tokens" | "authorization:organization.access_devices" | "authorization:organization.create_event" | "authorization:organization.delegate_authorization" | "authorization:organization.launch_range" | "authorization:organization.manage_adapters" | "authorization:organization.manage_authorization" | "authorization:organization.manage_content" | "authorization:organization.manage_credentials" | "authorization:organization.manage_devices" | "authorization:organization.manage_members" | "authorization:organization.manage_range_scope" | "authorization:organization.manage_sources" | "authorization:organization.manage_workspaces" | "authorization:organization.prepare_content" | "authorization:organization.publish_content" | "authorization:organization.read" | "authorization:organization.read_content" | "authorization:organization.read_devices" | "authorization:organization.update" | "authorization:range.access" | "authorization:range.manage" | "authorization:range.read" | "authorization:range.transfer_ownership" | "authorization:workspace.access_devices" | "authorization:workspace.archive" | "authorization:workspace.create_event" | "authorization:workspace.delegate_authorization" | "authorization:workspace.launch_range" | "authorization:workspace.leave" | "authorization:workspace.manage_adapters" | "authorization:workspace.manage_authorization" | "authorization:workspace.manage_content" | "authorization:workspace.manage_credentials" | "authorization:workspace.manage_devices" | "authorization:workspace.manage_egress" | "authorization:workspace.manage_invitations" | "authorization:workspace.manage_members" | "authorization:workspace.manage_quota" | "authorization:workspace.manage_range_scope" | "authorization:workspace.manage_sources" | "authorization:workspace.prepare_content" | "authorization:workspace.publish_content" | "authorization:workspace.read" | "authorization:workspace.read_content" | "authorization:workspace.read_devices" | "authorization:workspace.restore" | "authorization:workspace.transfer" | "authorization:workspace.update";
+        /**
+         * @description * `installation` - installation
+         *     * `account` - account
+         *     * `organization` - organization
+         *     * `workspace` - workspace
+         *     * `event` - event
+         *     * `range` - range
+         * @enum {string}
+         */
+        IssuePersonalCredentialTargetTypeEnum: "installation" | "account" | "organization" | "workspace" | "event" | "range";
+        /** @description Return a newly issued proof exactly once with its safe metadata. */
+        IssuedPersonalCredential: {
+            /** Format: uuid */
+            credential_uuid: string;
+            name: string;
+            scopes: string[];
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            requires_reissue: boolean;
+            target_type: string;
+            /** Format: uuid */
+            target_uuid: string | null;
+            /** @description Shown once. Never returned by list or detail operations. */
+            token: string;
+        };
         /** @description Validate range launch requests. */
         LaunchRange: {
             agents?: {
@@ -3747,6 +6426,41 @@ export interface components {
         LaunchRangeResponse: {
             success: boolean;
             range: components["schemas"]["RangePresentation"];
+            recovered?: boolean;
+        };
+        /** @description One policy-authorized active workspace offered before catalog loading. */
+        LaunchWorkspaceItem: {
+            /** Format: uuid */
+            uuid: string;
+            name: string;
+            /** Format: uuid */
+            organization_uuid: string;
+            organization_name: string;
+        };
+        /** @description Independent range-launch workspace discovery response. */
+        LaunchWorkspaceListResponse: {
+            count: number;
+            personal_available: boolean;
+            workspaces: components["schemas"]["LaunchWorkspaceItem"][];
+        };
+        /** @description The canonical four-field policy projection. */
+        LeasePolicy: {
+            initial_days: number;
+            extension_days: number;
+            maximum_days: number;
+            extensions_enabled: boolean;
+        };
+        /** @description Serialize one eligible group and its optional runtime override. */
+        LeasePolicyGroupSettings: {
+            id: number;
+            name: string;
+            revision: number;
+            override: components["schemas"]["LeasePolicyOverride"] | null;
+        };
+        /** @description Serialize one complete runtime override and its revision. */
+        LeasePolicyOverride: {
+            policy: components["schemas"]["LeasePolicy"];
+            revision: number;
         };
         /**
          * @description Schema-only description of the flat ``{"error": "<message>"}`` body some
@@ -3762,21 +6476,14 @@ export interface components {
             error: string;
         };
         /**
-         * @description Explicit request body for the account lifecycle transition operation.
-         *
-         *     ``action`` is the closed set of change-permission transitions; soft deletion
-         *     is a distinct endpoint gated on ``auth.delete_user``.
-         */
-        LifecycleTransitionRequest: {
-            action: components["schemas"]["LifecycleTransitionRequestActionEnum"];
-        };
-        /**
-         * @description * `activate` - activate
-         *     * `deactivate` - deactivate
-         *     * `suspend` - suspend
+         * @description * `messages` - Messages
+         *     * `challenge_released` - Challenge Released
+         *     * `first_blood` - First Blood
+         *     * `position_changed` - Position Changed
+         *     * `range_ready` - Range Ready
          * @enum {string}
          */
-        LifecycleTransitionRequestActionEnum: "activate" | "deactivate" | "suspend";
+        LiveNotificationsEnum: "messages" | "challenge_released" | "first_blood" | "position_changed" | "range_ready";
         /**
          * @description Bounded managed-content status for the organizer (issue #1971).
          *
@@ -3789,6 +6496,15 @@ export interface components {
             readonly state: string;
             readonly is_refreshable: boolean;
         };
+        /** @description Serialize the complete administrator settings projection. */
+        MissionControlLeasePolicySettings: {
+            baseline: components["schemas"]["LeasePolicy"];
+            tenant_revision: number;
+            tenant_override: components["schemas"]["LeasePolicyOverride"] | null;
+            effective_tenant: components["schemas"]["LeasePolicy"];
+            effective_source: components["schemas"]["EffectiveSourceEnum"];
+            groups: components["schemas"]["LeasePolicyGroupSettings"][];
+        };
         /**
          * @description * `advisory` - Advisory (soft cap)
          *     * `enforcing` - Enforcing (hard cap)
@@ -3797,6 +6513,12 @@ export interface components {
         ModeEnum: "advisory" | "enforcing";
         /** @description Validate NGFW creation requests. */
         NGFWCreate: {
+            /** Format: uuid */
+            account_uuid?: string;
+            /** Format: uuid */
+            organization_uuid?: string;
+            /** Format: uuid */
+            workspace_uuid?: string;
             /** @default  */
             name: string;
             deployment_profile_id?: number | null;
@@ -3834,53 +6556,27 @@ export interface components {
         NGFWListResponse: {
             ngfws: components["schemas"]["NGFWListItem"][];
         };
+        /** @description Closed group-member command; subjects are public principal UUIDs. */
+        NativeMembershipMutation: {
+            /** Format: uuid */
+            principal_uuid: string;
+            effect: components["schemas"]["EffectEnum"];
+            idempotency_key: string;
+        };
         /**
-         * @description Request body for sending an announcement notification.
-         *
-         *     ``subject`` and ``body`` are blank-tolerant at this layer so the view can
-         *     apply the legacy strip-then-reject rule and return the exact ``Invalid
-         *     notification request.`` 400 envelope for an empty or whitespace-only value.
+         * @description * `` -
+         *     * `GVNIC` - GVNIC
+         *     * `VIRTIO_NET` - VIRTIO_NET
+         * @enum {string}
          */
-        NotificationAnnounceRequest: {
-            /** @default  */
-            subject: string;
-            /** @default  */
-            body: string;
-            /** Format: date-time */
-            scheduled_at?: string | null;
-        };
-        /** @description Result returned after creating and sending an announcement (201). */
-        NotificationAnnounceResult: {
-            readonly id: string;
-            readonly subject: string;
-            readonly status: string;
-            readonly sent_count: number;
-        };
-        /** @description List projection of one notification for an event. */
-        NotificationListItem: {
-            readonly id: string;
-            readonly notification_type: string;
-            readonly subject: string;
-            readonly status: string;
-            readonly sent_count: number;
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly sent_at: string | null;
-            /** Format: date-time */
-            readonly scheduled_at: string | null;
-        };
-        /** @description Envelope returned by the event notification list. */
-        NotificationListResponse: {
-            readonly notifications: components["schemas"]["NotificationListItem"][];
-        };
-        /** @description Result returned after dispatching a notification to its recipients. */
-        NotificationSendResult: {
-            readonly notification_id: string;
-            readonly status: string;
-        };
+        NicTypeEnum: "GVNIC" | "VIRTIO_NET";
         /** @enum {unknown} */
         NullEnum: null;
+        /** @description A bounded page counted after organization policy filtering. */
+        OrganizationPage: {
+            readonly count: number;
+            readonly results: components["schemas"]["OrganizationView"][];
+        };
         /**
          * @description Read-only organization profile projection (ADR-048, PLAT-232).
          *
@@ -3901,15 +6597,24 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
-        /** @description Public organization projection (uuid + display name only). */
-        OrganizationRef: {
+        /** @description Public organization identity and default marker. */
+        OrganizationView: {
             /** Format: uuid */
             readonly uuid: string;
             readonly name: string;
+            readonly is_default: boolean;
+        };
+        /** @description Minimal team identity and current captain; no invitation material. */
+        OrganizerCaptain: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly captain_id: string | null;
         };
         /** @description Full organizer-facing challenge detail projection. */
         OrganizerChallengeDetail: {
             readonly id: string;
+            readonly event_id: string;
             readonly name: string;
             readonly description: string;
             readonly category: string;
@@ -3931,6 +6636,7 @@ export interface components {
             readonly topics: string[];
             readonly solution: string;
             readonly rating: components["schemas"]["OrganizerChallengeRating"] | null;
+            readonly statistics: components["schemas"]["ChallengeStatistics"] | null;
         };
         /** @description Aggregate participant rating shown to organizers (CTF-120). */
         OrganizerChallengeRating: {
@@ -3938,17 +6644,30 @@ export interface components {
             readonly average: number | null;
             readonly count: number;
         };
-        /** @description Minimal confirmation payload for a local-organizer grant. */
-        OrganizerGrantResult: {
-            id: number;
-            is_ctf_organizer: boolean;
-            organizer_grant_source: string;
+        /** @description One external image of an event and its copy state. */
+        OrganizerContentImage: {
+            /** Format: uri */
+            source_url: string;
+            status: components["schemas"]["OrganizerContentImageStatusEnum"];
+            failure_code: string;
+            url: string | null;
+        };
+        /**
+         * @description * `pending` - pending
+         *     * `ready` - ready
+         *     * `failed` - failed
+         * @enum {string}
+         */
+        OrganizerContentImageStatusEnum: "pending" | "ready" | "failed";
+        /** @description Envelope for the organizer image map. */
+        OrganizerContentImagesResponse: {
+            images: components["schemas"]["OrganizerContentImage"][];
         };
         /**
          * @description Organizer monitoring scoreboard — always the full ranking payload.
          *
          *     Unlike :class:`PublicScoreboardResponseSerializer`, this projection never
-         *     carries the ``scoreboard_hidden`` sentinel and never withholds rows: an
+         *     carries the ``scoreboard_hidden`` state and never withholds rows: an
          *     organizer sees every ranking regardless of the event's ``scoreboard_visible``
          *     flag or freeze window. ``frozen`` is reported for display only; the rankings
          *     are computed as of now (``freeze_at=None``).
@@ -3964,6 +6683,7 @@ export interface components {
                 [key: string]: unknown;
             }[] | null;
             readonly brackets: components["schemas"]["_NamedRef"][];
+            readonly progression: components["schemas"]["ScoreProgression"];
         };
         /**
          * @description * `kali` - kali
@@ -4001,6 +6721,14 @@ export interface components {
          *     service and model — this serializer does not restate it.
          */
         PackRegistration: {
+            /** @default installation */
+            scope_kind: components["schemas"]["ScopeKindEnum"];
+            /** Format: uuid */
+            account?: string;
+            /** Format: uuid */
+            organization?: string;
+            /** Format: uuid */
+            workspace?: string;
             scenario_id: string;
             source_kind: string;
             contract_kind: string;
@@ -4008,8 +6736,7 @@ export interface components {
             package_ref: string;
             package_version: string;
             package_digest: string;
-            /** @default  */
-            expected_package_digest: string;
+            expected_package_digest?: string;
             /** @default  */
             lock_ref: string;
             /** @default  */
@@ -4054,36 +6781,6 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["AuditLog"][];
         };
-        PaginatedOrganizationProfileList: {
-            /** @example 123 */
-            count: number;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=4
-             */
-            next?: string | null;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=2
-             */
-            previous?: string | null;
-            results: components["schemas"]["OrganizationProfile"][];
-        };
-        PaginatedPrincipalWorkspaceContextList: {
-            /** @example 123 */
-            count: number;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=4
-             */
-            next?: string | null;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=2
-             */
-            previous?: string | null;
-            results: components["schemas"]["PrincipalWorkspaceContext"][];
-        };
         PaginatedRangeScopeBindingList: {
             /** @example 123 */
             count: number;
@@ -4099,16 +6796,36 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["RangeScopeBinding"][];
         };
+        PaginatedRuntimePluginPackList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["RuntimePluginPack"][];
+        };
         /**
          * @description Request body for inviting a single participant.
          *
          *     ``name`` and ``email`` are both required and non-blank (mirroring the legacy
          *     truthiness check). ``email`` is a plain ``CharField`` rather than an
          *     ``EmailField`` because the service layer owns email validation.
+         *
+         *     ``username`` is optional: when supplied it is the participant's single
+         *     user-chosen handle (login + scoreboard display, #2455); when omitted the
+         *     account gets a generated handle (anonymous mode) and ``name`` is the display.
          */
         ParticipantAdd: {
             name: string;
             email: string;
+            username?: string;
         };
         /** @description Result returned after adding a single participant (provisioned and registered). */
         ParticipantAddResult: {
@@ -4117,22 +6834,11 @@ export interface components {
             readonly email: string;
             readonly status: string;
         };
-        /** @description One sent announcement on the participant surface (CTF-803). */
-        ParticipantAnnouncement: {
-            readonly id: string;
-            readonly subject: string;
-            readonly body: string;
-            /** Format: date-time */
-            readonly sent_at: string | null;
-        };
-        /** @description Envelope for the participant announcement feed. */
-        ParticipantAnnouncementList: {
-            readonly announcements: components["schemas"]["ParticipantAnnouncement"][];
-        };
         /**
          * @description Participant-safe challenge detail for the solve view.
          *
-         *     Never declares flag, flag-format, or validator-config fields. ``solution`` is
+         *     Never declares flag or validator-config fields. ``flag_format`` is the
+         *     organizer's format hint; validation does not enforce it. ``solution`` is
          *     non-null only after the event has ended/archived.
          */
         ParticipantChallengeDetail: {
@@ -4144,9 +6850,15 @@ export interface components {
             readonly topics: string[];
             readonly points: number;
             readonly difficulty: string;
+            /** @description Flag-format guidance; blank when the challenge has none. */
+            readonly flag_format: string;
             readonly max_attempts: number;
             readonly attempt_limit_mode: string;
             readonly solved: boolean;
+            /** @description True when any member of the participant's team has solved it (team mode). */
+            readonly team_solved: boolean;
+            /** @description Display name of the team member who solved it first (team mode); null when unsolved by the team. */
+            team_solved_by?: string | null;
             readonly attempt_count: number;
             readonly attempts_remaining: number | null;
             readonly timeout_retry_after: number | null;
@@ -4155,6 +6867,8 @@ export interface components {
             readonly next_hint_cost: number;
             readonly points_after_next_hint: number;
             readonly total_hint_penalty: number;
+            /** @description Points that the unlocked hints take from a solve. */
+            readonly total_hint_penalty_points: number;
             readonly files: components["schemas"]["ParticipantChallengeFile"][];
             readonly prerequisites_met: boolean;
             readonly unmet_prerequisites: components["schemas"]["_NamedRef"][];
@@ -4163,6 +6877,7 @@ export interface components {
             readonly show_solution: boolean;
             readonly solution: string | null;
             readonly rating: components["schemas"]["ChallengeRating"] | null;
+            readonly statistics: components["schemas"]["ChallengeStatistics"] | null;
         };
         /** @description A participant-visible challenge attachment (metadata only). */
         ParticipantChallengeFile: {
@@ -4186,8 +6901,18 @@ export interface components {
             readonly difficulty: string;
             readonly order: number;
             readonly solved: boolean;
+            /** @description True when any member of the participant's team has solved it (team mode). */
+            readonly team_solved: boolean;
+            /** @description Display name of the team member who solved it first (team mode); null when unsolved by the team. */
+            team_solved_by?: string | null;
             readonly tags: string[];
             readonly topics: string[];
+        };
+        /** @description Ready image copies for content the participant can read (#2090). */
+        ParticipantContentImages: {
+            images: components["schemas"]["ContentImageMapEntry"][];
+            /** @description Visible images whose copies are not ready yet */
+            pending: number;
         };
         /** @description The participant's current event plus their own participant state. */
         ParticipantCurrentEvent: {
@@ -4210,6 +6935,10 @@ export interface components {
             readonly hidden: boolean;
             readonly affiliation: string;
             readonly username: string | null;
+            /** Format: uuid */
+            readonly team_id: string | null;
+            /** Format: uuid */
+            readonly team_captain_id: string | null;
             readonly team_name: string | null;
             /** Format: date-time */
             readonly registered_at: string | null;
@@ -4239,6 +6968,8 @@ export interface components {
             readonly team_mode: boolean;
             readonly scoring_mode: string;
             readonly rating_visibility: string;
+            /** @description Whether participants can view their own submission history (CTF-1305) */
+            submission_history_visible?: boolean;
             readonly attempt_limit_mode: string;
             readonly scoreboard_visible: boolean;
             readonly scoreboard_visibility: string;
@@ -4251,6 +6982,8 @@ export interface components {
             readonly rules: string;
             readonly logo_url: string;
             readonly theme_color: string;
+            /** @description Live notification kinds the event publishes now; empty means no notification socket (CTF-802). */
+            readonly live_notifications: string[];
         };
         /** @description Target scoreboard visibility for the hidden endpoint (CTF-606). */
         ParticipantHiddenRequest: {
@@ -4260,7 +6993,10 @@ export interface components {
         ParticipantHint: {
             readonly id: string;
             readonly order: number;
+            /** @description Percentage of the challenge value. */
             readonly penalty: number;
+            /** @description Points this hint costs when the hints are unlocked in order. */
+            readonly cost_points: number;
             readonly unlocked: boolean;
             readonly text: string | null;
         };
@@ -4303,9 +7039,15 @@ export interface components {
         ParticipantModerationRequest: {
             reason?: string;
         };
+        /**
+         * @description * `generated` - generated
+         *     * `set` - set
+         * @enum {string}
+         */
+        ParticipantPasswordKindEnum: "generated" | "set";
         /** @description Closed write-only request for generated or supplied issuance. */
         ParticipantPasswordRequest: {
-            kind: components["schemas"]["KindEnum"];
+            kind: components["schemas"]["ParticipantPasswordKindEnum"];
             password?: string;
         };
         /** @description One-time participant password issuance returned by the mutation only. */
@@ -4314,13 +7056,14 @@ export interface components {
             readonly event_id: string;
             readonly username: string;
             readonly password: string;
-            readonly kind: components["schemas"]["KindEnum"];
+            readonly kind: components["schemas"]["ParticipantPasswordKindEnum"];
         };
         /** @description Event-scoped self profile (CTF-610). */
         ParticipantProfile: {
             readonly id: string;
             readonly name: string;
             readonly affiliation: string;
+            readonly time_zone: string;
             readonly email: string;
             readonly username: string | null;
             readonly role: string;
@@ -4357,6 +7100,7 @@ export interface components {
             readonly id: string;
             readonly name: string;
             readonly email: string;
+            readonly username: string | null;
             readonly status: string;
             readonly role: string;
             readonly hidden: boolean;
@@ -4373,6 +7117,9 @@ export interface components {
             readonly is_captain: boolean;
             readonly team_size_limit: number | null;
             readonly invite_code: string | null;
+            invite_code_single_use?: boolean | null;
+            /** Format: date-time */
+            invite_code_expires_at?: string | null;
         };
         /** @description A teammate's display identity (no score or account fields). */
         ParticipantTeamMember: {
@@ -4383,6 +7130,13 @@ export interface components {
         /** @description New login handle for the username-rename endpoints (#1206/#1593). */
         ParticipantUsernameRequest: {
             username: string;
+        };
+        /** @description Create/update body for a custom page. */
+        PatchedEventPageWrite: {
+            title?: string;
+            slug?: string;
+            body?: string;
+            order?: number;
         };
         /**
          * @description Partial-update command for the organization profile (PATCH mask).
@@ -4396,24 +7150,179 @@ export interface components {
         PatchedOrganizationProfileUpdate: {
             name?: string;
             description?: string;
-            /** Format: email */
             support_email?: string;
-            /** Format: uri */
             support_url?: string;
+        };
+        /** @description Contact/display fields only; provider bindings and authority are immutable here. */
+        PatchedPolicyUserMetadataCommand: {
+            username?: string;
+            email?: string;
+            first_name?: string;
+            last_name?: string;
         };
         /** @description Partial self-profile update: any omitted field is left unchanged. */
         PatchedProfileUpdateRequest: {
             name?: string;
             affiliation?: string;
-        };
-        /** @description Rename-workspace command (PATCH mask; a single writable field). */
-        PatchedRenameWorkspace: {
-            name?: string;
+            time_zone?: string;
         };
         /** @description Metadata (availability/audience) update; both fields optional for PATCH. */
         PatchedScenarioMetadataUpdate: {
             enabled?: boolean;
             staff_only?: boolean;
+        };
+        /** @description Project non-secret personal credential lifecycle metadata. */
+        PersonalCredential: {
+            /** Format: uuid */
+            credential_uuid: string;
+            name: string;
+            scopes: string[];
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            requires_reissue: boolean;
+            target_type: string;
+            /** Format: uuid */
+            target_uuid: string | null;
+        };
+        /** @description Project one bounded page of personal credential metadata. */
+        PersonalCredentialPage: {
+            count: number;
+            next_offset: number | null;
+            results: components["schemas"]["PersonalCredential"][];
+        };
+        /** @description Change an action on the policy identified only by the route. */
+        PolicyActionMutation: {
+            action: string;
+            effect: components["schemas"]["EffectEnum"];
+            idempotency_key: string;
+        };
+        /** @description Prepared identity and valid-operation hints; endpoints still reauthorize. */
+        PolicyAdminUserDetail: {
+            readonly id: number;
+            readonly username: string;
+            /** Format: email */
+            readonly email: string;
+            readonly display_name: string;
+            readonly is_active: boolean;
+            readonly is_staff: boolean;
+            readonly is_superuser: boolean;
+            readonly user_type: string;
+            readonly account_origin: string;
+            readonly is_ctf_organizer: boolean;
+            readonly is_deleted: boolean;
+            /** Format: date-time */
+            readonly date_joined: string;
+            /** Format: date-time */
+            readonly last_login: string | null;
+            readonly organizer_grant_source: string;
+            readonly must_change_password: boolean;
+            readonly groups: string[];
+            readonly lifecycle_state: string;
+            readonly available_actions: string[];
+            readonly principal_uuid: string;
+            readonly first_name: string;
+            readonly last_name: string;
+        };
+        /** @description Invite a human recipient; explicit policy assignment is a separate operation. */
+        PolicyInvitationCommand: {
+            /** Format: email */
+            email: string;
+        };
+        /** @description A bounded, parent-authorized invitation page. */
+        PolicyInvitationPage: {
+            readonly count: number;
+            readonly results: components["schemas"]["PolicyWorkspaceInvitation"][];
+        };
+        /** @description Preserve the lifecycle vocabulary with closed command parsing. */
+        PolicyLifecycleCommand: {
+            action: components["schemas"]["PolicyLifecycleCommandActionEnum"];
+        };
+        /**
+         * @description * `activate` - activate
+         *     * `deactivate` - deactivate
+         *     * `suspend` - suspend
+         * @enum {string}
+         */
+        PolicyLifecycleCommandActionEnum: "activate" | "deactivate" | "suspend";
+        /** @description The target UUID is the only client-controlled scope datum. */
+        PolicyRangeWorkspaceCommand: {
+            /** Format: uuid */
+            target_workspace_uuid: string;
+        };
+        /** @description Closed compatibility command; principal/authority never come from its body. */
+        PolicySetActiveCommand: {
+            is_active: boolean;
+        };
+        /** @description Keep the existing closed resource-kind selection, rejecting unknown fields. */
+        PolicyTransferOwnershipCommand: {
+            replacement_user_id: number;
+            resource_kinds: components["schemas"]["ResourceKindsEnum"][];
+        };
+        /** @description Prepared summary counts all resource rejections without guessing their cause. */
+        PolicyTransferOwnershipResult: {
+            source_user_id: number;
+            replacement_user_id: number;
+            ranges_reassigned: number;
+            ranges_blocked: number;
+            workspaces_transferred: number;
+            workspaces_already_owned: number;
+            workspaces_blocked_no_membership: number;
+            readonly workspaces_blocked: number;
+        };
+        /** @description A membership invitation exposes no legacy role or implicit authority grant. */
+        PolicyWorkspaceInvitation: {
+            /** Format: uuid */
+            readonly invitation_uuid: string;
+            /** Format: uuid */
+            readonly workspace_uuid: string;
+            /** Format: email */
+            readonly email: string;
+            readonly status: components["schemas"]["PolicyWorkspaceInvitationStatusEnum"];
+            /**
+             * @description Observed outcome of the latest send; accepted means the mail backend took it, not that it was read.
+             *
+             *     * `pending` - Pending
+             *     * `accepted` - Accepted
+             *     * `failed` - Failed
+             *     * `unavailable` - Unavailable
+             *     * `unknown` - Unknown
+             */
+            readonly delivery_status: components["schemas"]["DeliveryStatusEnum"];
+            /** Format: date-time */
+            readonly expires_at: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `pending` - pending
+         *     * `expired` - expired
+         *     * `accepted` - accepted
+         *     * `revoked` - revoked
+         * @enum {string}
+         */
+        PolicyWorkspaceInvitationStatusEnum: "pending" | "expired" | "accepted" | "revoked";
+        /** @description Closed built-in policy/assignment-group catalog entry. */
+        PredefinedAuthorizationPolicy: {
+            readonly code: string;
+            readonly name: string;
+            readonly assignment_group_name: string;
+            readonly target_type: string;
+            readonly actions: string[];
+        };
+        /** @description Assign one catalogued administrator policy at the route's workspace. */
+        PredefinedRoleMutation: {
+            subject_kind: components["schemas"]["AuthorizationAssignmentSubjectKindEnum"];
+            /** Format: uuid */
+            subject_uuid: string;
+            effect: components["schemas"]["EffectEnum"];
+            idempotency_key: string;
+            policy_code: string;
         };
         /** @description Identify authored intent, never cloud configuration or executable overrides. */
         PreparationRequest: {
@@ -4456,30 +7365,80 @@ export interface components {
             required_challenge_id: string;
         };
         /**
-         * @description One workspace the caller belongs to, with role and advisory capabilities.
-         *
-         *     ``role`` and ``capabilities`` are display/presentation hints derived from the
-         *     central role-to-operation policy; every resource endpoint still reauthorizes
-         *     the operation it performs (ADR-046-R11).
+         * @description * `human` - human
+         *     * `service` - service
+         * @enum {string}
          */
-        PrincipalWorkspaceContext: {
-            readonly organization: components["schemas"]["OrganizationRef"];
+        PrincipalKindEnum: "human" | "service";
+        /** @description Expected source and eligible destination are public principal UUIDs. */
+        PrincipalOwnershipCommand: {
             /** Format: uuid */
-            readonly workspace_uuid: string;
-            readonly workspace_name: string;
-            readonly is_personal: boolean;
-            readonly role: components["schemas"]["WorkspaceRoleEnum"];
-            readonly capabilities: string[];
+            source_principal_uuid: string | null;
+            /** Format: uuid */
+            destination_principal_uuid: string;
+        };
+        /** @description Project neutral principal participation identifiers. */
+        PrincipalParticipant: {
+            /** Format: uuid */
+            participant_uuid: string;
+            /** Format: uuid */
+            principal_uuid: string;
+            /** Format: uuid */
+            event_uuid: string;
+        };
+        /** @description Bounded administrative inventory. */
+        ProjectPage: {
+            results: components["schemas"]["RegisteredProject"][];
+            /** Format: uuid */
+            next_cursor: string | null;
+        };
+        /** @description The operator chooses only an existing project and its organization. */
+        ProjectRegistration: {
+            /** Format: uuid */
+            organization_uuid: string;
+            project_id: string;
         };
         /**
-         * @description Public scoreboard read surface.
-         *
-         *     The runtime returns one of two shapes: the ``{"scoreboard_hidden": true}``
-         *     sentinel when the event hides its scoreboard, or the full ranking payload
-         *     (``event_id``, ``team_mode``, ``frozen``, ``rankings``, ``bracket_rankings``,
-         *     ``brackets``). Every field is optional so this one serializer documents the
-         *     union without changing the view's runtime ``JsonResponse``.
+         * @description * `gcp` - gcp
+         *     * `aws` - aws
+         * @enum {string}
          */
+        ProviderEnum: "gcp" | "aws";
+        /** @description Closed organizer decision vocabulary. */
+        PublicRegistrationDisposition: {
+            action: components["schemas"]["PublicRegistrationDispositionActionEnum"];
+        };
+        /**
+         * @description * `approve` - approve
+         *     * `reject` - reject
+         * @enum {string}
+         */
+        PublicRegistrationDispositionActionEnum: "approve" | "reject";
+        /** @description Terminal disposition result. */
+        PublicRegistrationDispositionResult: {
+            /** Format: uuid */
+            readonly request_id: string;
+            readonly disposition: string;
+            /** Format: uuid */
+            readonly participant_id: string | null;
+        };
+        /** @description One pending request visible only to an authorized event organizer. */
+        PublicRegistrationRequest: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** Format: email */
+            readonly email: string;
+            readonly disposition: string;
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        /** @description Paginated pending-request queue. */
+        PublicRegistrationRequestListResponse: {
+            readonly requests: components["schemas"]["PublicRegistrationRequest"][];
+            readonly total: number;
+        };
+        /** @description Stable public scoreboard response for both visible and hidden boards. */
         PublicScoreboardResponse: {
             readonly scoreboard_hidden: boolean;
             readonly event_id: string;
@@ -4492,7 +7451,13 @@ export interface components {
                 [key: string]: unknown;
             }[] | null;
             readonly brackets: components["schemas"]["_NamedRef"][];
+            readonly progression: components["schemas"]["ScoreProgression"] | null;
         };
+        /**
+         * @description * `pending` - pending
+         * @enum {string}
+         */
+        PublicationStateEnum: "pending";
         /**
          * @description Read-only, allowlisted RAES package-source presentation fields.
          *
@@ -4541,6 +7506,22 @@ export interface components {
             disk_size_gb?: number | null;
             /** @default  */
             disk_type: string;
+            /** @default  */
+            management_ssh_username: string;
+            /** @default 22 */
+            management_ssh_port: number;
+            /** @default image */
+            image_kind: components["schemas"]["ImageKindEnum"];
+            /** @default standard */
+            bootstrap_capability: string;
+            /** @default  */
+            participant_container_name: string;
+            /** @default  */
+            participant_username: string;
+            /** @default  */
+            participant_readiness_contract: string;
+            /** @default  */
+            participant_readiness_manifest_sha256: string;
             /** @default true */
             enabled: boolean;
             /** @default  */
@@ -4573,6 +7554,14 @@ export interface components {
             readonly machine_type: string;
             readonly disk_size_gb: number | null;
             readonly disk_type: string;
+            readonly management_ssh_username: string;
+            readonly management_ssh_port: number;
+            readonly image_kind: string;
+            readonly bootstrap_capability: string;
+            readonly participant_container_name: string;
+            readonly participant_username: string;
+            readonly participant_readiness_contract: string;
+            readonly participant_readiness_manifest_sha256: string;
             readonly enabled: boolean;
             readonly notes: string;
             readonly artifact_id: string;
@@ -4624,52 +7613,21 @@ export interface components {
             record_kind: string;
             results: components["schemas"]["RaesOperationRecord"][];
         };
-        /**
-         * @description Read-only projection of one RAES participant-runtime sidecar record (#1288).
-         *
-         *     Serializes an ``RaesParticipantRuntimeRecordProjection`` (already redacted
-         *     by the shared read seam); it never touches the raw model ``payload``.
-         */
-        RaesParticipantRuntimeRecord: {
-            /** Format: uuid */
-            readonly id: string;
-            /** Format: uuid */
-            readonly request_id: string;
-            /** Format: uuid */
-            readonly range_id: string | null;
-            /** Format: uuid */
-            readonly range_instance_id: string | null;
-            readonly participant_ref: string;
-            readonly record_kind: string;
-            readonly contract_kind: string;
-            readonly contract_version: string;
-            readonly contract_profile: string;
-            readonly participant_runtime_profile: string;
-            /** Format: date-time */
-            readonly source_timestamp: string;
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly updated_at: string;
-            readonly payload_digest: string;
-            readonly payload: {
-                [key: string]: unknown;
-            };
-            readonly diagnostic_refs: {
-                [key: string]: unknown;
-            };
-        };
-        /** @description Response body shared by ``mission_control.api.raes_participant`` list endpoints. */
-        RaesParticipantRuntimeRecordListResponse: {
+        /** @description Truthful range cleanup-outcome projection (#2086, ADR-063-R4). */
+        RangeCleanupOutcomeResponse: {
             /** Format: uuid */
             request_id: string;
-            record_kind: string;
-            results: components["schemas"]["RaesParticipantRuntimeRecord"][];
-        };
-        /** @description Redirect pointer to the mission_control Guacamole RDP endpoint. */
-        RangeAccessResponse: {
-            readonly redirect: string;
-            readonly message: string;
+            found: boolean;
+            operation_status: string;
+            dispatch_status: string;
+            cancel_state: string;
+            cleanup: string;
+            residual_obligations: components["schemas"]["CleanupObligation"][];
+            /** Format: date-time */
+            verification_observed_at?: string | null;
+            verification_scope?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * @description One entry in the range-history list (``GET .../ranges/``, #1370).
@@ -4744,6 +7702,8 @@ export interface components {
             range_id: number | null;
             scenario_id: string;
             user_id: number;
+            /** Format: uuid */
+            owner_principal_uuid?: string | null;
             status: components["schemas"]["ResourceStatusEnum"];
             instances: components["schemas"]["InstancePresentation"][];
             agent_name: string | null;
@@ -4795,7 +7755,7 @@ export interface components {
         RangeScopeBinding: {
             /** @description Return the durable request correlation UUID, or null for a legacy request-less row. */
             readonly request_id: string | null;
-            owner_id: number;
+            owner_id: number | null;
             range_source: string;
             status: string;
             scenario_id: string;
@@ -4808,10 +7768,8 @@ export interface components {
             /**
              * @description Whether this range's scope may be reassigned here.
              *
-             *     Authoritative, never provenance-based: a range is reassignable when it is
-             *     addressable by a request correlation and not owned by a domain aggregate
-             *     (the set of aggregate-bound ids is resolved once per page and passed in
-             *     via ``aggregate_bound_ids``). Advisory only; the server reauthorizes.
+             *     This listing hint excludes known aggregate and runtime restrictions.
+             *     The move command rechecks custody, scope and authorization.
              */
             readonly is_reassignable: boolean;
         };
@@ -4823,6 +7781,7 @@ export interface components {
             /** @default false */
             readonly vpn_profile_available: boolean;
             readonly target_instances: components["schemas"]["RangeTargetInstance"][];
+            readonly scenario_name: string | null;
         };
         /**
          * @description A participant-safe target box in a ready range (issue #1740).
@@ -4842,11 +7801,6 @@ export interface components {
          * @enum {string}
          */
         RangeTypeEnum: "demo";
-        /** @description Closed request body for a scope reassignment: a target workspace UUID only. */
-        RangeWorkspaceRebindRequest: {
-            /** Format: uuid */
-            target_workspace_uuid: string;
-        };
         /** @description Bounded result: whether the binding changed (``false`` = idempotent no-op). */
         RangeWorkspaceRebindResult: {
             changed: boolean;
@@ -4873,10 +7827,50 @@ export interface components {
             readonly category: string;
             readonly message: string;
         };
-        /** @description Confirmation returned after resending non-secret login information. */
-        ResendLoginInfoResult: {
-            readonly success: boolean;
-            readonly id: string;
+        /** @description No baseline metadata, artifact locators or credentials are exposed. */
+        RegisteredProject: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organization_uuid: string;
+            project_id: string;
+            project_number: string;
+            status: components["schemas"]["RegisteredProjectStatusEnum"];
+            failure_code: string;
+            in_use: boolean;
+        };
+        /**
+         * @description * `pending` - pending
+         *     * `ready` - ready
+         *     * `failed` - failed
+         *     * `disabled` - disabled
+         * @enum {string}
+         */
+        RegisteredProjectStatusEnum: "pending" | "ready" | "failed" | "disabled";
+        /** @description Write-only credentials for the isolated image pull. */
+        RegistryCredentials: {
+            username: string;
+            password: string;
+        };
+        /**
+         * @description * `action` - action
+         *     * `group_member` - group_member
+         *     * `role_assign` - role_assign
+         *     * `predefined` - predefined
+         * @enum {string}
+         */
+        RelationshipKindEnum: "action" | "group_member" | "role_assign" | "predefined";
+        /** @description Strict full replacement plus expected revision. */
+        ReplaceLeasePolicy: {
+            expected_revision: number;
+            initial_days: number;
+            extension_days: number;
+            maximum_days: number;
+            extensions_enabled: boolean;
+        };
+        /** @description Strict explicit reset command. */
+        ResetLeasePolicy: {
+            expected_revision: number;
         };
         /**
          * @description * `concurrent_ranges` - Concurrent ranges
@@ -4903,6 +7897,173 @@ export interface components {
          * @enum {string}
          */
         ResourceStatusEnum: "pending" | "provisioning" | "ready" | "pausing" | "paused" | "resuming" | "destroying" | "destroyed" | "failed";
+        /**
+         * @description * `correct` - correct
+         *     * `incorrect` - incorrect
+         * @enum {string}
+         */
+        ResultEnum: "correct" | "incorrect";
+        /** @description Closed policy assignment command for a principal or group. */
+        RoleAssignmentMutation: {
+            subject_kind: components["schemas"]["AuthorizationAssignmentSubjectKindEnum"];
+            /** Format: uuid */
+            subject_uuid: string;
+            effect: components["schemas"]["EffectEnum"];
+            idempotency_key: string;
+        };
+        /**
+         * @description * `attacker` - attacker
+         *     * `victim` - victim
+         *     * `dc` - dc
+         *     * `ngfw` - ngfw
+         * @enum {string}
+         */
+        RoleEnum: "attacker" | "victim" | "dc" | "ngfw";
+        /** @description An administrator lifecycle action for an installed adapter. */
+        RuntimePluginAction: {
+            action: components["schemas"]["RuntimePluginActionActionEnum"];
+            registry_credentials?: components["schemas"]["RegistryCredentials"];
+        };
+        /**
+         * @description * `disable` - disable
+         *     * `enable` - enable
+         *     * `retry` - retry
+         *     * `retire` - retire
+         * @enum {string}
+         */
+        RuntimePluginActionActionEnum: "disable" | "enable" | "retry" | "retire";
+        /** @description Guest target mappings and bounded adapter parameters. */
+        RuntimePluginBindings: {
+            targets: {
+                [key: string]: string;
+            };
+            parameters?: {
+                [key: string]: string;
+            };
+            image_profiles?: {
+                [key: string]: components["schemas"]["RuntimeTargetImageProfile"];
+            };
+            file_assets?: {
+                [key: string]: string;
+            };
+        };
+        /** @description A conforming adapter manifest and optional registry credentials. */
+        RuntimePluginInstall: {
+            manifest: unknown;
+            registry_credentials?: components["schemas"]["RegistryCredentials"];
+        };
+        /** @description Catalog pack identity with its current administrator binding. */
+        RuntimePluginPack: {
+            id: string;
+            name: string;
+            pack_digest: string;
+            binding: components["schemas"]["RuntimePluginPackBinding"] | null;
+            /** @default false */
+            can_update: boolean;
+        };
+        /** @description An organization's explicit pack-to-installation selection. */
+        RuntimePluginPackBinding: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organization_uuid: string;
+            pack_id: string;
+            pack_digest: string;
+            /** Format: uuid */
+            installation_id: string;
+            bindings: components["schemas"]["RuntimePluginBindings"];
+            enabled: boolean;
+            installation_state: string;
+        };
+        /** @description Verified pack revision and the guests available for binding. */
+        RuntimePluginPackDetail: {
+            id: string;
+            name: string;
+            pack_digest: string;
+            binding: components["schemas"]["RuntimePluginPackBinding"] | null;
+            /** @default false */
+            can_update: boolean;
+            targets: components["schemas"]["RuntimePluginTarget"][];
+        };
+        /** @description An optimistic update pinned to the verified pack digest. */
+        RuntimePluginPackUpdate: {
+            /** Format: uuid */
+            installation_id: string;
+            pack_digest: string;
+            bindings: components["schemas"]["RuntimePluginBindings"];
+            /** @default true */
+            enabled: boolean;
+        };
+        /** @description A bounded installation page with an opaque continuation cursor. */
+        RuntimePluginPage: {
+            results: components["schemas"]["RuntimePluginView"][];
+            /** Format: uuid */
+            next_cursor: string | null;
+        };
+        /** @description A selectable compiled guest address and operating system. */
+        RuntimePluginTarget: {
+            address: string;
+            os_family: string;
+        };
+        /** @description Installation status without stored registry credentials. */
+        RuntimePluginView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organization_uuid: string;
+            manifest: unknown;
+            manifest_digest: string;
+            state: components["schemas"]["RuntimePluginViewStateEnum"];
+            failure_code: string;
+            has_registry_credentials: boolean;
+        };
+        /**
+         * @description * `checking` - checking
+         *     * `ready` - ready
+         *     * `failed` - failed
+         *     * `disabled` - disabled
+         *     * `retired` - retired
+         * @enum {string}
+         */
+        RuntimePluginViewStateEnum: "checking" | "ready" | "failed" | "disabled" | "retired";
+        /** @description Closed provider image profile selected for one adapter target. */
+        RuntimeTargetImageProfile: {
+            provider: components["schemas"]["ProviderEnum"];
+            /** @default image */
+            image_kind: components["schemas"]["ImageKindEnum"];
+            image_ref: string;
+            /** @default  */
+            machine_type: string;
+            disk_size_gb?: number | null;
+            /** @default  */
+            disk_type: string;
+            /** @default  */
+            nic_type: components["schemas"]["NicTypeEnum"] | components["schemas"]["BlankEnum"];
+            /** @default  */
+            disk_interface: components["schemas"]["DiskInterfaceEnum"] | components["schemas"]["BlankEnum"];
+            /** @default true */
+            enable_secure_boot: boolean;
+            /** @default false */
+            allow_public_web_egress: boolean;
+            /** @default standard */
+            bootstrap_capability: string;
+            /** @default  */
+            management_ssh_username: string;
+            /** @default 22 */
+            management_ssh_port: number;
+            /** @default  */
+            participant_container_name: string;
+            /** @default  */
+            participant_username: string;
+            /** @default  */
+            participant_readiness_contract: string;
+            /** @default  */
+            participant_readiness_manifest_sha256: string;
+            /** @default  */
+            domain_dns_name: string;
+            /** @default  */
+            domain_netbios_name: string;
+        };
         /** @description Read-only RAES package identity and availability for the SPA. */
         ScenarioDetail: {
             readonly id: string;
@@ -4982,6 +8143,32 @@ export interface components {
         ScheduledTaskListResponse: {
             readonly tasks: components["schemas"]["ScheduledTask"][];
         };
+        /**
+         * @description * `installation` - installation
+         *     * `account` - account
+         * @enum {string}
+         */
+        ScopeKindEnum: "installation" | "account";
+        /** @description A public principal identity; membership never accepts an implicit role grant. */
+        ScopeMemberCommand: {
+            /** Format: uuid */
+            principal_uuid: string;
+        };
+        /** @description An organizer receives a scoped create-event policy, never a Django group grant. */
+        ScopedOrganizerCommand: {
+            target_type: components["schemas"]["HierarchyParentKindEnum"];
+            /** Format: uuid */
+            target_uuid: string;
+            idempotency_key: string;
+        };
+        /** @description Score-over-time series for the leading rows of the selected board (ADR-028-R3). */
+        ScoreProgression: {
+            /** Format: date-time */
+            readonly starts_at: string;
+            /** Format: date-time */
+            readonly ends_at: string;
+            readonly series: components["schemas"]["_ScoreSeries"][];
+        };
         /** @description Per-participant chronological score progression for a step chart. */
         ScoreTimelineResponse: {
             readonly participant_id: string;
@@ -4990,28 +8177,32 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
-        /** @description Result returned after queuing invitation emails for an event. */
-        SendLoginInfoResult: {
-            readonly success: boolean;
-            readonly event_id: string;
-            readonly total: number;
-            readonly sent: number;
-            readonly failed: number;
-        };
-        /** @description Explicit request body for the activate/deactivate operation. */
-        SetActiveRequest: {
+        /** @description Project non-secret native service admission metadata. */
+        ServiceCredential: {
+            /** Format: uuid */
+            credential_uuid: string;
+            /** Format: uuid */
+            principal_uuid: string;
+            name: string;
+            subject: string;
+            /** Format: uri */
+            audience: string;
+            scopes: string[];
             is_active: boolean;
+            admission_active: boolean;
+            principal_active: boolean;
+            responsible_user_id: number | null;
         };
-        /**
-         * @description Set-egress-policy command: one closed choice from the workspace subset (PLAT-238).
-         *
-         *     The workspace-selectable vocabulary is the contextual subset of the canonical
-         *     ``installation.range_egress.RangeEgressMode`` (``status-quo`` / ``none``). The
-         *     serializer owns HTTP shape and rejects unknown fields; ``workspaces.services``
-         *     re-validates against the canonical enum and owns authority and persistence.
-         */
-        SetWorkspaceEgressPolicy: {
-            egress_policy: components["schemas"]["EgressPolicyEnum"];
+        /** @description Project one bounded page of native service admissions. */
+        ServiceCredentialPage: {
+            count: number;
+            next_offset: number | null;
+            results: components["schemas"]["ServiceCredential"][];
+        };
+        /** @description Validate lifecycle and responsible-contact changes for a service. */
+        ServicePrincipalUpdate: {
+            is_active: boolean;
+            responsible_user_id?: number | null;
         };
         /** @description Organizer spare-pool top-up request body (``count`` bounded non-negative). */
         SparePoolRequest: {
@@ -5024,13 +8215,16 @@ export interface components {
             readonly existing: number;
             readonly created: number;
         };
-        /**
-         * @description * `enabled` - enabled
-         *     * `disabled` - disabled
-         *     * `retired` - retired
-         * @enum {string}
-         */
-        StateEnum: "enabled" | "disabled" | "retired";
+        /** @description One bounded display name for a real business-account subdivision. */
+        SubdivisionCommand: {
+            name: string;
+        };
+        /** @description Retry a committed subdivision through its exact publication receipt. */
+        SubdivisionCreationCommand: {
+            name: string;
+            /** Format: uuid */
+            publication_receipt?: string;
+        };
         /** @description One of the requesting participant's own submissions. */
         SubmissionListItem: {
             readonly id: string;
@@ -5041,6 +8235,8 @@ export interface components {
             readonly attempt_number: number;
             /** Format: date-time */
             readonly submitted_at: string | null;
+            /** @description The participant's own stored value for a correct submission; null for an incorrect one */
+            readonly submitted_flag: string | null;
         };
         /** @description Envelope returned by the participant submission history. */
         SubmissionListResponse: {
@@ -5090,34 +8286,52 @@ export interface components {
             participant_id: string;
         };
         /**
-         * @description Explicit request body for an offboarding ownership transfer.
+         * @description Optional settings for a regenerated invite code (CTF-504).
          *
-         *     ``resource_kinds`` is a closed allowlist; there is no wildcard or
-         *     "all resources" interpretation (PLAT-236, #1943).
+         *     Both fields are optional. An omitted field keeps its current value. A
+         *     ``null`` ``expires_in_seconds`` removes expiry; a positive value sets a
+         *     lifetime that each regeneration restarts.
          */
-        TransferOwnershipRequest: {
-            replacement_user_id: number;
-            resource_kinds: components["schemas"]["ResourceKindsEnum"][];
+        TeamRegenerateCodeRequest: {
+            single_use?: boolean;
+            expires_in_seconds?: number | null;
         };
-        /** @description Bounded, secret-free summary of an offboarding ownership transfer. */
-        TransferOwnershipResult: {
-            source_user_id: number;
-            replacement_user_id: number;
-            ranges_reassigned: number;
-            ranges_blocked: number;
-            workspaces_transferred: number;
-            workspaces_already_owned: number;
-            workspaces_blocked_no_membership: number;
+        /** @description The immutable registered pack identity and conformance result. */
+        TenantPackInstalled: {
+            scenario_id: string;
+            name: string;
+            source_kind: string;
+            contract_kind: string;
+            contract_profile: string;
+            package_version: string;
+            package_digest: string;
+            conformance_status: string;
+            created: boolean;
+        };
+        /** @description Removal progress; ``pending`` means archive cleanup is still retrying. */
+        TenantPackRemoval: {
+            /** Format: uuid */
+            removal_id: string;
+            pack_id: string;
+            state: components["schemas"]["TenantPackRemovalStateEnum"];
+            remaining_archives: number;
+        };
+        /** @description Removal pinned to the revision the administrator reviewed. */
+        TenantPackRemovalRequest: {
+            pack_digest: string;
         };
         /**
-         * @description Transfer-ownership command: the internal id of the new owner account.
-         *
-         *     The new owner is identified by the ``user_id`` already exposed on the
-         *     workspace membership roster projection, so no email or profile lookup is
-         *     performed at this boundary.
+         * @description * `pending` - pending
+         *     * `completed` - completed
+         * @enum {string}
          */
-        TransferWorkspaceOwnership: {
-            user_id: number;
+        TenantPackRemovalStateEnum: "pending" | "completed";
+        /** @description Named pack archive with an optional expected revision digest. */
+        TenantPackUpload: {
+            name: string;
+            /** Format: uri */
+            archive: string;
+            expected_digest?: string;
         };
         /** @description Validate agent-upload cancel requests. */
         UploadCancel: {
@@ -5136,6 +8350,12 @@ export interface components {
         };
         /** @description Validate agent-upload initiation requests. */
         UploadInitiate: {
+            /** Format: uuid */
+            account_uuid?: string;
+            /** Format: uuid */
+            organization_uuid?: string;
+            /** Format: uuid */
+            workspace_uuid?: string;
             name?: string;
             filename?: string;
             file_size?: unknown;
@@ -5221,41 +8441,14 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
-        /** @description Public invitation projection; bearer credentials never cross this API. */
-        WorkspaceInvitation: {
-            /** Format: uuid */
-            readonly invitation_uuid: string;
-            /** Format: uuid */
-            readonly workspace_uuid: string;
-            /** Format: email */
-            readonly email: string;
-            readonly role: components["schemas"]["WorkspaceRoleEnum"];
-            readonly status: components["schemas"]["WorkspaceInvitationStatusEnum"];
-            /** Format: date-time */
-            readonly expires_at: string;
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly updated_at: string;
+        /** @description One closed workspace egress selection. */
+        WorkspaceEgressPolicyCommand: {
+            egress_policy: components["schemas"]["EgressPolicyEnum"];
         };
-        /**
-         * @description * `pending` - pending
-         *     * `expired` - expired
-         *     * `accepted` - accepted
-         *     * `revoked` - revoked
-         * @enum {string}
-         */
-        WorkspaceInvitationStatusEnum: "pending" | "expired" | "accepted" | "revoked";
-        /** @description Minimum public membership projection. */
-        WorkspaceMembership: {
-            readonly membership_id: number;
-            /** Format: uuid */
-            readonly workspace_uuid: string;
-            readonly user_id: number;
-            readonly display_name: string;
-            readonly role: components["schemas"]["WorkspaceRoleEnum"];
-            /** Format: date-time */
-            readonly created_at: string;
+        /** @description A bounded page counted after workspace policy filtering. */
+        WorkspacePage: {
+            readonly count: number;
+            readonly results: components["schemas"]["WorkspaceView"][];
         };
         /** @description Read-only workspace quota surface: usage per resource + recent decisions (PLAT-239). */
         WorkspaceQuota: {
@@ -5276,6 +8469,12 @@ export interface components {
             /** Format: date-time */
             readonly created_at: string;
         };
+        /** @description One closed workspace quota update. */
+        WorkspaceQuotaPolicyCommand: {
+            resource: components["schemas"]["ResourceEnum"];
+            limit: number;
+            mode: components["schemas"]["ModeEnum"];
+        };
         /**
          * @description Per-resource usage-against-limit projection (PLAT-239).
          *
@@ -5287,13 +8486,17 @@ export interface components {
             readonly limit: number | null;
             readonly mode: (components["schemas"]["ModeEnum"] | components["schemas"]["NullEnum"]) | null;
         };
-        /**
-         * @description * `owner` - Owner
-         *     * `admin` - Admin
-         *     * `member` - Member
-         * @enum {string}
-         */
-        WorkspaceRoleEnum: "owner" | "admin" | "member";
+        /** @description Public workspace identity and default marker. */
+        WorkspaceView: {
+            /** Format: uuid */
+            readonly uuid: string;
+            readonly name: string;
+            readonly is_default: boolean;
+            /** Format: date-time */
+            readonly archived_at: string | null;
+            readonly egress_policy: string;
+            readonly owner_principal_uuids: string[];
+        };
         /** @description A minimal ``{id, name}`` reference to a related entity. */
         _NamedRef: {
             readonly id: string;
@@ -5304,6 +8507,19 @@ export interface components {
             readonly id: string;
             readonly name: string;
         };
+        /** @description One step of a score progression: a time and the cumulative score. */
+        _ScorePoint: {
+            /** Format: date-time */
+            readonly at: string;
+            readonly score: number;
+        };
+        /** @description One leading competitor's score progression (#3004). */
+        _ScoreSeries: {
+            readonly id: string;
+            readonly name: string;
+            readonly rank: number;
+            readonly points: components["schemas"]["_ScorePoint"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -5313,6 +8529,2903 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    api_v1_workspace_invitations_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyInvitationPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_workspace_invitations_issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyInvitationCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PolicyInvitationCommand"];
+                "multipart/form-data": components["schemas"]["PolicyInvitationCommand"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_workspace_invitations_resend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_uuid: string;
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_workspace_invitations_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_uuid: string;
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_workspace_membership_self: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMemberView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_workspace_memberships_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_workspace_transfer_ownership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrincipalOwnershipCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PrincipalOwnershipCommand"];
+                "multipart/form-data": components["schemas"]["PrincipalOwnershipCommand"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    prepared_accounts_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["AccountCommand"];
+                "multipart/form-data": components["schemas"]["AccountCommand"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HierarchyPendingReceipt"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_memberships_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                account_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMemberPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_memberships_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountMemberCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["AccountMemberCommand"];
+                "multipart/form-data": components["schemas"]["AccountMemberCommand"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_memberships_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                principal_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    prepared_organizations_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                account_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubdivisionCreationCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["SubdivisionCreationCommand"];
+                "multipart/form-data": components["schemas"]["SubdivisionCreationCommand"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationView"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HierarchyPendingReceipt"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationProfile"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedOrganizationProfileUpdate"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedOrganizationProfileUpdate"];
+                "multipart/form-data": components["schemas"]["PatchedOrganizationProfileUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationProfile"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    prepared_workspaces_list: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+                search?: string;
+            };
+            header?: never;
+            path: {
+                account_uuid: string;
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspacePage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_workspaces_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubdivisionCreationCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["SubdivisionCreationCommand"];
+                "multipart/form-data": components["schemas"]["SubdivisionCreationCommand"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceView"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HierarchyPendingReceipt"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_workspaces_retrieve: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+                search?: string;
+            };
+            header?: never;
+            path: {
+                account_uuid: string;
+                organization_uuid: string;
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_direct_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectActionAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_groups_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_groups_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_groups_memberships_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                group_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativeMembershipMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_operations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                operation_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_operations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                operation_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_policies_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_policies_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_policies_actions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                policy_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyActionMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_policies_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                policy_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_organizations_authorization_predefined_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PredefinedRoleMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_direct_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectActionAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_groups_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_groups_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_groups_memberships_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativeMembershipMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_operations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_operations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_policies_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_policies_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_policies_actions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyActionMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_policies_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_authorization_predefined_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PredefinedRoleMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_context_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPrincipalContext"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    accounts_current_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_direct_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectActionAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_groups_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_groups_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_groups_memberships_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativeMembershipMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_operations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_operations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_policies_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_policies_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_policies_actions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyActionMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_policies_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_authorization_predefined_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PredefinedRoleMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_credentials_personal_revoke_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_mission_control_lease_policy_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionControlLeasePolicySettings"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_mission_control_lease_policy_group_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceLeasePolicy"];
+                "application/x-www-form-urlencoded": components["schemas"]["ReplaceLeasePolicy"];
+                "multipart/form-data": components["schemas"]["ReplaceLeasePolicy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionControlLeasePolicySettings"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_mission_control_lease_policy_group_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetLeasePolicy"];
+                "application/x-www-form-urlencoded": components["schemas"]["ResetLeasePolicy"];
+                "multipart/form-data": components["schemas"]["ResetLeasePolicy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionControlLeasePolicySettings"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_mission_control_lease_policy_tenant_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceLeasePolicy"];
+                "application/x-www-form-urlencoded": components["schemas"]["ReplaceLeasePolicy"];
+                "multipart/form-data": components["schemas"]["ReplaceLeasePolicy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionControlLeasePolicySettings"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_mission_control_lease_policy_tenant_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetLeasePolicy"];
+                "application/x-www-form-urlencoded": components["schemas"]["ResetLeasePolicy"];
+                "multipart/form-data": components["schemas"]["ResetLeasePolicy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionControlLeasePolicySettings"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    prepared_integration_organizations_list: {
+        parameters: {
+            query: {
+                /** @description * `adapters` - adapters */
+                integration: "adapters";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_principals_event_creation_grants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                principal_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopedOrganizerCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScopedOrganizerCommand"];
+                "multipart/form-data": components["schemas"]["ScopedOrganizerCommand"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_principals_personal_credentials_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                principal_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalCredentialPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    administer_scopes_retrieve: {
+        parameters: {
+            query: {
+                /**
+                 * @description * `organization` - organization
+                 *     * `workspace` - workspace
+                 */
+                kind: "organization" | "workspace";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationScopePage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     api_v1_administer_users_list: {
         parameters: {
             query?: {
@@ -5386,7 +11499,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUserDetail"];
+                    "application/json": components["schemas"]["PolicyAdminUserDetail"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_administer_users_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedPolicyUserMetadataCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedPolicyUserMetadataCommand"];
+                "multipart/form-data": components["schemas"]["PatchedPolicyUserMetadataCommand"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyAdminUserDetail"];
                 };
             };
             /** @description Authentication failed. */
@@ -5425,46 +11583,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUserDetail"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_administer_users_grant_organizer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizerGrantResult"];
+                    "application/json": components["schemas"]["PolicyAdminUserDetail"];
                 };
             };
             /** @description Authentication failed. */
@@ -5498,9 +11617,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LifecycleTransitionRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["LifecycleTransitionRequest"];
-                "multipart/form-data": components["schemas"]["LifecycleTransitionRequest"];
+                "application/json": components["schemas"]["PolicyLifecycleCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PolicyLifecycleCommand"];
+                "multipart/form-data": components["schemas"]["PolicyLifecycleCommand"];
             };
         };
         responses: {
@@ -5509,7 +11628,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUserDetail"];
+                    "application/json": components["schemas"]["PolicyAdminUserDetail"];
                 };
             };
             /** @description Authentication failed. */
@@ -5548,7 +11667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUserDetail"];
+                    "application/json": components["schemas"]["PolicyAdminUserDetail"];
                 };
             };
             /** @description Authentication failed. */
@@ -5582,9 +11701,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetActiveRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["SetActiveRequest"];
-                "multipart/form-data": components["schemas"]["SetActiveRequest"];
+                "application/json": components["schemas"]["PolicySetActiveCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PolicySetActiveCommand"];
+                "multipart/form-data": components["schemas"]["PolicySetActiveCommand"];
             };
         };
         responses: {
@@ -5593,7 +11712,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUserDetail"];
+                    "application/json": components["schemas"]["PolicyAdminUserDetail"];
                 };
             };
             /** @description Authentication failed. */
@@ -5627,9 +11746,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TransferOwnershipRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["TransferOwnershipRequest"];
-                "multipart/form-data": components["schemas"]["TransferOwnershipRequest"];
+                "application/json": components["schemas"]["PolicyTransferOwnershipCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PolicyTransferOwnershipCommand"];
+                "multipart/form-data": components["schemas"]["PolicyTransferOwnershipCommand"];
             };
         };
         responses: {
@@ -5638,7 +11757,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransferOwnershipResult"];
+                    "application/json": components["schemas"]["PolicyTransferOwnershipResult"];
                 };
             };
             /** @description Authentication failed. */
@@ -5666,6 +11785,7 @@ export interface operations {
             query?: {
                 action?: string;
                 actor_id?: number;
+                actor_principal_uuid?: string;
                 actor_type?: string;
                 entity_id?: number;
                 entity_type?: string;
@@ -5714,7 +11834,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A unique integer value identifying this Audit Log. */
                 id: number;
             };
             cookie?: never;
@@ -5948,7 +12067,16 @@ export interface operations {
     };
     cms_catalog_list: {
         parameters: {
-            query?: never;
+            query?: {
+                account?: string;
+                organization?: string;
+                /**
+                 * @description * `installation` - installation
+                 *     * `account` - account
+                 */
+                scope_kind?: "installation" | "account";
+                workspace?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6043,6 +12171,620 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PackRegistrationResult"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_content_scopes_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentScopePage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_gcp_range_projects_retrieve: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_gcp_range_projects_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRegistration"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProjectRegistration"];
+                "multipart/form-data": components["schemas"]["ProjectRegistration"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredProject"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_gcp_range_projects_disable_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                registration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredProject"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_gcp_range_projects_retry_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                registration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredProject"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_packs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["TenantPackUpload"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPackInstalled"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_packs_removal_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+                pack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantPackRemovalRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TenantPackRemovalRequest"];
+                "multipart/form-data": components["schemas"]["TenantPackRemovalRequest"];
+            };
+        };
+        responses: {
+            /** @description Removed; every archive is deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPackRemoval"];
+                };
+            };
+            /** @description Removed; archive cleanup is retrying. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPackRemoval"];
+                };
+            };
+            /** @description The pack is unavailable in this organization. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Organization access denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description pack_in_use (details.blockers, details.blocker_count), pack_changed, pack_busy, pack_references_unavailable or pack_storage_unavailable. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_plugin_packs_list: {
+        parameters: {
+            query?: {
+                /** @description A page number within the paginated result set. */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedRuntimePluginPackList"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_plugin_packs_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+                pack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimePluginPackDetail"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_plugin_packs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+                pack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimePluginPackUpdate"];
+                "application/x-www-form-urlencoded": components["schemas"]["RuntimePluginPackUpdate"];
+                "multipart/form-data": components["schemas"]["RuntimePluginPackUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimePluginPackBinding"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_plugins_retrieve: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimePluginPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_plugins_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimePluginInstall"];
+                "application/x-www-form-urlencoded": components["schemas"]["RuntimePluginInstall"];
+                "multipart/form-data": components["schemas"]["RuntimePluginInstall"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimePluginView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_organizations_plugins_actions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimePluginAction"];
+                "application/x-www-form-urlencoded": components["schemas"]["RuntimePluginAction"];
+                "multipart/form-data": components["schemas"]["RuntimePluginAction"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimePluginView"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cms_preparation_adapter_grants_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterGrantView"][];
                 };
             };
             /** @description Authentication failed. */
@@ -6327,9 +13069,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RangeWorkspaceRebindRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["RangeWorkspaceRebindRequest"];
-                "multipart/form-data": components["schemas"]["RangeWorkspaceRebindRequest"];
+                "application/json": components["schemas"]["PolicyRangeWorkspaceCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["PolicyRangeWorkspaceCommand"];
+                "multipart/form-data": components["schemas"]["PolicyRangeWorkspaceCommand"];
             };
         };
         responses: {
@@ -6509,6 +13251,329 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PaginatedRangeScopeBindingList"];
                 };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_personal_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalCredentialPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_personal_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssuePersonalCredential"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPersonalCredential"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_personal_revoke_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_personal_rotate_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssuePersonalCredential"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPersonalCredential"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_services_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceCredentialPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_services_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateServiceCredential"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceCredential"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_services_disable_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    credentials_services_principals_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                principal_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServicePrincipalUpdate"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Authentication failed. */
             401: {
@@ -7077,6 +14142,71 @@ export interface operations {
             };
         };
     };
+    ctf_challenges_submissions_retrieve: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeAttemptListResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_challenges_submit_create: {
         parameters: {
             query?: never;
@@ -7122,6 +14252,1096 @@ export interface operations {
             };
         };
     };
+    ctf_communications_list: {
+        parameters: {
+            query?: {
+                account?: string;
+                event_id?: string;
+                limit?: number;
+                offset?: number;
+                organization?: string;
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommunicationCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationCampaignSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationCampaignSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_activity_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationActivity"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_cancel_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommunicationEmpty"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationCampaignSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_delivery_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationDeliveryReport"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_preview_retrieve: {
+        parameters: {
+            query: {
+                revision_id: string;
+            };
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationPreview"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_recipients_list: {
+        parameters: {
+            query: {
+                event_id: string;
+                intent_id: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationRecipientPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_release_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommunicationRelease"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationIntent"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_revisions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommunicationRevision"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationCampaignSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_target_options_list: {
+        parameters: {
+            query?: {
+                account?: string;
+                limit?: number;
+                offset?: number;
+                organization?: string;
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationTargetOptions"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communications_targets_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                workspace_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationTargets"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_content_images_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": Blob;
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_events_list: {
         parameters: {
             query?: {
@@ -7134,7 +15354,7 @@ export interface operations {
                  *     * `-status` - -status
                  */
                 ordering?: "event_start" | "-event_start" | "name" | "-name" | "status" | "-status" | "";
-                owner?: string;
+                owner_principal_uuid?: string | null;
                 page?: number;
                 page_size?: number;
                 search?: string;
@@ -7355,9 +15575,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EventAnalytics"];
                 };
             };
             /** @description Authentication failed. */
@@ -7466,7 +15684,14 @@ export interface operations {
     };
     ctf_events_challenges_export_retrieve: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description * `bigrae` - bigrae
+                 *     * `shifter` - shifter
+                 *     * `ctfd` - ctfd
+                 */
+                fmt?: "bigrae" | "shifter" | "ctfd";
+            };
             header?: never;
             path: {
                 event_id: string;
@@ -7595,6 +15820,45 @@ export interface operations {
             };
         };
     };
+    ctf_events_content_images_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerContentImagesResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_events_content_refresh_create: {
         parameters: {
             query?: never;
@@ -7640,131 +15904,6 @@ export interface operations {
             };
         };
     };
-    ctf_events_email_templates_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                notification_type: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EmailTemplateResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_events_email_templates_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                notification_type: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmailTemplateWrite"];
-                "application/x-www-form-urlencoded": components["schemas"]["EmailTemplateWrite"];
-                "multipart/form-data": components["schemas"]["EmailTemplateWrite"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EmailTemplateResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_events_email_templates_destroy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                notification_type: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     ctf_events_force_delete_create: {
         parameters: {
             query?: never;
@@ -7788,45 +15927,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForceDeleteEventResult"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_events_invitations_send_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SendLoginInfoResult"];
                 };
             };
             /** @description Authentication failed. */
@@ -7894,9 +15994,18 @@ export interface operations {
             };
         };
     };
-    ctf_events_notifications_retrieve: {
+    ctf_organizer_alert_inbox_list: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+                /**
+                 * @description * `inbox` - inbox
+                 *     * `action_required` - action_required
+                 *     * `dismissed` - dismissed
+                 */
+                view?: "inbox" | "action_required" | "dismissed";
+            };
             header?: never;
             path: {
                 event_id: string;
@@ -7910,7 +16019,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotificationListResponse"];
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Authentication failed. */
@@ -7924,6 +16042,42 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7933,29 +16087,33 @@ export interface operations {
             };
         };
     };
-    ctf_events_notifications_create: {
+    ctf_organizer_alert_inbox_detail: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 event_id: string;
+                snapshot_id: string;
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["NotificationAnnounceRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["NotificationAnnounceRequest"];
-                "multipart/form-data": components["schemas"]["NotificationAnnounceRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotificationAnnounceResult"];
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Authentication failed. */
@@ -7969,6 +16127,220 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_events_organizer_alerts_dismiss_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommunicationEmpty"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_events_organizer_alerts_read_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommunicationEmpty"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7980,7 +16352,10 @@ export interface operations {
     };
     ctf_organizer_scoreboard: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Bracket UUID. An unknown value selects no bracket. */
+                bracket?: string;
+            };
             header?: never;
             path: {
                 event_id: string;
@@ -7995,6 +16370,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizerScoreboardResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_events_ownership_transfer_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventOwnershipTransferRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["EventOwnershipTransferRequest"];
+                "multipart/form-data": components["schemas"]["EventOwnershipTransferRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventMutationResult"];
                 };
             };
             /** @description Authentication failed. */
@@ -8230,6 +16650,49 @@ export interface operations {
             };
         };
     };
+    ctf_events_principal_participants_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdmitPrincipalParticipant"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrincipalParticipant"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_events_ranges_retrieve: {
         parameters: {
             query?: never;
@@ -8308,6 +16771,45 @@ export interface operations {
             };
         };
     };
+    ctf_events_registration_requests_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicRegistrationRequestListResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_events_results_export_retrieve: {
         parameters: {
             query?: never;
@@ -8351,7 +16853,15 @@ export interface operations {
     };
     ctf_events_scoreboard_retrieve: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Bracket UUID. An unknown value selects no bracket. */
+                bracket?: string;
+                /**
+                 * @description * `individual` - individual
+                 *     * `team` - team
+                 */
+                kind?: "individual" | "team";
+            };
             header?: never;
             path: {
                 event_id: string;
@@ -8433,7 +16943,7 @@ export interface operations {
             };
         };
     };
-    ctf_events_staff_retrieve: {
+    ctf_events_staff_members_retrieve: {
         parameters: {
             query?: never;
             header?: never;
@@ -8472,7 +16982,7 @@ export interface operations {
             };
         };
     };
-    ctf_events_staff_create: {
+    ctf_events_staff_members_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -8489,7 +16999,7 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8517,13 +17027,13 @@ export interface operations {
             };
         };
     };
-    ctf_events_staff_destroy: {
+    ctf_events_staff_members_destroy: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 event_id: string;
-                user_id: number;
+                principal_uuid: string;
             };
             cookie?: never;
         };
@@ -8547,6 +17057,73 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_events_submissions_search_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EventSubmissionSearch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubmissionPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8613,51 +17190,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduledTask"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_events_transfer_ownership_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EventOwnershipTransferRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["EventOwnershipTransferRequest"];
-                "multipart/form-data": components["schemas"]["EventOwnershipTransferRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventMutationResult"];
                 };
             };
             /** @description Authentication failed. */
@@ -8919,43 +17451,6 @@ export interface operations {
             };
         };
     };
-    ctf_me_announcements_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ParticipantAnnouncementList"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     ctf_me_briefing_retrieve: {
         parameters: {
             query?: never;
@@ -9074,6 +17569,51 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_me_content_images_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantContentImages"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     ctf_me_event_retrieve: {
@@ -9081,6 +17621,490 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantCurrentEvent"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_communication_inbox_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /**
+                 * @description * `inbox` - inbox
+                 *     * `action_required` - action_required
+                 *     * `dismissed` - dismissed
+                 */
+                view?: "inbox" | "action_required" | "dismissed";
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_me_events_communications_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_me_events_communications_acknowledge_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommunicationEmpty"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_me_events_communications_dismiss_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommunicationEmpty"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_me_events_communications_read_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommunicationEmpty"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationInboxItem"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request conflicts with current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Request was throttled */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_me_events_participant_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9432,7 +18456,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TeamRegenerateCodeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TeamRegenerateCodeRequest"];
+                "multipart/form-data": components["schemas"]["TeamRegenerateCodeRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -9634,84 +18664,6 @@ export interface operations {
             };
         };
     };
-    ctf_notifications_cancel_schedule_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notification_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationSendResult"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_notifications_send_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notification_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationSendResult"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     ctf_pages_update: {
         parameters: {
             query?: never;
@@ -9721,11 +18673,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["EventPageWrite"];
-                "application/x-www-form-urlencoded": components["schemas"]["EventPageWrite"];
-                "multipart/form-data": components["schemas"]["EventPageWrite"];
+                "application/json": components["schemas"]["PatchedEventPageWrite"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedEventPageWrite"];
+                "multipart/form-data": components["schemas"]["PatchedEventPageWrite"];
             };
         };
         responses: {
@@ -10460,45 +19412,6 @@ export interface operations {
             };
         };
     };
-    ctf_participants_resend_invite_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                participant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResendLoginInfoResult"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     ctf_participants_role_create: {
         parameters: {
             query?: never;
@@ -10706,43 +19619,6 @@ export interface operations {
             };
         };
     };
-    ctf_range_access_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RangeAccessResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     ctf_range_status_retrieve: {
         parameters: {
             query?: never;
@@ -10794,7 +19670,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": string;
+                    "application/x-openvpn-profile": Blob;
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             400: {
@@ -10857,9 +19741,63 @@ export interface operations {
             };
         };
     };
-    ctf_scenarios_retrieve: {
+    ctf_registration_requests_disposition_create: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicRegistrationDisposition"];
+                "application/x-www-form-urlencoded": components["schemas"]["PublicRegistrationDisposition"];
+                "multipart/form-data": components["schemas"]["PublicRegistrationDisposition"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicRegistrationDispositionResult"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_scenario_options_retrieve: {
+        parameters: {
+            query: {
+                account?: string;
+                organization?: string;
+                /**
+                 * @description * `installation` - installation
+                 *     * `account` - account
+                 */
+                scope_kind: "installation" | "account";
+                workspace?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10909,6 +19847,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubmissionListResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_teams_captain_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMemberRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TeamMemberRequest"];
+                "multipart/form-data": components["schemas"]["TeamMemberRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerCaptain"];
                 };
             };
             /** @description Authentication failed. */
@@ -11008,7 +19999,9 @@ export interface operations {
     };
     api_v1_mission_control_agents_list: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_uuid?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11111,6 +20104,214 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_mission_control_files_list: {
+        parameters: {
+            query?: {
+                account_uuid?: string;
+                organization_uuid?: string;
+                workspace_uuid?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileAssetList"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_mission_control_files_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_mission_control_file_upload_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileUploadToken"];
+                "application/x-www-form-urlencoded": components["schemas"]["FileUploadToken"];
+                "multipart/form-data": components["schemas"]["FileUploadToken"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_mission_control_file_upload_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileUploadToken"];
+                "application/x-www-form-urlencoded": components["schemas"]["FileUploadToken"];
+                "multipart/form-data": components["schemas"]["FileUploadToken"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUploadComplete"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_mission_control_file_upload_initiate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileUploadInitiate"];
+                "application/x-www-form-urlencoded": components["schemas"]["FileUploadInitiate"];
+                "multipart/form-data": components["schemas"]["FileUploadInitiate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadInitiateResponse"];
                 };
             };
             /** @description Authentication failed. */
@@ -11377,6 +20578,46 @@ export interface operations {
             };
         };
     };
+    api_v1_mission_control_launch_workspaces_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchWorkspaceListResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     api_v1_mission_control_ngfw_create: {
         parameters: {
             query?: never;
@@ -11531,7 +20772,11 @@ export interface operations {
     };
     api_v1_mission_control_ngfw_list: {
         parameters: {
-            query?: never;
+            query?: {
+                account_uuid?: string;
+                organization_uuid?: string;
+                workspace_uuid?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11581,6 +20826,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentRangeResponse"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    api_v1_mission_control_range_cleanup_outcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RangeCleanupOutcomeResponse"];
                 };
             };
             /** @description Authentication failed. */
@@ -11659,84 +20943,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RaesOperationRecordListResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_mission_control_raes_participant_implementations_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RaesParticipantRuntimeRecordListResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_mission_control_raes_participant_runtimes_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RaesParticipantRuntimeRecordListResponse"];
                 };
             };
             /** @description Authentication failed. */
@@ -11948,7 +21154,10 @@ export interface operations {
     api_v1_mission_control_range_launch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional caller retry key (max 200 characters; leading/trailing whitespace trimmed, empty treated as absent). When supplied the launch is idempotent: a retry with the same key and the same launch selections recovers the original range instead of dispatching a duplicate; the same key with different selections returns 409. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -11968,6 +21177,15 @@ export interface operations {
                     "application/json": components["schemas"]["LaunchRangeResponse"];
                 };
             };
+            /** @description Request validation failed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -11977,8 +21195,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Permission denied. */
+            /** @description Workspace or range launch access denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Launch conflict, including workspace_range_quota_exceeded. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12085,7 +21312,9 @@ export interface operations {
     };
     mission_control_range_vpn_profile_create: {
         parameters: {
-            query?: never;
+            query?: {
+                request_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12097,7 +21326,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": string;
+                    "application/x-openvpn-profile": Blob;
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             400: {
@@ -12162,7 +21399,9 @@ export interface operations {
     };
     api_v1_mission_control_ranges_list: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_uuid?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12199,7 +21438,9 @@ export interface operations {
     };
     api_v1_mission_control_scenarios_list: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_uuid?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12379,18 +21620,14 @@ export interface operations {
             };
         };
     };
-    api_v1_workspaces_list: {
+    organizations_authorization_operations_retrieve: {
         parameters: {
-            query: {
-                /** @description Include archived workspaces (default false: active only). */
-                include_archived?: boolean;
-                /** @description Public UUID of the organization to scope the list to. */
-                organization: string;
-                /** @description Case-insensitive workspace-name substring filter. */
-                search?: string;
-            };
+            query?: never;
             header?: never;
-            path?: never;
+            path: {
+                operation_uuid: string;
+                target_uuid: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -12400,15 +21637,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"][];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["AuthorizationOperation"];
                 };
             };
             /** @description Authentication failed. */
@@ -12420,6 +21649,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12430,18 +21660,265 @@ export interface operations {
             };
         };
     };
-    api_v1_workspaces_create: {
+    organizations_authorization_operations_create: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                operation_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationOperation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    organizations_memberships_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMemberPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    organizations_memberships_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateWorkspace"];
-                "application/x-www-form-urlencoded": components["schemas"]["CreateWorkspace"];
-                "multipart/form-data": components["schemas"]["CreateWorkspace"];
+                "application/json": components["schemas"]["ScopeMemberCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScopeMemberCommand"];
+                "multipart/form-data": components["schemas"]["ScopeMemberCommand"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    organizations_memberships_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                principal_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_direct_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectActionAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_groups_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_groups_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
             };
         };
         responses: {
@@ -12450,15 +21927,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
                 };
             };
             /** @description Authentication failed. */
@@ -12470,15 +21939,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12488,12 +21950,57 @@ export interface operations {
             };
         };
     };
-    api_v1_workspace_detail: {
+    workspaces_authorization_groups_memberships_create: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspace_uuid: string;
+                group_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativeMembershipMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_operations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_uuid: string;
+                target_uuid: string;
             };
             cookie?: never;
         };
@@ -12504,7 +22011,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["AuthorizationOperation"];
                 };
             };
             /** @description Authentication failed. */
@@ -12516,6 +22023,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12526,37 +22034,24 @@ export interface operations {
             };
         };
     };
-    api_v1_workspace_rename: {
+    workspaces_authorization_operations_create: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspace_uuid: string;
+                operation_uuid: string;
+                target_uuid: string;
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["PatchedRenameWorkspace"];
-                "application/x-www-form-urlencoded": components["schemas"]["PatchedRenameWorkspace"];
-                "multipart/form-data": components["schemas"]["PatchedRenameWorkspace"];
-            };
-        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["AuthorizationOperation"];
                 };
             };
             /** @description Authentication failed. */
@@ -12568,6 +22063,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12576,7 +22072,337 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            409: {
+        };
+    };
+    workspaces_authorization_policies_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"][];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_policies_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorizationMetadata"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMetadata"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_policies_actions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyActionMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_policies_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_authorization_predefined_assignments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PredefinedRoleMutation"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationMutation"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_memberships_retrieve: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMemberPage"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_memberships_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeMemberCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScopeMemberCommand"];
+                "multipart/form-data": components["schemas"]["ScopeMemberCommand"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_memberships_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                principal_uuid: string;
+                target_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12614,15 +22440,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12643,9 +22462,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetWorkspaceEgressPolicy"];
-                "application/x-www-form-urlencoded": components["schemas"]["SetWorkspaceEgressPolicy"];
-                "multipart/form-data": components["schemas"]["SetWorkspaceEgressPolicy"];
+                "application/json": components["schemas"]["WorkspaceEgressPolicyCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["WorkspaceEgressPolicyCommand"];
+                "multipart/form-data": components["schemas"]["WorkspaceEgressPolicyCommand"];
             };
         };
         responses: {
@@ -12657,14 +22476,6 @@ export interface operations {
                     "application/json": components["schemas"]["Workspace"];
                 };
             };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -12674,6 +22485,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12684,45 +22496,7 @@ export interface operations {
             };
         };
     };
-    api_v1_workspace_invitations_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceInvitation"][];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_invitations_issue: {
+    workspaces_owners_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -12733,27 +22507,18 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IssueWorkspaceInvitation"];
-                "application/x-www-form-urlencoded": components["schemas"]["IssueWorkspaceInvitation"];
-                "multipart/form-data": components["schemas"]["IssueWorkspaceInvitation"];
+                "application/json": components["schemas"]["ScopeMemberCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScopeMemberCommand"];
+                "multipart/form-data": components["schemas"]["ScopeMemberCommand"];
             };
         };
         responses: {
-            201: {
+            /** @description No response body */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceInvitation"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
+                content?: never;
             };
             /** @description Authentication failed. */
             401: {
@@ -12764,31 +22529,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12798,25 +22540,24 @@ export interface operations {
             };
         };
     };
-    api_v1_workspace_invitations_resend: {
+    workspaces_owners_destroy: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                invitation_uuid: string;
+                principal_uuid: string;
                 workspace_uuid: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            200: {
+            /** @description No response body */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceInvitation"];
-                };
+                content?: never;
             };
             /** @description Authentication failed. */
             401: {
@@ -12827,376 +22568,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_invitations_revoke: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                invitation_uuid: string;
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceInvitation"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_membership_self: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceMembership"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_memberships_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceMembership"][];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_memberships_add: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AddWorkspaceMember"];
-                "application/x-www-form-urlencoded": components["schemas"]["AddWorkspaceMember"];
-                "multipart/form-data": components["schemas"]["AddWorkspaceMember"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceMembership"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_memberships_remove: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: number;
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceMembership"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_memberships_change_role: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: number;
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChangeWorkspaceMemberRole"];
-                "application/x-www-form-urlencoded": components["schemas"]["ChangeWorkspaceMemberRole"];
-                "multipart/form-data": components["schemas"]["ChangeWorkspaceMemberRole"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceMembership"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspace_memberships_leave: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceMembership"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13234,6 +22607,97 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_quota_policy_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceQuotaPolicyCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["WorkspaceQuotaPolicyCommand"];
+                "multipart/form-data": components["schemas"]["WorkspaceQuotaPolicyCommand"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceQuotaResource"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    workspaces_rename_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubdivisionCommand"];
+                "application/x-www-form-urlencoded": components["schemas"]["SubdivisionCommand"];
+                "multipart/form-data": components["schemas"]["SubdivisionCommand"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13272,15 +22736,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13290,72 +22747,9 @@ export interface operations {
             };
         };
     };
-    api_v1_workspace_transfer_ownership: {
+    workspaces_authorization_catalog_list: {
         parameters: {
             query?: never;
-            header?: never;
-            path: {
-                workspace_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TransferWorkspaceOwnership"];
-                "application/x-www-form-urlencoded": components["schemas"]["TransferWorkspaceOwnership"];
-                "multipart/form-data": components["schemas"]["TransferWorkspaceOwnership"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Workspace"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_workspaces_principal_context: {
-        parameters: {
-            query?: {
-                /** @description A page number within the paginated result set. */
-                page?: number;
-            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13367,7 +22761,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedPrincipalWorkspaceContextList"];
+                    "application/json": components["schemas"]["AuthorizationAction"][];
                 };
             };
             /** @description Authentication failed. */
@@ -13379,6 +22773,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13389,12 +22784,9 @@ export interface operations {
             };
         };
     };
-    api_v1_organizations_administrable_list: {
+    workspaces_authorization_predefined_catalog_list: {
         parameters: {
-            query?: {
-                /** @description A page number within the paginated result set. */
-                page?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -13406,7 +22798,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedOrganizationProfileList"];
+                    "application/json": components["schemas"]["PredefinedAuthorizationPolicy"][];
                 };
             };
             /** @description Authentication failed. */
@@ -13418,96 +22810,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_organization_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                organization_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationProfile"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_organization_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                organization_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["PatchedOrganizationProfileUpdate"];
-                "application/x-www-form-urlencoded": components["schemas"]["PatchedOrganizationProfileUpdate"];
-                "multipart/form-data": components["schemas"]["PatchedOrganizationProfileUpdate"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationProfile"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
+            /** @description Permission denied. */
             403: {
                 headers: {
                     [name: string]: unknown;

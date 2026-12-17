@@ -4,14 +4,9 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix"
-  },
-  "devDependencies": {
-    "eslint": "^10.3.0",
-    "eslint-plugin-security": "^4.0.0"
+    "test": "node --test"
   }
 }

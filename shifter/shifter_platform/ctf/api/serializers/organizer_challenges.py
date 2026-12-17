@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from ctf.api.serializers._common import ChallengeStatisticsSerializer
+
 # ---------------------------------------------------------------------------
 # Organizer serializers (challenge management)
 # ---------------------------------------------------------------------------
@@ -89,6 +91,7 @@ class OrganizerChallengeDetailSerializer(serializers.Serializer):
     """Full organizer-facing challenge detail projection."""
 
     id = serializers.CharField(read_only=True)
+    event_id = serializers.CharField(read_only=True)
     name = serializers.CharField(read_only=True)
     description = serializers.CharField(read_only=True, allow_blank=True)
     category = serializers.CharField(read_only=True, allow_blank=True)
@@ -109,6 +112,7 @@ class OrganizerChallengeDetailSerializer(serializers.Serializer):
     topics = serializers.ListField(child=serializers.CharField(), read_only=True)
     solution = serializers.CharField(read_only=True, allow_blank=True)
     rating = OrganizerChallengeRatingSerializer(read_only=True, allow_null=True)
+    statistics = ChallengeStatisticsSerializer(read_only=True, allow_null=True)
 
 
 class AwardSerializer(serializers.Serializer):

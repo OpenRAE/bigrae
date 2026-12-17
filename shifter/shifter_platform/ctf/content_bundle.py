@@ -7,6 +7,9 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from ctf.regex_policy import UnsafeRegexError, validate_pattern
+from ctf.validators import HTTPValidatorConfigError, normalize_http_validator_config
+
 BUNDLE_CONTRACT = "shifter-ctf-content/v1"
 _MAX_BUNDLE_BYTES = 8 * 1024 * 1024
 _MAX_CHALLENGES = 500
@@ -187,7 +190,6 @@ def _parse_flag(value: object) -> BundleFlag:
         common | {"url", "method", "timeout", "headers", "protocol", "profile_id", "objective_id"},
         "flag",
     )
-    from ctf.validators import HTTPValidatorConfigError, normalize_http_validator_config
 
     try:
         validator_config = normalize_http_validator_config(
@@ -370,18 +372,14 @@ def _validate_graph(challenges: tuple[BundleChallenge, ...]) -> None:
 
 def _validate_native_flag_policy(challenges: tuple[BundleChallenge, ...]) -> None:
     """Reuse the native regex and HTTP policy before any database mutation."""
-    from ctf.exceptions import CTFValidationError
-    from ctf.services.challenge import validate_http_flag_config
-    from ctf.services.regex_policy import UnsafeRegexError, validate_pattern
-
     try:
         for challenge in challenges:
             for flag in challenge.flags:
                 if flag.flag_type == "regex":
                     validate_pattern(flag.value)
                 elif flag.flag_type == "http":
-                    validate_http_flag_config(flag.validator_config)
-    except (CTFValidationError, UnsafeRegexError) as exc:
+                    normalize_http_validator_config(flag.validator_config)
+    except (HTTPValidatorConfigError, UnsafeRegexError) as exc:
         raise CtfContentBundleError("bundle flag policy is invalid") from exc
 
 

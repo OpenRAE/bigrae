@@ -2,50 +2,50 @@
 name = "packer"
 version = "0.1.0"
 description = "Packer AMI build configuration"
-requires-python = ">=3.12"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "google-auth==2.50.0",
     "pydantic==2.13.4",
-    "raes==3.5.0",
-    "raes-env-packs==5.2.0",
+    "raes==12.0.0",
+    "raes-env-packs==7.2.3",
     "requests==2.33.1",
 ]
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.7.0",
     "pytest-cov>=7.0.0",
     "pytest>=9.0.2",
+    "python-hcl2>=8.2.0",
+    "pyyaml>=6.0.3",
     "ruff>=0.15.13",
+    "tree-sitter>=0.27.0",
+    "tree-sitter-bash>=0.25.1",
 ]
 
 [tool.ruff]
+extend = "../../ruff.toml"
+# Keep the shared target. Ruff otherwise uses requires-python.
 target-version = "py312"
-line-length = 120
-exclude = [".venv", "__pycache__"]
-
-[tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "T20", "SIM", "RUF", "C901"]
-ignore = ["S101"]
-
-# Per-function McCabe complexity limit (ADR-012). Existing offenders carry
-# `# noqa: C901`; threshold ratchets down as the backlog shrinks.
-[tool.ruff.lint.mccabe]
-max-complexity = 15
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "S105", "S106"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
+"tests/**/*.py" = ["S105", "S106"]
 
 [tool.pytest.ini_options]
-pythonpath = [".", "../shifter_platform"]
+markers = ["integration: executes external toolchains or isolated package environments"]
+pythonpath = [".", "..", "../shifter_platform"]
 
 [tool.coverage.run]
-source = ["preparation"]
+source = ["preparation", "lint"]
 omit = ["tests/*", "*/tests/*"]
 
 [tool.coverage.report]
 fail_under = 75
 show_missing = true
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert.
+skips = ["B101"]

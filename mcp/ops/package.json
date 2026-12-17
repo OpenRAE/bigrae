@@ -5,21 +5,15 @@
   "type": "module",
   "main": "index.js",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "start": "node index.js",
-    "test": "node --test",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix"
+    "test": "node --test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
-    "pg": "^8.13.1",
-    "yaml": "^2.9.0"
-  },
-  "devDependencies": {
-    "eslint": "^10.3.0",
-    "eslint-plugin-security": "^4.0.0"
+    "yaml": "^2.9.0",
+    "zod": "^4.6.7"
   }
 }

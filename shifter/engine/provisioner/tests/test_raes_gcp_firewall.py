@@ -3,7 +3,7 @@
 Security-critical translation: verifies direction/action/protocol/ports mapping,
 fail-closed endpoint resolution (omitted = any; unresolvable = raise, never a
 broad allow), author-order priority, and the per-node target tag. Precedence vs
-the base management plane is documented in raes_gcp_firewall.
+the base management plane is documented in realization.gcp.firewall.
 """
 
 import sys
@@ -13,14 +13,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from raes_gcp_firewall import (
+from realization.gcp.firewall import (
     RaesGceFirewallError,
     acl_cidr_lookup,
     build_acl_firewalls,
     build_service_firewalls,
     node_tag,
 )
-from raes_plan import RaesPlanAcl, RaesPlanNetwork, RaesPlanNode, RaesPlanServicePort
+from realization.plan.reader import RaesPlanAcl, RaesPlanNetwork, RaesPlanNode, RaesPlanServicePort
 
 
 def _node(acls: tuple[RaesPlanAcl, ...], *, address: str = "node.web") -> RaesPlanNode:

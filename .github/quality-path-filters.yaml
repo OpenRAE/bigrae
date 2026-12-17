@@ -22,13 +22,12 @@
 #     id                  : the GITHUB_OUTPUT key downstream jobs condition on.
 #     paths               : repo-relative globs (`dir/**` or fnmatch).
 #     packages            : optional #1523 first-party package identifiers,
-#                           reconciled against
-#                           scripts/check_layer_imports/layer_imports.yaml.
+#                           reconciled against the [shifter_layers]
+#                           classification in .importlinter.
 #     sonar               : whether a change participates in SonarCloud scope.
-#     mcp                 : {package, fanout_all_on_change} for MCP matrix jobs.
-#     responsibilities    : lint / security / test -> the blocking jobs (or
-#                           {job, matrix} selectors) that enforce each. A unit
-#                           may leave a responsibility empty when NO blocking
+#     responsibilities    : lint / security / test -> the blocking job ids
+#                           that enforce each. A unit may leave a
+#                           responsibility empty when NO blocking
 #                           job covers its paths (a genuine gap); the gap is
 #                           recorded as a time-bounded docs/adr/exceptions.yaml
 #                           entry, never a silent pass.
@@ -44,12 +43,41 @@ schema_version: 1
 
 force_full_matrix:
   - .github/workflows/**
+  # Local composite actions are CI control plane called by the workflows.
+  - .github/actions/**
   - .github/quality-path-filters.yaml
+  # zizmor audits the workflows, the composite actions, and Dependabot
+  # configuration in the workflow-lint job (ADR-004-R1, ADR-037-R1).
+  - .github/zizmor.yml
+  - .github/dependabot.yml
+  # The Python packages extend this shared Ruff policy (ADR-012).
+  - ruff.toml
+  # The root uv workspace and its lock resolve every member package (#3061).
+  - pyproject.toml
+  - uv.lock
 
 quality_units:
+  - id: guacamole_authority
+    paths:
+      - shifter/engine/guacamole/authority-extension/**
+      - shifter/shifter_platform/tests/integration/test_guacamole_native*.py
+      - shifter/shifter_platform/tests/integration/guacamole_*.py
+      - shifter/shifter_platform/tests/integration/guacamole-rdp/**
+    sonar: true
+    responsibilities:
+      lint: [guacamole-authority-sast]
+      security: [guacamole-authority-sast]
+      test: [guacamole-authority-tests]
+
   - id: shifter_platform
     paths:
       - shifter/shifter_platform/**
+      - shifter/shifter_adapter_sdk/**
+      - shifter/shifter_client/**
+      # Shifter-owned environment packs (#2550). Platform pack-loading,
+      # bootstrap/conformance, object-source and backend-validation tests
+      # consume every pack in the collection.
+      - shifter/environment-packs/**
       - .importlinter
     packages:
       - engine
@@ -62,13 +90,18 @@ quality_units:
       - workspaces
     sonar: true
     responsibilities:
-      lint: [shifter-platform-lint, shifter-platform-lint-js]
-      security: [shifter-platform-sast]
-      test: [shifter-platform-tests, shifter-platform-tests-postgres, shifter-platform-js-tests, shifter-platform-e2e]
+      lint: [shifter-platform-lint, shifter-platform-spa]
+      security: [shifter-platform-sast, adapter-sdk-sast]
+      test: [shifter-platform-tests, shifter-platform-coverage, shifter-platform-redis, adapter-sdk-tests, shifter-platform-openfga, shifter-platform-spa, shifter-platform-e2e]
 
   - id: provisioner
     paths:
       - shifter/engine/provisioner/**
+      - shifter/shifter_platform/shared/contracts/**
+      # The provisioner import check uses this contract type (#2868).
+      - shifter/shifter_platform/scripts/import_contracts.py
+      # The provisioner operating-system tests read this pack's SDL (#2550).
+      - shifter/environment-packs/shifter-raes-validation/**
     sonar: true
     responsibilities:
       lint: [provisioner-lint]
@@ -78,11 +111,24 @@ quality_units:
   - id: packer
     paths:
       - shifter/packer/**
+      - shifter/shifter_platform/shared/contracts/__init__.py
+      - shifter/shifter_platform/shared/contracts/enums.py
+      - shifter/shifter_platform/shared/contracts/exceptions.py
+      - shifter/shifter_platform/shared/contracts/operation_envelope.py
     sonar: true
     responsibilities:
-      lint: [packer-lint]
+      lint: [packer-lint, packer-scripts-lint]
       security: [packer-sast]
       test: [packer-tests]
+
+  - id: openvpn
+    paths:
+      - shifter/engine/openvpn/**
+    sonar: true
+    responsibilities:
+      lint: [openvpn-lint]
+      security: [openvpn-sast]
+      test: [openvpn-tests]
 
   - id: bootstrap
     paths:
@@ -91,25 +137,19 @@ quality_units:
     responsibilities:
       lint: [bootstrap-lint]
       security: [bootstrap-sast]
-      test: [bootstrap-tests]
+      # admission-apiserver applies the dedicated foundation policy to a real API server.
+      test: [bootstrap-tests, admission-apiserver]
 
   - id: gcp_scripts
     paths:
       - scripts/gcp/**
+      # tests/test_smoke_test_gcp.py runs this wrapper against a kubectl double (#2877).
+      - scripts/smoke-test-gcp.sh
     sonar: false
     responsibilities:
       lint: [gcp-scripts-lint]
       security: [gcp-scripts-sast]
       test: [gcp-scripts-tests]
-
-  - id: check_layer_imports
-    paths:
-      - scripts/check_layer_imports/**
-    sonar: true
-    responsibilities:
-      lint: [check-layer-imports-lint]
-      security: [check-layer-imports-sast]
-      test: [check-layer-imports-tests]
 
   - id: check_rds_pending_modifications
     paths:
@@ -117,7 +157,7 @@ quality_units:
     sonar: false
     responsibilities:
       lint: [check-rds-pending-modifications-lint]
-      security: []
+      security: [check-rds-pending-modifications-sast]
       test: [check-rds-pending-modifications-tests]
 
   - id: handle_sd_replacement
@@ -126,7 +166,7 @@ quality_units:
     sonar: false
     responsibilities:
       lint: [handle-sd-replacement-lint]
-      security: []
+      security: [handle-sd-replacement-sast]
       test: [handle-sd-replacement-tests]
 
   - id: assert_portal_inspection
@@ -135,12 +175,15 @@ quality_units:
     sonar: false
     responsibilities:
       lint: [assert-portal-inspection-lint]
-      security: []
+      security: [assert-portal-inspection-sast]
       test: [assert-portal-inspection-tests]
 
   - id: installation
     paths:
       - shifter/installation/**
+      - shifter/shifter_platform/shared/contracts/mission_control_lease/**
+      - shifter/shifter_platform/shared/contracts/gcp_range_telemetry/**
+      - shifter/shifter_platform/shared/contracts/gcp_native_identity/**
     sonar: true
     responsibilities:
       lint: [installation-lint]
@@ -175,7 +218,6 @@ quality_units:
       - scripts/check_tf_kms_secrets_grant/**
       - scripts/check_tf_rds_security/**
       - scripts/check_tf_iam_ssm_range_scope/**
-      - scripts/check_tf_iam_bedrock_agent_scope/**
       - scripts/check_portal_target_sg_sources/**
       - scripts/check_tf_roots/**
       - shifter/engine/provisioner/terraform/**
@@ -185,60 +227,16 @@ quality_units:
       security: [security-iac]
       test: [terraform-validate]
 
-  - id: k8s
+  # One npm workspace (#3062): any member, root manifest, lock, or ESLint
+  # configuration change lints and tests every member.
+  - id: mcp
     paths:
-      - platform/k8s/**
-      - .kube-linter.yaml
-    sonar: false
-    responsibilities:
-      lint: [k8s-lint]
-      security: []
-      test: [k8s-schema]
-
-  - id: mcp_ngfw
-    paths:
-      - mcp/ngfw/**
+      - mcp/**
     sonar: true
-    mcp:
-      package: ngfw
     responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: ngfw}}]
-      security: []
-      test: [{job: mcp-tests, matrix: {package: ngfw}}]
-
-  - id: mcp_ops
-    paths:
-      - mcp/ops/**
-    sonar: true
-    mcp:
-      package: ops
-    responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: ops}}]
-      security: []
-      test: [{job: mcp-tests, matrix: {package: ops}}]
-
-  - id: mcp_planner
-    paths:
-      - mcp/planner/**
-    sonar: true
-    mcp:
-      package: planner
-    responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: planner}}]
-      security: []
-      test: [{job: mcp-tests, matrix: {package: planner}}]
-
-  - id: mcp_shared
-    paths:
-      - mcp/shared/**
-    sonar: true
-    mcp:
-      package: shared
-      fanout_all_on_change: true
-    responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: shared}}]
-      security: []
-      test: []
+      lint: [mcp-lint]
+      security: [mcp-lint]
+      test: [mcp-tests]
 
   - id: adr_guard
     paths:
@@ -252,80 +250,119 @@ quality_units:
       - .shifter.yaml
     sonar: false
     responsibilities:
-      lint: []
-      security: []
+      lint: [adr-guard-lint-security]
+      security: [adr-guard-lint-security]
       test: [adr-guard-tests]
-
-  - id: ctfd_workshop
-    paths:
-      - scripts/ctfd-workshop/**
-    sonar: false
-    responsibilities:
-      lint: []
-      security: []
-      test: [ctfd-workshop-tests]
-
-  - id: polaris_tests
-    paths:
-      - scenario-dev/polaris/tests/**
-    sonar: false
-    responsibilities:
-      lint: []
-      security: []
-      test: [polaris-tests]
 
   - id: stack_smoke
     paths:
       - scripts/stack-smoke/**
     sonar: false
     responsibilities:
-      lint: []
-      security: []
-      test: [stack-smoke]
+      lint: [stack-smoke-lint-security]
+      security: [stack-smoke-lint-security]
+      test: [stack-smoke-lint-security, stack-smoke]
 
   # Tracked build / deployment / runtime inputs are production owners, not
-  # exclusions (ADR-004-R23 forbids exempting shipped build/runtime material via
-  # exclusions). They have no dedicated blocking quality job yet, so every
-  # responsibility is a visible, dated ADR-004-R23 gap tracked by #1698 rather
-  # than a hidden config exclusion.
+  # exclusions (ADR-004-R24 forbids exempting shipped build/runtime material via
+  # exclusions). Each responsibility resolves to a blocking job below.
   - id: container_images
     paths:
-      - shifter/gdc-vm-images/**
       - shifter/engine/guacamole/**
       - shifter/engine/guacd/**
+    sonar: false
+    responsibilities:
+      lint: [container-images-lint-security]
+      security: [container-images-lint-security]
+      test: [guacamole-authority-tests, guacd-image-tests]
+
+  # GitHub-less GCP deployer image (#2571, ADR-070).
+  - id: gcp_deployer
+    paths:
+      - platform/deployer/**
+      # The deployer image job runs this distribution check in the image (#2877).
+      - scripts/stack-smoke/runtime_dependencies.py
+      - shifter/shifter_platform/shared/contracts/mission_control_lease/**
+      - shifter/shifter_platform/shared/contracts/gcp_range_telemetry/**
+      - shifter/shifter_platform/shared/contracts/gcp_native_identity/**
+    sonar: false
+    responsibilities:
+      lint: [container-images-lint-security]
+      security: [container-images-lint-security]
+      test: [gcp-deployer-image]
+
+  - id: portal_image_context
+    paths:
       - shifter/.dockerignore
+      # The portal Dockerfile also belongs to shifter_platform. This unit routes
+      # it to the BuildKit and Trivy Dockerfile checks (#2877).
+      - shifter/shifter_platform/Dockerfile
+    sonar: false
+    responsibilities:
+      lint: [container-images-lint-security]
+      security: [container-images-lint-security]
+      test: [stack-smoke]
+
+  # Repository Trivy checks for Dockerfiles (#2877). The container job runs
+  # them on every Dockerfile and runs their fixture tests.
+  - id: container_policy
+    paths:
+      - scripts/trivy-checks/**
+    sonar: false
+    responsibilities:
+      lint: [container-images-lint-security]
+      security: [container-images-lint-security]
+      test: [container-images-lint-security]
+
+  # The local Docker Compose stack (#2877). The container job reads its
+  # normalized model with docker compose config and tests the CTF scheduler
+  # service contract. The file also belongs to shifter_platform.
+  - id: local_compose
+    paths:
+      - shifter/shifter_platform/docker-compose.yml
+      - scripts/compose-checks/**
+    sonar: false
+    responsibilities:
+      lint: [container-images-lint-security]
+      security: [container-images-lint-security]
+      test: [container-images-lint-security]
+
+  # Chart admission policies and the provisioner Job builder they admit. The
+  # admission-apiserver job applies the policies to a real kube-apiserver
+  # (#2651). The paths overlap the charts and shifter_platform units, which own
+  # their lint and security. The server start script is a CI helper (see the
+  # config exclusion below).
+  - id: provisioner_admission
+    paths:
+      - platform/charts/shifter/templates/validatingadmissionpolicy-*.yaml
+      - platform/charts/shifter/templates/runtime-plugins.yaml
+      - platform/charts/shifter/templates/feature-artifact-acquisition.yaml
+      - platform/charts/shifter/templates/runtime-plugin-node-labeler.yaml
+      - platform/charts/shifter/templates/configmap-runtime.yaml
+      - platform/charts/shifter/templates/_helpers.tpl
+      - platform/charts/shifter/values*.yaml
+      - shifter/shifter_platform/shared/cloud/kubernetes/**
+      - shifter/shifter_platform/shared/cloud/gcp/task_runner.py
+      - shifter/shifter_platform/shared/cloud/aws/task_runner.py
+      - shifter/shifter_platform/tests/platform/test_admission_policy_apiserver.py
+      - shifter/shifter_platform/tests/platform/test_gcp_job_launcher_manifests.py
     sonar: false
     responsibilities:
       lint: []
       security: []
-      test: []
+      test: [admission-apiserver]
 
+  # The Helm chart is the only Kubernetes renderer (ADR-007, #2571). Every
+  # Kubernetes gate validates the rendered chart for each supported profile.
   - id: charts
     paths:
       - platform/charts/**
+      - .kube-linter.yaml
     sonar: false
     responsibilities:
-      lint: []
-      security: []
-      test: [chart-tests]
-
-  - id: cloudformation
-    paths:
-      - platform/cloudformation/**
-    sonar: false
-    responsibilities:
-      lint: []
-      security: []
-      test: []
-
-  - id: branding_assets
-    paths:
-      - assets/**
-    sonar: false
-    responsibilities:
-      lint: []
-      security: []
-      test: []
+      lint: [chart-lint-security]
+      security: [chart-lint-security, security-k8s]
+      test: [chart-tests, k8s-schema]
 
 exclusions:
   - type: docs
@@ -347,18 +384,16 @@ exclusions:
 
   - type: metadata
     reason: >-
-      Repository and agent metadata / tooling configuration (editor, agent,
-      and spec harness settings). Not product or infrastructure source.
+      Repository and agent metadata / tooling configuration (editor and
+      agent settings). Not product or infrastructure source.
     paths:
       - .claude/**
       - .cursor/**
       - .gemini/**
-      - .specify/**
       - .github/CODEOWNERS
       - .github/actionlint.yaml
       - .github/codeql/**
       - .github/copilot-instructions.md
-      - .github/dependabot.yml
       - .github/pull_request_template.md
       - .gitignore
       - .gitguardian.yaml
@@ -370,16 +405,29 @@ exclusions:
 
   - type: config
     reason: >-
-      Repository build / release / lint tool configuration governed by its own
-      tooling (mkdocs, release-please, sonar, make, npm lockfile). Not product
-      or infrastructure source subject to the production three-owner rule.
+      Repository build / release / lint / scanner tool configuration governed by
+      its own tooling (mkdocs, release-please, sonar, trivy, make, npm lockfile).
+      Not product or infrastructure source subject to the production three-owner
+      rule.
     paths:
       - Makefile
       - mkdocs.yml
+      # Consumer-owned rewritten-page list; native prose gates run in vale.yml.
+      - .ste-required.txt
       - release-please-config.json
       - .release-please-manifest.json
       - version.txt
       - sonar-project.properties
+      # Exact-release Trivy exposure-management policy consumed by the
+      # release-scan gate (`deploy.py gcp-release-scan`, --ignorefile).
+      - .trivyignore.yaml
+      # Trivy configuration-scan absence-check exceptions consumed by the
+      # Security (trivy config) quality job (--ignorefile, #2566).
+      - .trivyignore-config.yaml
+      # OSV-Scanner policy consumed by the Security (osv-scanner) quality job
+      # via --config. Any future suppression must be time-boxed and limited to
+      # an advisory with no upstream fix.
+      - osv-scanner.toml
       - tools/install-vale.sh
 
   - type: config
@@ -388,7 +436,6 @@ exclusions:
       jobs that invoke them (terraform-lint IaC guards, deploy helpers, dev/ops
       utilities). Not product or infrastructure source that ships at runtime.
     paths:
-      - scripts/check_tf_runner_network/**
       - scripts/check_tf_iam_ssm_scope/**
       - scripts/check_tf_iam_role_naming/**
       - scripts/check_tf_gcp_runner_network/**
@@ -396,48 +443,15 @@ exclusions:
       - scripts/check_tf_gcp_wif_trust/**
       - scripts/check_gcp_tf_modules/**
       - scripts/check_checkov_invocation_parity/**
-      - scripts/portal_deploy/**
-      - scripts/portal-deploy/**
       - scripts/post_deploy_smoke/**
+      - scripts/admission_apiserver/**
       - scripts/terraform/**
-      - scripts/ctf-scenario/**
       - scripts/tests/**
       # Root-level helper scripts are enumerated (not a scripts/* wildcard) so a
       # new script package under scripts/ still fails closed as unclassified.
-      - scripts/ami.sh
-      - scripts/bump-version.sh
-      - scripts/check-ngfw.sh
-      - scripts/config-claude.sh
-      - scripts/count-loc.sh
       - scripts/delete-user.sh
-      - scripts/dev-box.sh
-      - scripts/find-orphan-instances.py
-      - scripts/fix_resume.py
-      - scripts/get-devbox-password.sh
-      - scripts/iam-deploy.sh
-      - scripts/local-provisioner-env.sh
-      - scripts/runner-deploy.sh
       - scripts/setup-worktree.sh
-      - scripts/shifter-django-admin-tunnel.sh
       - scripts/smoke-test-windows.sh
       - scripts/smoke-test.sh
-      - scripts/smoke-test-gcp.sh
-      - scripts/sync-deploy-secrets.sh
-      - scripts/update-coverage-readme.py
-
-  - type: config
-    reason: >-
-      Scenario authoring content and packages (Polaris and RAES-validation
-      scenario material, briefing/design notes, container and content-package
-      inputs). Authoring content, not product source; Polaris smoke tests are
-      owned separately by the polaris_tests unit.
-    paths:
-      - scenario-dev/**
-
-  - type: test
-    reason: >-
-      Standalone UAT scripts and fixtures not part of a production package's
-      own test suite.
-    paths:
-      - uat/uat_test_script.py
-      - uat/test.txt
+      # Operator display for a live CTF event; shellcheck covers refresh.sh.
+      - tools/ctf-leaderboard/**

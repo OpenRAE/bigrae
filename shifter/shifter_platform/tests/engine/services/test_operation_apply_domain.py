@@ -24,6 +24,7 @@ from engine.models import (
     Request,
 )
 from engine.services import apply_pending_operation_results
+from engine.services._operation_admission import has_earlier_pending_sibling
 from shared.audit import bind_audit_writer, get_audit_writer, reset_audit_writer
 from shared.enums import ResourceStatus
 from shared.operation_envelope import build_operation_envelope, canonical_payload_digest
@@ -337,6 +338,10 @@ class TestSiblingResultsAreSerialized:
         # Hide the earlier row from this pass, as skip_locked would.
         OperationResultInbox.objects.filter(pk=later.pk).update(created_at=earlier.created_at)
         assert _disposition(later) == OperationResultDisposition.PENDING
+        # Equal timestamps: the insertion-ordered key still makes the earlier
+        # row a pending predecessor, so the later row waits in either claim order.
+        later.refresh_from_db()
+        assert has_earlier_pending_sibling(later)
 
         apply_pending_operation_results()
         # Both eventually apply, and the range only reaches its terminal state
@@ -417,12 +422,12 @@ class TestPhase4EffectivePrivileges:
         assert self._table("engine_app", "UPDATE") is False
 
     def test_ngfw_app_reads_survive(self):
-        # Still read by ngfw_runtime / provisioner_db_ngfw / range_ops._ngfw.
+        # Still read by ngfw.runtime / db.ngfw / range_ops._ngfw.
         assert self._table("engine_app", "SELECT") is True
 
     def test_engine_instance_writes_survive_for_the_uncut_family(self):
         # Cyberscript range provision still writes engine_instance
-        # (provisioner_db._write_instance_states). Revoking this would break
+        # (db.core._write_instance_states). Revoking this would break
         # provisioning; it belongs to the residual teardown (#1839).
         assert self._table("engine_instance", "UPDATE") is True
 
@@ -430,7 +435,7 @@ class TestPhase4EffectivePrivileges:
         assert self._column("mission_control_range", "gwlb_endpoint_id", "UPDATE") is False
 
     def test_range_ngfw_instance_write_survives(self):
-        # Still written by provisioner_db.write_provisioned_state.
+        # Still written by db.core.write_provisioned_state.
         assert self._column("mission_control_range", "ngfw_instance_id", "UPDATE") is True
 
     def test_inbox_append_still_works_and_reads_stay_denied(self):

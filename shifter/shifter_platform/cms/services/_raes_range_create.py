@@ -14,53 +14,62 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from django.conf import settings
 from django.db import transaction
 
 from cms.exceptions import CMSError
-from cms.models import RangeInstance
-from cms.services._range_backend_admission import assert_backend_admitted
+from cms.models import RaesPackageSource, RangeInstance
+from cms.scenarios.registry import check_scenario_access
+from cms.services._pack_fence import fence_pack_reference
+from cms.services._raes_dispatch import RaesDispatchOptions, dispatch_object_raes_package, dispatch_repo_raes_package
+from cms.services._range_backend_admission import _assert_raes_adapter_supports, assert_backend_admitted
 from cms.services._range_launch_common import (
-    LaunchOptions,
     _assert_no_active_range,
     _assert_scenario_launchable,
-    _audit_log_call,
     _reserve_active_range_slot,
     _set_range_instance_status,
     _validate_create_range_scenario,
     _validate_create_range_user,
 )
-from cms.services._range_workspace import admit_workspace_launch, resolve_launch_workspace
+from cms.services._range_lease import build_range_lease, build_resolved_mission_control_range_lease
+from cms.services._range_workspace import (
+    admit_workspace_launch,
+    authorize_ctf_policy_workspace,
+    resolve_effective_egress_mode,
+    resolve_launch_workspace,
+)
 from shared.audit import (
     AuditAction,
     AuditActorType,
     AuditEntityType,
+    AuditEvent,
+    audit_log,
 )
-from shared.enums import ResourceStatus
-from shared.range_instantiation_policy import InstantiationPurpose
+from shared.credentials import CredentialContext
+from shared.enums import RangeSource, ResourceStatus
+from shared.identity_scope import ResourceScope
+from shared.range_instantiation_policy import InstantiationPurpose, assert_range_backend_egress_supported
+from shared.schemas import RangeContext
+from workspaces.services import WorkspaceOperation, authorize_bound_workspace, release_workspace_concurrent_range
+
+from ._scoped_launch_types import NativeEventLaunchOptions, ScopedRangeLaunchOptions
+from ._scoped_range_launch import create_scoped_range
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from cms.models import RaesPackageSource, Request
-    from shared.enums import RangeSource
+    from cms.models import Request
     from shared.range_instantiation_policy import BackendAdmission
-    from shared.schemas.range import RangeContext
 
 logger = logging.getLogger(__name__)
 
 _OBJECT_SOURCE_KIND = "object"
-# The only range backend raes_range_ops can realize today (#1354).
-_RAES_REALIZED_BACKEND = "gce"
 
 
 def _load_raes_source_or_raise(scenario: str) -> RaesPackageSource:
     """Return the RaesPackageSource for ``scenario`` or raise a clear CMSError."""
-    from cms.models import RaesPackageSource
 
     try:
         return RaesPackageSource.objects.get(scenario_id=scenario)
@@ -75,6 +84,8 @@ def _dispatch_raes_package(
     backend_admission: BackendAdmission | None,
     workspace_id: int,
     egress_mode: str,
+    *,
+    content_authorizer: User | None = None,
 ) -> None:
     """Resolve, verify, load, plan, and dispatch one registered RAES pack.
 
@@ -87,161 +98,67 @@ def _dispatch_raes_package(
     tenancy scope) rides the same way so the RAES path scopes ranges exactly like
     the cyberscript path (ADR-046-R3).
     """
+
     if source.source_kind == _OBJECT_SOURCE_KIND:
-        _dispatch_object_raes_package(request_id, user, source, backend_admission, workspace_id, egress_mode)
-    else:
-        _dispatch_repo_raes_package(request_id, user, source, backend_admission, workspace_id, egress_mode)
-
-
-def _dispatch_repo_raes_package(
-    request_id: UUID,
-    user: User,
-    source: RaesPackageSource,
-    backend_admission: BackendAdmission | None,
-    workspace_id: int,
-    egress_mode: str,
-) -> None:
-    """Resolve a repo pack under ``RAES_PACKAGE_ROOT``, verify its digest, launch."""
-    from cms.scenarios.pack_validation import PackDigestError, verify_pack_digest
-    from shared.raes.package_loader import RaesPackageError, resolve_pack_root
-
-    try:
-        pack_root = resolve_pack_root(source.package_ref, package_root=Path(settings.RAES_PACKAGE_ROOT))
-    except RaesPackageError as exc:
-        raise CMSError(f"RAES package could not be resolved: {exc}") from exc
-    try:
-        digest_matches = verify_pack_digest(pack_root, source.package_digest)
-    except PackDigestError as exc:
-        raise CMSError("RAES pack content identity could not be verified") from exc
-    if not digest_matches:
-        raise CMSError("RAES pack content digest no longer matches registration")
-    _launch_pack(request_id, user, pack_root, backend_admission, workspace_id, egress_mode)
-
-
-def _dispatch_object_raes_package(
-    request_id: UUID,
-    user: User,
-    source: RaesPackageSource,
-    backend_admission: BackendAdmission | None,
-    workspace_id: int,
-    egress_mode: str,
-) -> None:
-    """Stage an object-backed pack, bind its identity + digest, then launch.
-
-    Object rows are registered without content validation or digest binding
-    (#1578), so this resolver provides the equivalent identity guarantees repo
-    packs get (ADR-034-R5): it downloads the single immutable archive named by
-    ``package_ref`` into a private temp dir, safely extracts it, re-runs the
-    upstream pack contract validation, asserts the pack identity matches the
-    registered ``scenario_id``, and verifies the canonical ``package_digest`` --
-    all before SDL resolution, planning, or dispatch. The staged directory is
-    always cleaned up by the resolver context manager.
-    """
-    from cms.scenarios.pack_validation import (
-        PackDigestError,
-        PackValidationError,
-        validate_pack,
-        verify_pack_digest,
-    )
-    from shared.cloud import get_object_storage
-    from shared.raes.object_source import stage_object_pack
-    from shared.raes.package_loader import RaesPackageError
-
-    bucket = str(getattr(settings, "RAES_PACKAGE_BUCKET", "") or "").strip()
-    if not bucket:
-        raise CMSError("Object-backed RAES packages are not available: no package bucket is configured")
-
-    try:
-        with stage_object_pack(
-            storage=get_object_storage(),
-            bucket=bucket,
-            key=_object_package_key(source.package_ref),
-            max_archive_bytes=settings.RAES_PACKAGE_MAX_ARCHIVE_BYTES,
-            max_uncompressed_bytes=settings.RAES_PACKAGE_MAX_UNCOMPRESSED_BYTES,
-            max_entries=settings.RAES_PACKAGE_MAX_ENTRIES,
-            expected_pack_name=source.scenario_id,
-        ) as pack_root:
-            try:
-                validated_name = validate_pack(pack_root)
-            except PackValidationError as exc:
-                raise CMSError("RAES pack failed validation") from exc
-            if validated_name != source.scenario_id:
-                raise CMSError("RAES pack identity does not match the registered scenario")
-            try:
-                digest_matches = verify_pack_digest(pack_root, source.package_digest)
-            except PackDigestError as exc:
-                raise CMSError("RAES pack content identity could not be verified") from exc
-            if not digest_matches:
-                raise CMSError("RAES pack content digest no longer matches registration")
-            _launch_pack(request_id, user, pack_root, backend_admission, workspace_id, egress_mode)
-    except RaesPackageError as exc:
-        raise CMSError(f"RAES object package could not be resolved: {exc}") from exc
-
-
-def _object_package_key(package_ref: str) -> str:
-    """Join the configured object-package prefix with the row's ``package_ref``."""
-    prefix = str(getattr(settings, "RAES_PACKAGE_PREFIX", "") or "").strip().strip("/")
-    ref = package_ref.strip().lstrip("/")
-    return f"{prefix}/{ref}" if prefix else ref
-
-
-def _launch_pack(
-    request_id: UUID,
-    user: User,
-    pack_root: Path,
-    backend_admission: BackendAdmission | None,
-    workspace_id: int,
-    egress_mode: str,
-) -> None:
-    """Select the single SDL entry, dispatch through the port, assert acceptance."""
-    from cms.raes.dispatch import CmsRaesDispatchPort
-    from shared.raes.package_loader import RaesPackageError, launch_raes_package, resolve_pack_scenario_path
-
-    try:
-        scenario_path = resolve_pack_scenario_path(pack_root)
-    except RaesPackageError as exc:
-        raise CMSError(f"RAES package could not be resolved: {exc}") from exc
-
-    port = CmsRaesDispatchPort(
-        user_id=user.id,
-        request_id=str(request_id),
-        backend_admission=backend_admission,
-        pack_root=pack_root,
-        workspace_id=workspace_id,
-        egress_mode=egress_mode,
-    )
-    try:
-        result = launch_raes_package(
-            scenario_path=scenario_path, port=port, artifact_supply_provider=port.artifact_supply
+        dispatch_object_raes_package(
+            request_id,
+            user,
+            source,
+            RaesDispatchOptions(backend_admission, workspace_id, egress_mode, content_authorizer=content_authorizer),
         )
-    except RaesPackageError as exc:
-        raise CMSError(f"RAES package could not be launched: {exc}") from exc
-    if not result.accepted:
-        logger.warning("create_raes_native_range: dispatch not accepted request_id=%s", request_id)
-        raise CMSError("RAES provisioning was not accepted")
+    else:
+        dispatch_repo_raes_package(
+            request_id,
+            user,
+            source,
+            RaesDispatchOptions(backend_admission, workspace_id, egress_mode, content_authorizer=content_authorizer),
+        )
 
 
-def _audit_raes_range_provision(request_id: UUID, scenario: str, user: User, range_source: RangeSource) -> None:
+def _audit_raes_range_provision(
+    request_id: UUID,
+    scenario: str,
+    user: User,
+    range_source: RangeSource,
+    *,
+    egress_policy_workspace_id: int,
+    egress_mode: str,
+) -> None:
     """Write the audit-log entry for a successful RAES-native launch."""
-    _audit_log_call(
-        entity_type=AuditEntityType.RANGE,
-        entity_id=0,
-        action=AuditAction.PROVISION,
-        actor_type=AuditActorType.USER,
-        actor_id=user.id,
-        new_state={
-            "request_id": str(request_id),
-            "scenario": scenario,
-            "provisioning": "raes-native",
-            "range_source": range_source.value,
-        },
-        request_id=str(request_id),
+    instance = RangeInstance.objects.filter(request__request_id=request_id).first()
+    lease_state: dict[str, object] = {}
+    if instance is not None and instance.lease_policy_source:
+        lease_state = {
+            "lease_initial_days": instance.lease_initial_days,
+            "lease_maximum_days": instance.lease_maximum_days,
+            "lease_extension_days": instance.extension_days,
+            "lease_policy_source": instance.lease_policy_source,
+            "lease_policy_tenant_revision": instance.lease_policy_tenant_revision,
+            "lease_policy_group_revisions": instance.lease_policy_group_revisions,
+        }
+    audit_log(
+        AuditEvent(
+            entity_type=AuditEntityType.RANGE,
+            entity_id=instance.pk if instance is not None else 0,
+            action=AuditAction.PROVISION,
+            actor_type=AuditActorType.USER,
+            actor_id=user.id,
+            new_state={
+                "request_id": str(request_id),
+                "scenario": scenario,
+                "provisioning": "raes-native",
+                "range_source": range_source.value,
+                "egress_policy_workspace_id": egress_policy_workspace_id,
+                "egress_mode": egress_mode,
+                **lease_state,
+            },
+            request_id=str(request_id),
+        )
     )
 
 
 def _build_raes_range_context(request_id: UUID, scenario: str, user: User) -> RangeContext:
     """Build the RangeContext projection returned by the RAES-native launch."""
-    from shared.schemas import RangeContext
 
     return RangeContext(
         request_id=request_id,
@@ -254,30 +171,14 @@ def _build_raes_range_context(request_id: UUID, scenario: str, user: User) -> Ra
     )
 
 
-def _assert_raes_adapter_supports(backend_admission: BackendAdmission | None) -> None:
-    """Refuse an RAES launch on an admitted backend that has no RAES adapter (#1354).
-
-    Policy admission and adapter availability are independent gates (ADR-030
-    preflight). ``raes_range_ops`` realizes GCE range cells only, so a non-user
-    purpose the policy permits on the retained GDC substrate must still fail
-    closed here -- before reservation and dispatch -- rather than binding ``gdc``
-    and then running the hard-coded GCE adapter.
-    """
-    if backend_admission is None or backend_admission.backend == _RAES_REALIZED_BACKEND:
-        return
-    raise CMSError(
-        f"RAES-native provisioning has no realization adapter for range backend "
-        f"'{backend_admission.backend}'; only the GCE VM range-cell backend is implemented.",
-        details={"code": "unsupported-capability"},
-    )
-
-
 def create_raes_native_range(
-    user: User,
+    user: User | CredentialContext,
     scenario: str,
     *,
     range_source: RangeSource | None = None,
     workspace_uuid: str | UUID | None = None,
+    scope: ResourceScope | None = None,
+    event_options: NativeEventLaunchOptions | None = None,
 ) -> RangeContext:
     """Launch a registered RAES package through the native provisioning path.
 
@@ -290,6 +191,19 @@ def create_raes_native_range(
     RAES plan. On any dispatch failure the RangeInstance is marked FAILED and the
     error propagates.
     """
+    if isinstance(user, CredentialContext):
+        return create_scoped_range(
+            user,
+            scenario,
+            ScopedRangeLaunchOptions(
+                scope=scope,
+                range_source=range_source,
+                workspace_uuid=workspace_uuid,
+                event=event_options or NativeEventLaunchOptions(),
+            ),
+        )
+    if scope is not None or event_options is not None:
+        raise CMSError("Range launch scope unavailable")
     return _create_raes_native_range_impl(
         user,
         scenario,
@@ -299,38 +213,46 @@ def create_raes_native_range(
     )
 
 
-def _create_raes_native_range_impl(
-    user: User,
+def _create_raes_native_range_impl(  # NOSONAR -- mirrors the stable launch service boundary.
+    user: User,  # NOSONAR -- stable launch boundary intentionally carries all reviewed inputs.
     scenario: str,
     *,
     range_source: RangeSource | None,
     instantiation_purpose: InstantiationPurpose,
     workspace_uuid: str | UUID | None = None,
     enforced_deadline: datetime | None = None,
+    content_authorizer: User | None = None,
+    ctf_policy_workspace_id: int | None = None,
 ) -> RangeContext:
     """Shared RAES creation body, parameterized by minted launch authority.
 
     ``scenario`` is both the stable public id used for persistence/correlation
     and the immutable registered package-source id loaded for the launch.
     """
-    from shared.enums import RangeSource
 
     _validate_create_range_user(user)
     _validate_create_range_scenario(user, scenario)
     if range_source is None:
         range_source = RangeSource.MISSION_CONTROL
-    from cms.services._range_lease import build_range_lease
-
-    lease = build_range_lease(range_source, enforced_deadline=enforced_deadline)
-
     backend_admission = assert_backend_admitted(instantiation_purpose, range_source)
     _assert_raes_adapter_supports(backend_admission)
     _assert_no_active_range(user, range_source)
     _assert_scenario_launchable(scenario)
     source = _load_raes_source_or_raise(scenario)
+    if source.organization_uuid is not None:
+        check_scenario_access(scenario, content_authorizer or user)
 
     def _persist(cms_request: Request) -> RangeInstance:
         """Build the RAES RangeInstance (range_spec=None) for the reservation."""
+
+        lease = (
+            build_resolved_mission_control_range_lease(user, for_update=True)
+            if range_source is RangeSource.MISSION_CONTROL
+            else build_range_lease(range_source, enforced_deadline=enforced_deadline)
+        )
+        # Admission fence (ADR-034-R13): the pack must still be the revision this
+        # launch read, and stays so until the reservation commits.
+        fence_pack_reference(scenario, expected_digest=source.package_digest)
         return RangeInstance.objects.create(
             request=cms_request,
             scenario_id=scenario,
@@ -343,12 +265,21 @@ def _create_raes_native_range_impl(
             expires_at=lease.expires_at,
             maximum_expires_at=lease.maximum_expires_at,
             extension_days=lease.extension_days,
+            lease_initial_days=lease.initial_days,
+            lease_maximum_days=lease.maximum_days,
+            lease_policy_source=lease.policy_source,
+            lease_policy_tenant_revision=lease.tenant_revision,
+            lease_policy_group_revisions=[
+                {"group_id": group_id, "revision": revision} for group_id, revision in lease.group_revisions
+            ],
         )
-
-    from uuid import uuid4
 
     request_id = uuid4()
     workspace_id = resolve_launch_workspace(user, workspace_uuid)
+    if source.organization_uuid is not None and content_authorizer is None:
+        authorization = authorize_bound_workspace(user, workspace_id, WorkspaceOperation.LAUNCH_RANGE)
+        if authorization.organization_uuid != source.organization_uuid:
+            raise CMSError("The pack is unavailable in this workspace because it belongs to a different organization")
     admit_workspace_launch(
         workspace_id=workspace_id,
         user=user,
@@ -357,114 +288,60 @@ def _create_raes_native_range_impl(
         correlation_key=request_id,
     )
 
-    # #28: attempt an atomic warm-pool claim before cold provisioning. A hit
-    # transfers a ready, compatible, system-owned generation to this user (audited
-    # ownership rehome) and enqueues activation, which realizes the claimant's
-    # fresh, sanitized access. A miss / disabled policy / unsupported backend
-    # cold-falls-back through the unchanged reservation + dispatch path below, with
-    # the inputs already validated for this launch.
-    from cms.services._range_workspace import resolve_effective_egress_mode
-    from cms.services._warm_pool_claim import WarmClaimRequest, attempt_warm_claim
+    policy_workspace_id = workspace_id
+    if ctf_policy_workspace_id is not None:
+        if range_source is not RangeSource.CTF or content_authorizer is None:
+            raise CMSError("Selected workspace is not available")
+        authorize_ctf_policy_workspace(content_authorizer, ctf_policy_workspace_id)
+        policy_workspace_id = ctf_policy_workspace_id
+    egress_mode = resolve_effective_egress_mode(policy_workspace_id)
 
-    claimed_request_id = attempt_warm_claim(
-        WarmClaimRequest(
-            user=user,
-            scenario=scenario,
-            package_digest=source.package_digest,
-            lock_digest=source.lock_digest,
-            backend=backend_admission.backend if backend_admission else "",
-            instantiation_purpose=instantiation_purpose,
-            range_source=range_source,
-            workspace_id=workspace_id,
-            egress_mode=resolve_effective_egress_mode(workspace_id),
-            request_id=request_id,
-            lease=lease,
-        )
-    )
-    if claimed_request_id is not None:
-        _audit_raes_range_provision(claimed_request_id, scenario, user, range_source)
-        return _build_raes_range_context(claimed_request_id, scenario, user)
+    try:
+        assert_range_backend_egress_supported(backend_admission.backend if backend_admission else None, egress_mode)
+    except ValueError as exc:
+        raise CMSError(str(exc)) from exc
 
     _request_id, _cms_request, range_instance, egress_mode = _reserve_active_range_slot(
-        user, range_source, _persist, workspace_id, request_id
+        user,
+        range_source,
+        _persist,
+        workspace_id,
+        request_id,
+        policy_workspace_id=ctf_policy_workspace_id,
+        policy_actor=content_authorizer,
     )
 
     try:
-        _dispatch_raes_package(request_id, user, source, backend_admission, workspace_id, egress_mode)
+        if content_authorizer is None:
+            _dispatch_raes_package(request_id, user, source, backend_admission, workspace_id, egress_mode)
+        else:
+            _dispatch_raes_package(
+                request_id,
+                user,
+                source,
+                backend_admission,
+                workspace_id,
+                egress_mode,
+                content_authorizer=content_authorizer,
+            )
     except Exception:
         # Dispatch failed before an Engine lifecycle can converge, so mark the
         # range FAILED and release the open concurrent-range reservation as one
         # atomic convergence step. No terminal status event will arrive to repair
         # a partial write, so the FAILED transition and the release must commit
         # together or not at all (ADR-046-R10).
-        from workspaces.services import release_workspace_concurrent_range
 
         with transaction.atomic():
             _set_range_instance_status(range_instance, ResourceStatus.FAILED)
             release_workspace_concurrent_range(workspace_id, request_id)
         raise
 
-    _audit_raes_range_provision(request_id, scenario, user, range_source)
+    _audit_raes_range_provision(
+        request_id,
+        scenario,
+        user,
+        range_source,
+        egress_policy_workspace_id=policy_workspace_id,
+        egress_mode=egress_mode,
+    )
     return _build_raes_range_context(request_id, scenario, user)
-
-
-def create_range_dispatch(
-    user: User,
-    scenario: str,
-    agents_by_os: dict[str, int],
-    ngfw_enabled: bool = False,
-    range_source: RangeSource | None = None,
-    remote_access_teardown_at: datetime | None = None,
-    workspace_uuid: str | UUID | None = None,
-) -> RangeContext:
-    """Launch a registered RAES scenario through the authoritative path.
-
-    ``agents_by_os`` and ``ngfw_enabled`` remain accepted at the public service
-    seam while callers migrate their request shape; RAES packages own topology
-    and authored infrastructure intent, so neither value changes the plan.
-
-    ``workspace_uuid`` is the optional public workspace selection (ADR-046-R9),
-    threaded to whichever create path runs. Server-derived callers (e.g. the CTF
-    bridge) omit it, so their ranges bind to the launcher's personal workspace.
-    """
-    del agents_by_os
-    return dispatch_range_launch(
-        user,
-        scenario,
-        range_source=range_source,
-        instantiation_purpose=InstantiationPurpose.LIVE_FIRE,
-        options=LaunchOptions(
-            ngfw_enabled=ngfw_enabled,
-            remote_access_teardown_at=remote_access_teardown_at,
-            workspace_uuid=workspace_uuid,
-        ),
-    )
-
-
-def dispatch_range_launch(
-    user: User,
-    scenario: str,
-    *,
-    range_source: RangeSource | None,
-    instantiation_purpose: InstantiationPurpose,
-    options: LaunchOptions,
-) -> RangeContext:
-    """Shared RAES launch body, parameterized by minted launch authority.
-
-    Not a product facade. Internal to
-    the CMS create seam -- ``cms.services`` exports the two facades that wrap it,
-    never this function. ``options`` bundles the optional launch-shaping inputs
-    (see :class:`cms.services._range_launch_common.LaunchOptions`).
-    """
-    # RAES participant access is authored in the package and persisted as the
-    # compiled participant-access sidecar. The server-derived CTF cleanup time
-    # bounds the range lease; it does not mint an OpenVPN capability or alter the
-    # RAES plan.
-    return _create_raes_native_range_impl(
-        user,
-        scenario,
-        range_source=range_source,
-        instantiation_purpose=instantiation_purpose,
-        workspace_uuid=options.workspace_uuid,
-        enforced_deadline=options.remote_access_teardown_at,
-    )

@@ -36,6 +36,29 @@ def test_round_trips_through_transport():
     assert binding.image_ref == "projects/x/global/images/web"
 
 
+def test_management_port_round_trip_and_legacy_digest_stability():
+    binding = ArtifactBinding.from_transport(_row(management_ssh_port=2222, management_ssh_username="image-admin"))
+    assert binding.management_ssh_port == 2222
+    assert binding.management_ssh_username == "image-admin"
+    assert ArtifactBinding.from_transport(binding.to_transport()) == binding
+    legacy = ArtifactBinding.from_transport(_row())
+    assert legacy.management_ssh_port == 22
+    assert "management_ssh_port" not in legacy.to_transport()
+    assert "management_ssh_username" not in legacy.to_transport()
+
+
+@pytest.mark.parametrize("username", [None, "root;id", "user\nroot", "domain\\admin", "-option", "x" * 33])
+def test_rejects_invalid_management_username(username):
+    with pytest.raises(ArtifactBindingError, match="management_ssh_username"):
+        ArtifactBinding.from_transport(_row(management_ssh_username=username))
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, True, 22.5, "22", None])
+def test_rejects_invalid_management_port(port):
+    with pytest.raises(ArtifactBindingError, match="management_ssh_port"):
+        ArtifactBinding.from_transport(_row(management_ssh_port=port))
+
+
 def test_optional_sizing_defaults():
     binding = ArtifactBinding.from_transport(
         {k: v for k, v in _row().items() if k not in {"machine_type", "disk_size_gb", "disk_type"}}
@@ -81,3 +104,28 @@ def test_rejects_non_positive_disk_size():
 
 def test_bound_is_declared():
     assert MAX_ARTIFACT_BINDINGS >= 1
+
+
+def test_read_only_mapping_round_trips_to_the_same_transport_row():
+    from types import MappingProxyType
+
+    binding = ArtifactBinding.from_transport(MappingProxyType(_row()))
+
+    assert ArtifactBinding.from_transport(binding.to_transport()) == binding
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"disk_size_gb": True}, "artifact binding disk_size_gb must be an integer"),
+        ({"target": "  "}, "artifact binding target must be a non-empty string"),
+        ({"acquisition": "steal"}, "artifact binding acquisition must be one of:"),
+        ({"image_id": "img-01"}, "artifact binding image_id must be an immutable GCE numeric identity"),
+    ],
+)
+def test_transport_fields_are_strict_and_never_echo_their_value(overrides, message):
+    with pytest.raises(ArtifactBindingError) as caught:
+        ArtifactBinding.from_transport(_row(**overrides))
+
+    assert str(caught.value).startswith(message)
+    assert all(str(value).strip() not in str(caught.value) for value in overrides.values() if str(value).strip())

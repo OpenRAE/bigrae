@@ -12,7 +12,7 @@ from ctf.content_bundle import parse_ctf_content_bundle
 from ctf.enums import EventStatus
 from ctf.exceptions import CTFPermissionError, CTFStateError
 from ctf.models import CTFChallenge, CTFContentHydrationReceipt, CTFEvent, CTFFlag
-from ctf.services.challenge import verify_single_flag
+from ctf.services.challenge._flag_verify import verify_single_flag
 from ctf.services.content_hydration import hydrate_event_ctf_content
 from ctf.services.content_refresh import refresh_event_ctf_content
 from ctf.services.content_resolution import HydrationSourceEvidence, ResolvedCtfContent
@@ -180,7 +180,7 @@ def test_exact_pristine_replay_is_noop(organizer_user) -> None:
 @pytest.mark.django_db
 def test_refresh_restores_drifted_managed_content(organizer_user) -> None:
     event = _hydrate_then_set(organizer_user, status=EventStatus.ACTIVE.value)
-    from ctf.services.content_hydration import mark_content_hydration_drift
+    from ctf.services.content_hydration_drift import mark_content_hydration_drift
 
     mark_content_hydration_drift(event.pk, actor_id=organizer_user.pk, reason="manual_edit", allow_live_repair=True)
     assert CTFContentHydrationReceipt.objects.get(event=event).state == CTFContentHydrationReceipt.State.DRIFTED

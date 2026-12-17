@@ -1,0 +1,474 @@
+"""Scoped branch of the incumbent signed-token upload and immutable-copy flow."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from cms.assets.upload_token import generate_scoped_upload_token, verify_upload_token
+from cms.content_authority import content_scope_fields, fence_content_scope, require_content_scope
+from cms.exceptions import CMSError
+from cms.models import AgentConfig, AgentUpload, AgentUploadBudget, NamedFileAsset
+from shared.audit import AuditAction, AuditEvent, audit_log, principal_actor_fields
+from shared.authorization.policy import scope_parent
+from shared.cloud import get_object_storage
+from shared.cloud.exceptions import ObjectPreconditionError
+from shared.operation_authority import (
+    authority_resource_scope,
+    credential_reference_fields,
+    credential_reference_from_record,
+)
+from shared.s3 import sanitize_s3_filename
+
+from ._file_asset_records import (
+    create_uploaded_file,
+    file_storage_used,
+    file_upload_metadata,
+    retained_files,
+    validate_file_object,
+)
+from ._installer_integrity import installer_digest, installer_version
+from ._scoped_agents import create_uploaded_installer
+from ._upload_cleanup import _cleanup_upload as _cleanup_upload
+from ._upload_cleanup import reconcile_upload_cleanup as reconcile_upload_cleanup
+from ._upload_scope import UploadOptions, _scope_digest, upload_entity, validated_installer_metadata
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from shared.cloud.types import ObjectStorage
+    from shared.credentials import CredentialContext
+    from shared.identity_scope import ResourceScope
+    from shared.schemas.cms_projections import UploadInitiation
+
+
+logger = logging.getLogger(__name__)
+
+_INVALID_UPLOAD_REFERENCE = "Invalid upload reference"
+_UPLOAD_UNAVAILABLE = "Upload unavailable"
+_CONTENT_UNAVAILABLE = "Content unavailable"
+_DEFAULT_UPLOAD_OPTIONS = UploadOptions()
+
+__all__ = [
+    "_cleanup_upload",
+    "cancel_scoped_upload",
+    "complete_scoped_upload",
+    "initiate_scoped_upload",
+    "reconcile_upload_cleanup",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class _UploadAdmission:
+    """Retain the initiating native proof and immutable upload custody facts."""
+
+    row: AgentUpload
+    scope: ResourceScope
+    current: CredentialContext
+    initiator: CredentialContext
+
+
+def _upload_values(
+    credential: CredentialContext,
+    scope: ResourceScope,
+    name: str,
+    filename: str,
+    file_size: int,
+    agent_type: str,
+    options: UploadOptions = _DEFAULT_UPLOAD_OPTIONS,
+) -> dict[str, Any]:
+    """Validate bounded asset metadata and pin its original upload custody."""
+
+    current = require_content_scope(credential, scope, "manage_content")
+    file_metadata = {}
+    if options.kind == "file" and not agent_type:
+        file_metadata = file_upload_metadata(current, scope, name, filename, file_size, options)
+        os_slug = ""
+    elif options.kind == "agent" and options.replaces is None:
+        os_slug = validated_installer_metadata(name, filename, file_size, agent_type)
+    else:
+        raise CMSError("Invalid upload metadata")
+    scope_digest = _scope_digest(scope)
+    identity = uuid4()
+    root = f"agents/scoped/{scope_digest.removeprefix('sha256:')}/{identity}"
+    parent = scope_parent(scope)
+    return {
+        **credential_reference_fields(current),
+        "id": identity,
+        "authority_kind": "principal",
+        "authority_action": f"{parent.type}.manage_content",
+        "authority_target_type": parent.type,
+        "authority_target_uuid": parent.uuid,
+        "authority_scope_kind": scope.kind,
+        "authority_account_uuid": scope.account_uuid,
+        "authority_organization_uuid": scope.organization_uuid,
+        "authority_workspace_uuid": scope.workspace_uuid,
+        "authority_owner_uuid": current.principal.uuid,
+        "scope_digest": scope_digest,
+        "name": name.strip(),
+        "filename": sanitize_s3_filename(filename),
+        "os_slug": os_slug,
+        "file_size": file_size,
+        "agent_type": agent_type,
+        "asset_kind": options.kind,
+        **file_metadata,
+        "storage_provider": str(settings.CLOUD_PROVIDER),
+        "storage_bucket": settings.AWS_S3_BUCKET_NAME,
+        "staging_key": f"{root}/staging",
+        "install_key": f"{root}/installed",
+        "expires_at": timezone.now() + timedelta(seconds=min(300, settings.AGENT_UPLOAD_URL_EXPIRES)),
+    }
+
+
+def _reserve_upload(values: dict[str, Any], scope: ResourceScope) -> AgentUpload:
+    """Reserve upload capacity and durable cleanup evidence together."""
+
+    with transaction.atomic():
+        AgentUploadBudget.objects.get_or_create(pk=values["scope_digest"])
+        AgentUploadBudget.objects.select_for_update().get(pk=values["scope_digest"])
+        used = AgentConfig.objects.filter(**content_scope_fields(scope), owner_principal_uuid__isnull=False)
+        used_bytes = (used.aggregate(total=Sum("file_size_bytes"))["total"] or 0) + file_storage_used(scope)
+        pending = AgentUpload.objects.filter(scope_digest=values["scope_digest"], cleanup_pending=True).exclude(
+            Q(state="completed", agent_id__isnull=False, agent__deleted_at__isnull=True)
+            | Q(state="completed", file_asset_id__in=retained_files().values("pk"))
+        )
+        reserved_bytes = pending.aggregate(total=Sum("file_size"))["total"] or 0
+        if used_bytes + reserved_bytes + values["file_size"] > settings.AGENT_USER_STORAGE_QUOTA_MB * 1024 * 1024:
+            raise CMSError("Storage quota exceeded")
+        row = AgentUpload.objects.create(**values)
+        fence_content_scope(credential_reference_from_record(row), scope)
+
+        audit_log(
+            AuditEvent(
+                entity_type=upload_entity(row.asset_kind),
+                entity_id=0,
+                entity_ref=str(row.id),
+                action=AuditAction.CREATE,
+                **principal_actor_fields(credential_reference_from_record(row).principal),
+                new_state={"upload_id": str(row.id), "state": row.state, "file_size": row.file_size},
+            ),
+            strict=True,
+        )
+        return row
+
+
+def initiate_scoped_upload(
+    credential: CredentialContext,
+    scope: ResourceScope | None,
+    name: str,
+    filename: str,
+    file_size: int,
+    agent_type: str,
+    *,
+    options: UploadOptions = _DEFAULT_UPLOAD_OPTIONS,
+) -> UploadInitiation:
+    """Admit a bounded upload and issue its existing signed staging token."""
+
+    if scope is None:
+        raise CMSError(_CONTENT_UNAVAILABLE)
+    values = _upload_values(credential, scope, name, filename, file_size, agent_type, options)
+    row = _reserve_upload(values, scope)
+    try:
+        url = get_object_storage().generate_presigned_upload_url(
+            bucket=row.storage_bucket,
+            key=row.staging_key,
+            content_type="application/octet-stream",
+            expires_in=max(1, int((row.expires_at - timezone.now()).total_seconds())),
+            content_length=row.file_size,
+        )
+        if scope is None:
+            raise CMSError(_CONTENT_UNAVAILABLE)
+        current = require_content_scope(credential_reference_from_record(row), scope, "manage_content")
+        with transaction.atomic():
+            row = AgentUpload.objects.select_for_update().get(pk=row.pk)
+            fence_content_scope(current, scope)
+            if row.state != "issued" or row.expires_at <= timezone.now():
+                raise CMSError(_UPLOAD_UNAVAILABLE)
+            token = generate_scoped_upload_token(row)
+        return {"presigned_url": url, "s3_key": row.staging_key, "upload_token": token, "expected_os": row.os_slug}
+    except Exception:  # noqa: BLE001  # value-free upload boundary; storage and token errors stay out of the chain
+        # A provider timeout can have issued a capability. Preserve custody and
+        # cleanup evidence; cancellation cannot make that URL expire early.
+        AgentUpload.objects.filter(pk=row.pk).update(state="cancelled")
+        raise CMSError(_UPLOAD_UNAVAILABLE) from None
+
+
+def _authorized_upload(credential: CredentialContext, token: str) -> _UploadAdmission:
+    """Revalidate the signed upload reference and original credential authority."""
+
+    try:
+        if not isinstance(token, str) or len(token) > 16384:
+            raise ValueError(_INVALID_UPLOAD_REFERENCE)
+        payload = verify_upload_token(token, credential.principal.uuid)
+        row = AgentUpload.objects.get(pk=UUID(str(payload["upload_id"])))
+        scope = authority_resource_scope(
+            {
+                name: getattr(row, name)
+                for name in (
+                    "authority_scope_kind",
+                    "authority_account_uuid",
+                    "authority_organization_uuid",
+                    "authority_workspace_uuid",
+                )
+            }
+        )
+        if scope is None:
+            raise CMSError(_CONTENT_UNAVAILABLE)
+        current = require_content_scope(credential, scope, "manage_content")
+        initiator = require_content_scope(credential_reference_from_record(row), scope, "manage_content")
+        if row.expires_at <= timezone.now() or row.scope_digest != _scope_digest(scope):
+            raise ValueError(_INVALID_UPLOAD_REFERENCE)
+        if row.storage_provider != str(settings.CLOUD_PROVIDER) or payload["s3_key"] != row.staging_key:
+            raise ValueError("Invalid storage binding")
+        if payload.get("asset_kind", "agent") != row.asset_kind:
+            raise ValueError("Invalid upload purpose")
+        return _UploadAdmission(row, scope, current, initiator)
+    except Exception:  # noqa: BLE001  # value-free upload boundary; private storage and token causes are suppressed
+        raise CMSError(_UPLOAD_UNAVAILABLE) from None
+
+
+def _fence_upload(admission: _UploadAdmission, row: AgentUpload) -> None:
+    """Fence both native proofs and the admitted upload before each state transition."""
+    fence_content_scope(admission.current, admission.scope)
+    fence_content_scope(admission.initiator, admission.scope)
+    names = (
+        "scope_digest",
+        "authority_owner_uuid",
+        "authority_scope_kind",
+        "authority_account_uuid",
+        "authority_organization_uuid",
+        "authority_workspace_uuid",
+        "storage_provider",
+        "storage_bucket",
+        "staging_key",
+        "install_key",
+        "expires_at",
+        "agent_type",
+        "file_size",
+        "filename",
+        "name",
+        "os_slug",
+        "asset_kind",
+        "replaces_file_id",
+        "replacement_generation",
+        "file_owner_uuid",
+    )
+    if (
+        row.pk != admission.row.pk
+        or any(getattr(row, name) != getattr(admission.row, name) for name in names)
+        or credential_reference_from_record(row) != credential_reference_from_record(admission.row)
+        or row.expires_at <= timezone.now()
+    ):
+        raise CMSError(_UPLOAD_UNAVAILABLE)
+
+
+def _validated_object(row: AgentUpload, storage: ObjectStorage) -> tuple[dict[str, Any], str]:
+    """Verify the exact staged object before installing its bytes."""
+
+    identity = storage.head_object(bucket=row.storage_bucket, key=row.staging_key)
+    if type(identity.get("content_length")) is not int or identity["content_length"] != row.file_size:
+        raise CMSError("Uploaded object size does not match")
+    if row.asset_kind == "file":
+        return identity, validate_file_object(row, storage, identity)
+    return identity, installer_digest(row, storage, row.staging_key, identity)
+
+
+def _commit_asset(
+    credential: CredentialContext,
+    token: str,
+    expected: AgentUpload,
+    scope: ResourceScope,
+    installed_identity: dict[str, Any] | None,
+) -> AgentConfig | NamedFileAsset:
+    """Commit a version only while its admitted custody and byte identity match."""
+
+    admission = _authorized_upload(credential, token)
+    with transaction.atomic():
+        AgentUploadBudget.objects.select_for_update().get(pk=expected.scope_digest)
+        row = AgentUpload.objects.select_for_update().get(pk=expected.pk)
+        _fence_upload(admission, row)
+        if row.state == "completed":
+            return _completed_asset(row, scope)
+        if (
+            row.state != "finalizing"
+            or row.validated_identity != expected.validated_identity
+            or row.validated_sha256 != expected.validated_sha256
+        ):
+            raise CMSError(_UPLOAD_UNAVAILABLE)
+        asset: AgentConfig | NamedFileAsset
+        if row.asset_kind == "file":
+            if installed_identity is None:
+                raise CMSError(_UPLOAD_UNAVAILABLE)
+            asset = create_uploaded_file(row, scope, installed_identity)
+            field = "file_asset"
+        else:
+            if installed_identity is None:
+                raise CMSError(_UPLOAD_UNAVAILABLE)
+            asset = create_uploaded_installer(row, scope, installer_version(installed_identity))
+            field = "agent"
+        setattr(row, field, asset)
+        row.state = "completed"
+        row.save(update_fields=[field, "state", "updated_at"])
+        audit_log(
+            AuditEvent(
+                entity_type=upload_entity(row.asset_kind),
+                entity_id=asset.pk,
+                action=AuditAction.CREATE,
+                **principal_actor_fields(admission.current.principal),
+                new_state={"upload_id": str(row.id), "scope_generation": asset.scope_generation},
+            ),
+            strict=True,
+        )
+        return asset
+
+
+def complete_scoped_upload(
+    credential: CredentialContext, token: str, *, asset_kind: str = "agent"
+) -> AgentConfig | NamedFileAsset:
+    """Install validated bytes without changing the admitted upload destination."""
+    admission = _authorized_upload(credential, token)
+    snapshot, scope = admission.row, admission.scope
+    if snapshot.asset_kind != asset_kind:
+        raise CMSError(_UPLOAD_UNAVAILABLE)
+    with transaction.atomic():
+        AgentUploadBudget.objects.select_for_update().get(pk=snapshot.scope_digest)
+        row = AgentUpload.objects.select_for_update().get(pk=snapshot.pk)
+        _fence_upload(admission, row)
+        if row.state == "completed":
+            return _completed_asset(row, scope)
+        if row.state != "issued":
+            raise CMSError("Upload is unavailable or already being finalized")
+        row.state = "finalizing"
+        row.save(update_fields=["state", "updated_at"])
+    copy_attempted = copy_settled = False
+    try:
+        storage = get_object_storage()
+        identity, digest = _validated_object(row, storage)
+        admission = _authorized_upload(admission.current, token)
+        with transaction.atomic():
+            AgentUploadBudget.objects.select_for_update().get(pk=snapshot.scope_digest)
+            row = AgentUpload.objects.select_for_update().get(pk=snapshot.pk)
+            _fence_upload(admission, row)
+            if row.state != "finalizing":
+                raise CMSError(_UPLOAD_UNAVAILABLE)
+            row.validated_identity = identity
+            row.validated_sha256 = digest
+            row.save(update_fields=["validated_identity", "validated_sha256", "updated_at"])
+        copy_attempted = True
+        try:
+            storage.copy_object_conditional(
+                bucket=row.storage_bucket,
+                src_key=row.staging_key,
+                dst_key=row.install_key,
+                expected_identity=identity,
+            )
+        except ObjectPreconditionError:
+            # An explicit source/destination precondition refusal did not write.
+            copy_settled = True
+            raise
+        copy_settled = True
+        storage.tag_object(bucket=row.storage_bucket, key=row.install_key, tags={"status": "completed"})
+        installed = storage.head_object(bucket=row.storage_bucket, key=row.install_key)
+        if row.asset_kind == "agent":
+            installer_version(installed)
+            if installer_digest(row, storage, row.install_key, installed) != row.validated_sha256:
+                raise CMSError("Installed installer digest does not match")
+        return _commit_asset(admission.current, token, row, scope, installed)
+    except Exception:  # noqa: BLE001  # value-free upload boundary; private storage and token causes are suppressed
+        # Keep the original generation and both storage keys for bounded cleanup.
+        state = "finalizing" if copy_attempted and not copy_settled else "cancelled"
+        AgentUpload.objects.filter(pk=row.pk).exclude(state="completed").update(
+            state=state, cleanup_pending=True, updated_at=timezone.now()
+        )
+        raise CMSError("Upload could not be finalized") from None
+
+
+def cancel_scoped_upload(credential: CredentialContext, token: str, *, asset_kind: str = "agent") -> None:
+    """Cancel admitted upload work while preserving uncertain storage cleanup."""
+
+    try:
+        if not isinstance(token, str) or len(token) > 16384:
+            raise ValueError(_INVALID_UPLOAD_REFERENCE)
+        payload = verify_upload_token(token, None, allow_expired=True)
+        snapshot = AgentUpload.objects.get(pk=UUID(str(payload["upload_id"])))
+        if snapshot.asset_kind != asset_kind or payload.get("asset_kind", "agent") != snapshot.asset_kind:
+            raise CMSError(_UPLOAD_UNAVAILABLE)
+        scope = authority_resource_scope(
+            {
+                name: getattr(snapshot, name)
+                for name in (
+                    "authority_scope_kind",
+                    "authority_account_uuid",
+                    "authority_organization_uuid",
+                    "authority_workspace_uuid",
+                )
+            }
+        )
+        current = require_content_scope(credential, scope, "manage_content")
+        if payload["user_id"] != str(snapshot.authority_owner_uuid) or payload["s3_key"] != snapshot.staging_key:
+            raise ValueError("Invalid upload binding")
+        with transaction.atomic():
+            AgentUploadBudget.objects.select_for_update().get(pk=snapshot.scope_digest)
+            row = AgentUpload.objects.select_for_update().get(pk=snapshot.pk)
+            _fence_upload_cancellation(row, snapshot, current, scope)
+            if row.state == "cancelled":
+                return
+            row.state = "cancelled"
+            row.save(update_fields=["state", "updated_at"])
+            audit_log(
+                AuditEvent(
+                    entity_type=upload_entity(row.asset_kind),
+                    entity_id=0,
+                    entity_ref=str(row.id),
+                    action=AuditAction.DELETE,
+                    **principal_actor_fields(current.principal),
+                    new_state={"state": "cancelled"},
+                ),
+                strict=True,
+            )
+    except CMSError:
+        raise
+    except Exception:  # noqa: BLE001  # value-free upload boundary; storage and token errors stay out of the chain
+        raise CMSError(_UPLOAD_UNAVAILABLE) from None
+
+
+def _completed_asset(row: AgentUpload, scope: ResourceScope) -> AgentConfig | NamedFileAsset:
+    """Project the installed agent only when its durable upload binding matches."""
+    model = NamedFileAsset if row.asset_kind == "file" else AgentConfig
+    identifier = row.file_asset_id if row.asset_kind == "file" else row.agent_id
+    owner = row.file_owner_uuid if row.asset_kind == "file" else row.authority_owner_uuid
+    asset = model.objects.filter(
+        pk=identifier,
+        s3_key=row.install_key,
+        owner_principal_uuid=owner,
+        **content_scope_fields(scope),
+    ).first()
+    if asset is None:
+        raise CMSError(_CONTENT_UNAVAILABLE)
+    return asset
+
+
+def _fence_upload_cancellation(
+    row: AgentUpload, snapshot: AgentUpload, current: CredentialContext, scope: ResourceScope
+) -> None:
+    """Require exact admitted custody; completed and uncertain finalization cannot be cancelled."""
+    fence_content_scope(current, scope)
+    if (
+        credential_reference_from_record(row) != credential_reference_from_record(snapshot)
+        or row.scope_digest != snapshot.scope_digest
+        or row.staging_key != snapshot.staging_key
+        or row.authority_owner_uuid != snapshot.authority_owner_uuid
+    ):
+        raise CMSError(_UPLOAD_UNAVAILABLE)
+    if row.state == "completed":
+        raise CMSError("The upload has already completed")
+    if row.state == "finalizing":
+        raise CMSError("The upload finalization outcome is still pending")

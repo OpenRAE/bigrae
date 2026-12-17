@@ -3,8 +3,11 @@
 Currently focuses on ``run_cmd_secret_stdin`` (issue #1546): the secret-stdin
 subprocess path used to hand a single-use GitHub registration token to an
 interactive ``config.sh`` over ``gcloud compute ssh`` without the token ever
-reaching argv, the operator log, or a verbatim child-output dump.
+reaching argv, the operator log, or a verbatim child-output dump. It also
+covers the ADR-069 repository identity resolver.
 """
+
+import subprocess
 
 import pytest
 
@@ -45,6 +48,24 @@ class TestRunCmdSecretStdin:
         out = capsys.readouterr().out
         assert "LEAKYTOKEN" not in out
 
+    def test_json_value_redacted_but_error_text_preserved(self, capsys):
+        import json as _json
+
+        from bootstrap_core import run_cmd_secret_stdin
+
+        values = _json.dumps({"secretReferences": {"database": "supersecretvalue12345"}, "n": "dev"})
+        # Child echoes stdin (the values) then emits a helm-like error and fails.
+        rc = run_cmd_secret_stdin(
+            ["sh", "-c", "cat; echo 'Error: admission webhook denied the request' 1>&2; exit 1"],
+            secret_stdin=values,
+        )
+
+        assert rc == 1
+        out = capsys.readouterr().out
+        assert "supersecretvalue12345" not in out  # long value scrubbed
+        assert "REDACTED" in out
+        assert "admission webhook denied the request" in out  # error preserved
+
     def test_dry_run_does_not_execute_or_log_secret(self, capsys):
         from bootstrap_core import run_cmd_secret_stdin
 
@@ -57,7 +78,7 @@ class TestRunCmdSecretStdin:
 
 
 class TestConfirmAssumeYes:
-    """Non-interactive proceed for confirm() via --yes/assume-yes (issue #1639)."""
+    """Routine prompts proceed via --yes/assume-yes (issue #1639)."""
 
     @pytest.fixture(autouse=True)
     def _reset_assume_yes(self):
@@ -82,10 +103,41 @@ class TestConfirmAssumeYes:
 
         monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: False)
         bootstrap_core.set_assume_yes(True)
-        assert bootstrap_core.assume_yes_enabled() is True
         # --yes makes routine confirm() prompts proceed without a TTY instead of
         # auto-aborting on the default_yes=False fallback.
         assert bootstrap_core.confirm("proceed?", default_yes=False) is True
+
+    def test_interactive_proceeds_without_prompt_under_assume_yes(self, monkeypatch):
+        import bootstrap_core
+
+        monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: True)
+        monkeypatch.setattr(
+            "builtins.input",
+            lambda _prompt: pytest.fail("--yes must bypass interactive prompts"),
+        )
+        bootstrap_core.set_assume_yes(True)
+
+        assert bootstrap_core.confirm("proceed?", default_yes=False) is True
+
+    def test_confirm_or_manual_returns_manual_non_tty_without_assume_yes(self, monkeypatch):
+        import bootstrap_core
+
+        monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: False)
+        # Without --yes, a non-TTY confirm_or_manual falls back to the manual path.
+        assert bootstrap_core.confirm_or_manual("automate?") == "manual"
+
+    def test_confirm_or_manual_proceeds_yes_under_assume_yes(self, monkeypatch):
+        import bootstrap_core
+
+        monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: False)
+        monkeypatch.setattr(
+            "builtins.input",
+            lambda _prompt: pytest.fail("--yes must bypass interactive prompts"),
+        )
+        bootstrap_core.set_assume_yes(True)
+        # --yes takes the automated 'yes' path so headless bootstrap sets secrets
+        # and writes backend configs rather than silently skipping them (#1639).
+        assert bootstrap_core.confirm_or_manual("automate?") == "yes"
 
 
 class TestSubprocessPagerSuppression:
@@ -109,3 +161,92 @@ class TestSubprocessPagerSuppression:
 
         assert result is not None
         assert result.stdout == "set:"
+
+
+def test_run_cmd_sets_aws_region_in_child_environment(monkeypatch):
+    import os
+    from unittest.mock import Mock
+
+    import bootstrap_core
+
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
+    child = Mock()
+    monkeypatch.setattr(bootstrap_core.subprocess, "run", child)
+
+    command = ["aws", "sts", "get-caller-identity"]
+    bootstrap_core.run_cmd(command, aws_region="eu-west-1")
+
+    assert child.call_args.args == (command,)
+    assert child.call_args.kwargs["env"]["AWS_REGION"] == "eu-west-1"
+    assert child.call_args.kwargs["env"]["AWS_DEFAULT_REGION"] == "eu-west-1"
+    assert os.environ["AWS_REGION"] == "us-east-1"
+    assert os.environ["AWS_DEFAULT_REGION"] == "us-east-2"
+
+
+class TestResolveGithubRepository:
+    """ADR-069: the target comes from the gh default and the IDs from the GitHub API."""
+
+    @staticmethod
+    def _runner(default_stdout, api_result):
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            if cmd[:3] == ["gh", "repo", "set-default"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=default_stdout, stderr="")
+            return api_result
+
+        return run, calls
+
+    def test_resolves_canonical_identity_from_the_api(self, capsys, github_identity):
+        from bootstrap_core import resolve_github_repository
+
+        # The local default still names the old repository. The API returns the canonical name.
+        api = subprocess.CompletedProcess(
+            [], 0, stdout="123456789\n12345678\nexample-org/example-repo\nexample-org\n", stderr=""
+        )
+        run, calls = self._runner("example-org/old-name\n", api)
+
+        assert resolve_github_repository(command_runner=run) == github_identity
+        assert [cmd for cmd, _ in calls] == [
+            ["gh", "repo", "set-default", "--view"],
+            ["gh", "api", "repos/example-org/old-name", "--jq", ".id, .owner.id, .full_name, .owner.login"],
+        ]
+        assert all(kwargs == {"check": False, "capture": True} for _, kwargs in calls)
+        assert "example-org/example-repo (repository ID 123456789, owner ID 12345678)" in capsys.readouterr().out
+
+    @pytest.mark.parametrize(
+        ("default_stdout", "api_result", "message"),
+        [
+            # gh prints nothing on stdout and exits 0 when no default is set.
+            ("", None, "No gh default repository is set"),
+            ("not a repository\n", None, "is not in the form <owner>/<repo>"),
+            (
+                "example-org/example-repo\n",
+                subprocess.CompletedProcess([], 1, stdout="", stderr="HTTP 404: Not Found"),
+                "Cannot read repository example-org/example-repo from the GitHub API: HTTP 404: Not Found",
+            ),
+            (
+                "example-org/example-repo\n",
+                subprocess.CompletedProcess([], 0, stdout="123456789\n", stderr=""),
+                "Cannot read repository example-org/example-repo from the GitHub API: unexpected response",
+            ),
+            (
+                "example-org/example-repo\n",
+                subprocess.CompletedProcess(
+                    [], 0, stdout="0\n12345678\nexample-org/example-repo\nexample-org\n", stderr=""
+                ),
+                "invalid identity",
+            ),
+        ],
+    )
+    def test_fails_clearly_without_a_usable_identity(self, default_stdout, api_result, message):
+        from bootstrap_core import RepositoryIdentityError, resolve_github_repository
+
+        run, calls = self._runner(default_stdout, api_result)
+
+        with pytest.raises(RepositoryIdentityError, match=message):
+            resolve_github_repository(command_runner=run)
+        # Without a usable default, the API is not called.
+        assert len(calls) == (1 if api_result is None else 2)

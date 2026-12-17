@@ -4,11 +4,13 @@ version = "0.1.0"
 description = "Shifter AWS account bootstrap deployment scripts"
 requires-python = ">=3.12"
 dependencies = [
+    "cryptography>=50.0.2",
     "installation",
+    "sigstore>=4.5.1",
 ]
 
 [tool.uv.sources]
-installation = { path = "../../shifter/installation", editable = true }
+installation = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -16,11 +18,13 @@ dev = [
     "pytest>=9.0.2",
     "pytest-mock>=3.15.1",
     "ruff>=0.15.13",
+    "ansible-core==2.19.15",
 ]
 
 [tool.pytest.ini_options]
+markers = ["integration: executes external toolchains or isolated package environments"]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -m 'not integration'"
 
 [tool.coverage.run]
 # Production-only coverage (#1529 / REV1 Q6): omit the test tree so tests do not
@@ -39,28 +43,23 @@ omit = [
 fail_under = 85
 
 [tool.ruff]
-target-version = "py312"
-line-length = 120
-exclude = [".venv", "__pycache__"]
+extend = "../../ruff.toml"
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "T20", "SIM", "RUF", "C901"]
 # T201: print allowed (CLI tool)
 # S603/S607: subprocess allowed (AWS CLI/terraform calls)
 # SIM108: ternary operator not always clearer
 # RUF001: unicode chars in output are intentional
 # RUF005: list concat is clearer in some cases
 # RUF013: implicit Optional is fine for CLI tools
-ignore = ["S101", "T201", "S603", "S607", "SIM108", "RUF001", "RUF005", "RUF013"]
-
-# Per-function McCabe complexity limit (ADR-012). Existing offenders carry
-# `# noqa: C901`; threshold ratchets down as the backlog shrinks.
-[tool.ruff.lint.mccabe]
-max-complexity = 15
+ignore = ["T201", "S603", "S607", "SIM108", "RUF001", "RUF005", "RUF013"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "S105", "S106"]
+"tests/**/*.py" = ["S105", "S106"]
 
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert.
+skips = ["B101"]

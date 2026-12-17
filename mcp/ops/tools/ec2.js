@@ -1,5 +1,5 @@
-// EC2 instance tools plus Auto Scaling Group / ELB target-health
-// observability for the shifter-ops MCP server.
+// EC2 instance tools and ELB target-health observability for the
+// shifter-ops MCP server.
 //
 // Each tool descriptor is built by its own module-level factory so the
 // registrar stays a thin wiring function.
@@ -135,48 +135,6 @@ function terminateEc2InstanceTool({ getProfile, aws }) {
   };
 }
 
-function describeAsgTool({ getProfile, aws }) {
-  return {
-    name: "describe_asg",
-    klass: "observability",
-    description: "Show Auto Scaling Group status and instance refreshes",
-    schema: {
-      env: EnvSchema,
-      asg_name: SafeName.optional().describe(
-        "ASG name (defaults to {env}-portal-asg)"
-      ),
-    },
-    handler: async ({ env, asg_name }) => {
-      try {
-        const profile = getProfile(env);
-        const name = asg_name || `${env}-portal-asg`;
-        const result = aws(profile, [
-          "autoscaling",
-          "describe-auto-scaling-groups",
-          "--auto-scaling-group-names",
-          name,
-        ]);
-        const asg = result.AutoScalingGroups[0];
-        if (!asg) return ok(`ASG ${name} not found.`);
-        const summary = {
-          name: asg.AutoScalingGroupName,
-          desired: asg.DesiredCapacity,
-          min: asg.MinSize,
-          max: asg.MaxSize,
-          instances: asg.Instances.map((i) => ({
-            id: i.InstanceId,
-            state: i.LifecycleState,
-            health: i.HealthStatus,
-          })),
-        };
-        return ok(JSON.stringify(summary, null, 2));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  };
-}
-
 function describeTargetHealthTool({ getProfile, aws }) {
   return {
     name: "describe_target_health",
@@ -214,6 +172,5 @@ export function registerEc2Tools(ctx, deps) {
   registerTool(ctx, startEc2InstanceTool(deps));
   registerTool(ctx, stopEc2InstanceTool(deps));
   registerTool(ctx, terminateEc2InstanceTool(deps));
-  registerTool(ctx, describeAsgTool(deps));
   registerTool(ctx, describeTargetHealthTool(deps));
 }

@@ -13,8 +13,14 @@
 !shifter/shifter_platform/shared/operation_envelope.py
 !shifter/shifter_platform/shared/artifact_preparation.py
 !shifter/shifter_platform/shared/preparation_grant.py
+!shifter/shifter_platform/shared/contracts/
+!shifter/shifter_platform/shared/contracts/__init__.py
+!shifter/shifter_platform/shared/contracts/enums.py
+!shifter/shifter_platform/shared/contracts/exceptions.py
+!shifter/shifter_platform/shared/contracts/operation_envelope.py
 !shifter/shifter_platform/shared/raes/
 !shifter/shifter_platform/shared/raes/__init__.py
+!shifter/shifter_platform/shared/raes/json_ingress.py
 !shifter/shifter_platform/shared/raes/preparation_contract.py
 !shifter/shifter_platform/shared/raes/preparation_inputs.py
 **/__pycache__/

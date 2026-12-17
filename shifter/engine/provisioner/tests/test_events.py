@@ -1,9 +1,9 @@
-"""Tests for provisioner status vocabulary in events.py."""
+"""Tests for provisioner status vocabulary in db/status.py."""
 
 from __future__ import annotations
 
 import pytest
-from shared.enums import ResourceStatus
+from shared.contracts.enums import ResourceStatus
 
 
 @pytest.mark.parametrize(
@@ -21,6 +21,6 @@ from shared.enums import ResourceStatus
     ],
 )
 def test_status_aliases_match_cyberscript_enum(alias: str, status: ResourceStatus):
-    import events as provisioner_events
+    from db import status as provisioner_events
 
     assert getattr(provisioner_events, alias) == status.value

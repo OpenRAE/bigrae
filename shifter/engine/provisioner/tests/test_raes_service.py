@@ -14,9 +14,32 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from raes_plan import RaesPlanServicePort  # re-exported from raes_plan
-from raes_plan_types import RaesPlanError
-from raes_service import build_node_services
+from realization.plan.reader import (
+    RAES_PROVISIONING_PLAN_CONTRACT_VERSION,
+    RAES_PROVISIONING_PLAN_KIND,
+    SUPPORTED_RAES_VERSION,
+    RaesPlanError,
+    RaesPlanServicePort,
+    parse_plan,
+)
+
+
+def build_node_services(services: object) -> tuple[RaesPlanServicePort, ...]:
+    """Parse one node's authored ``spec.node.services`` through the plan boundary."""
+    address = "provision.node.web"
+    plan = {
+        "kind": RAES_PROVISIONING_PLAN_KIND,
+        "contract_version": RAES_PROVISIONING_PLAN_CONTRACT_VERSION,
+        "raes_version": SUPPORTED_RAES_VERSION,
+        "resources": {
+            address: {
+                "address": address,
+                "resource_type": "node",
+                "payload": {"os_family": "linux", "spec": {"node": {"services": services}}},
+            }
+        },
+    }
+    return parse_plan(plan).nodes[0].services
 
 
 class TestHappyPath:
@@ -62,11 +85,11 @@ class TestAbsentAndMalformedContainer:
 
     @pytest.mark.parametrize("bad", [{"port": 80}, "80", 80, True])
     def test_non_sequence_services_fail_closed(self, bad):
-        with pytest.raises(RaesPlanError, match="sequence"):
+        with pytest.raises(RaesPlanError, match="services"):
             build_node_services(bad)
 
     def test_non_mapping_entry_fails_closed(self):
-        with pytest.raises(RaesPlanError, match="not an object"):
+        with pytest.raises(RaesPlanError, match=r"services\.0"):
             build_node_services([80])
 
 

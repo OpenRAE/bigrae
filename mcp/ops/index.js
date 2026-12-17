@@ -4,16 +4,15 @@
 //
 // This file is intentionally thin: it creates the server, loads the
 // policy, aggregates every domain tool registrar through the exported
-// `registerAllOpsTools(ctx)` seam, connects the stdio transport, and
-// installs process signal/cleanup handlers. All tool definitions live
-// in `tools/*`, request shapes in `schemas.js`, AWS execution in
-// `aws.js`, DB/tunnel lifecycle in `db.js`, range reconciliation in
-// `reconcile.js`, and GitHub Actions dispatch in `github-actions.js`.
-// See docs/architecture/mcp-ops-modularization-preflight-690.md.
+// `registerAllOpsTools(ctx)` seam, and connects the stdio transport.
+// All tool definitions live in `tools/*`, request shapes in
+// `schemas.js`, AWS execution in `aws.js`, and GitHub Actions dispatch
+// in `github-actions.js`.
+// See the #690 architecture preflight.
 //
 // The entrypoint guard at the bottom keeps importing this module
 // (e.g. from tool-surface.test.js) side-effect-free: no server, no
-// signal handlers, no stdio.
+// stdio.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -28,54 +27,19 @@ import {
 } from "./policy.js";
 
 import { getProfile, aws, awsText, getInstancePlatform } from "./aws.js";
-import {
-  withClient,
-  startPortalTestTunnel,
-  stopPortalTestTunnel,
-  cleanup,
-} from "./db.js";
-import {
-  findOrphanedInstances,
-  terminateOrphans,
-  markOrphansDestroyedInDb,
-} from "./reconcile.js";
-import {
-  triggerAmiWorkflow,
-  triggerGceImageWorkflow,
-} from "./github-actions.js";
+import { triggerGceImageWorkflow } from "./github-actions.js";
 
 import { registerApproveTool } from "./tools/approve.js";
 import { registerLogsTools } from "./tools/logs.js";
 import { registerEc2Tools } from "./tools/ec2.js";
-import { registerEcsTools } from "./tools/ecs.js";
 import { registerSecretsTools } from "./tools/secrets.js";
 import { registerSsmTools } from "./tools/ssm.js";
-import { registerDatabaseTools } from "./tools/database.js";
-import { registerRangesTools } from "./tools/ranges.js";
 import { registerImagesTools } from "./tools/images.js";
 import { registerS3Tools } from "./tools/s3.js";
 import { registerCostTools } from "./tools/cost.js";
 
 const _HERE = path.dirname(fileURLToPath(import.meta.url));
 const _REPO_ROOT = path.resolve(_HERE, "..", "..");
-
-// Signal handlers are installed inside `main()` (codex review #1202
-// cycle 1 finding 1). Module-level registration would fire on import,
-// adding `process.exit(0)`-ing handlers and ops cleanup to any host
-// process that merely imported `registerAllOpsTools` (e.g. the
-// surface tests, or future tooling) — and that contradicts the
-// side-effect-free import contract the seam exists to provide.
-function installLiveProcessHandlers() {
-  process.on("SIGTERM", () => {
-    cleanup();
-    process.exit(0);
-  });
-  process.on("SIGINT", () => {
-    cleanup();
-    process.exit(0);
-  });
-  process.on("exit", cleanup);
-}
 
 // ==========================================================================
 // MCP tool registration seam
@@ -101,24 +65,14 @@ export function registerAllOpsTools(ctx) {
     aws,
     awsText,
     getInstancePlatform,
-    withClient,
-    startPortalTestTunnel,
-    stopPortalTestTunnel,
-    findOrphanedInstances,
-    terminateOrphans,
-    markOrphansDestroyedInDb,
-    triggerAmiWorkflow,
     triggerGceImageWorkflow,
   };
 
   registerApproveTool(ctx);
   registerLogsTools(ctx, deps);
   registerEc2Tools(ctx, deps);
-  registerEcsTools(ctx, deps);
   registerSecretsTools(ctx, deps);
   registerSsmTools(ctx, deps);
-  registerDatabaseTools(ctx, deps);
-  registerRangesTools(ctx, deps);
   registerImagesTools(ctx, deps);
   registerS3Tools(ctx, deps);
   registerCostTools(ctx, deps);
@@ -141,11 +95,11 @@ export function registerAllOpsTools(ctx) {
 // `.shifter.yaml` throws and the server exits before any tool is
 // registered — fail closed is the only correct path.
 async function main() {
-  installLiveProcessHandlers();
   const server = new McpServer({ name: "shifter-ops", version: "1.0.0" });
   installToolSchemaDialectNormalizer(server);
   const policy = loadPolicy({
-    path: path.join(_REPO_ROOT, ".shifter.yaml"),
+    path: path.join(_REPO_ROOT, ".bigrae.yaml"),
+    compatibilityPath: path.join(_REPO_ROOT, ".shifter.yaml"),
     profile: profileFromEnv(process.env),
   });
   registerAllOpsTools({ server, policy });

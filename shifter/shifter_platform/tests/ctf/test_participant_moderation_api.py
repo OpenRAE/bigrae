@@ -6,7 +6,7 @@ import pytest
 from django.utils import timezone
 
 from ctf.models import CTFParticipant, CTFTeam
-from ctf.services.scoring import recompute_team_score
+from ctf.services.scoring._maintenance import recompute_team_score
 from tests.ctf._api_flow_helpers import call_json
 
 pytestmark = pytest.mark.django_db
@@ -89,6 +89,7 @@ class TestBanUnban:
         _event, participant, organizer_client = moderated
         resp = _action(organizer_client, "api_participant_unban", participant)
         assert resp.status_code == 409
+        assert resp.json()["error"]["message"] == "Participant is not banned"
 
     def test_ban_preserves_submission_history(self, moderated, ctf_challenge_active):
         from ctf.models import CTFSubmission
@@ -151,7 +152,7 @@ class TestRoleAndHidden:
     def test_observer_role_blocks_competition_and_ranking(self, moderated, ctf_challenge_active):
         from ctf.exceptions import CTFPermissionError
         from ctf.services import submit_flag
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         event, participant, organizer_client = moderated
         participant.cached_score = 50
@@ -182,7 +183,7 @@ class TestRoleAndHidden:
         assert resp.status_code == 400
 
     def test_hidden_leaves_play_but_drops_rankings(self, moderated):
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         event, participant, organizer_client = moderated
         participant.cached_score = 75
@@ -216,24 +217,28 @@ class TestRoleAndHidden:
 
 
 class TestOrganizerRename:
-    def test_rename_via_canonical_api(self, ctf_event_active, authenticated_organizer_client, monkeypatch):
+    def test_rename_via_canonical_api(
+        self, ctf_event_active, authenticated_organizer_client, organizer_credential, monkeypatch
+    ):
         monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-        from ctf.services.participant import create_participant_accounts
+        from ctf.services.participant.accounts import create_participant_accounts
 
-        participant = create_participant_accounts(ctf_event_active.id, count=1)[0]
+        participant = create_participant_accounts(ctf_event_active.id, count=1, actor=organizer_credential)[0]
         resp = _action(
             authenticated_organizer_client, "api_participant_username", participant, {"username": "range-blue-team"}
         )
         assert resp.status_code == 200
         assert resp.json()["username"] == "range-blue-team"
 
-    def test_rename_rejects_invalid_handle(self, ctf_event_active, authenticated_organizer_client, monkeypatch):
+    def test_rename_rejects_invalid_handle(
+        self, ctf_event_active, authenticated_organizer_client, organizer_credential, monkeypatch
+    ):
         monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-        from ctf.services.participant import create_participant_accounts
+        from ctf.services.participant.accounts import create_participant_accounts
 
-        participant = create_participant_accounts(ctf_event_active.id, count=1)[0]
+        participant = create_participant_accounts(ctf_event_active.id, count=1, actor=organizer_credential)[0]
         resp = _action(
-            authenticated_organizer_client, "api_participant_username", participant, {"username": "no-prefix"}
+            authenticated_organizer_client, "api_participant_username", participant, {"username": "has a space"}
         )
         assert resp.status_code == 400
 
@@ -258,14 +263,15 @@ class TestInviteEmailUniqueness:
         )
         assert second.status_code == 400
 
-    def test_bulk_import_partial_success(self, ctf_event, monkeypatch):
+    def test_bulk_import_partial_success(self, ctf_event, organizer_credential, monkeypatch):
         monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
         from ctf.services import add_participant, bulk_import_participants
 
-        add_participant(ctf_event.id, "taken@test.com", "Existing")
+        add_participant(ctf_event.id, "taken@test.com", "Existing", actor=organizer_credential)
         result = bulk_import_participants(
             ctf_event.id,
             "Alice,alice@test.com\nBob,taken@test.com\nCara,alice@test.com\nbad-row\nDee,dee@test.com",
+            actor=organizer_credential,
         )
         assert [p.name for p in result["created"]] == ["Alice", "Dee"]
         assert len(result["errors"]) == 3

@@ -1,49 +1,30 @@
-"""Register the in-box scenario bootstrap seed through the uniform ingestion path (#1578).
+"""Initialize installation content through authenticated ordinary CMS services."""
 
-Loads the declared in-box pack manifest and registers each entry through the same
-:func:`cms.services.register_pack` service an operator uses — the in-box seed
-has no privileged load path (ADR-053/ADR-034). Exact already-registered
-identities are no-ops; drift is a visible failure, so deploy retries are safe.
-"""
+from typing import Any
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING, Any
-
-from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
 from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.db import DatabaseError
 
 from cms.exceptions import CMSError
-from cms.scenarios.inbox import register_inbox_packs
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
-user_model = get_user_model()
+from cms.services import register_inbox_catalog
+from shared.api_tokens.cli import credential_from_file
+from shared.exceptions import ValidationError
 
 
 class Command(BaseCommand):
-    """Bootstrap the in-box seed through the uniform ingestion service."""
+    """Register, qualify and publish the declared seed after native activation."""
 
-    help = "Register the in-box scenario bootstrap seed through the uniform ingestion service (#1578)."
+    help = "Initialize the installation's in-box seed with an issued native credential."
 
     def add_arguments(self, parser: CommandParser) -> None:
-        """Declare the registering-actor argument."""
-        parser.add_argument("--actor", required=True, help="Username of the registering (system/admin) user.")
+        parser.add_argument("--credential-file", required=True, help="Private file containing an issued bearer proof.")
 
     def handle(self, *args: Any, **options: Any) -> None:
-        """Register the declared in-box packs, surfacing failures cleanly."""
-        actor = self._resolve_actor(options["actor"])
         try:
-            registered = register_inbox_packs(actor=actor)
-        except (CMSError, PermissionDenied, TypeError, ValueError) as exc:
-            raise CommandError(str(exc)) from exc
+            actor = credential_from_file(options["credential_file"])
+            registered = register_inbox_catalog(actor=actor)
+        except (CMSError, ValidationError, DatabaseError, TypeError, ValueError) as exc:
+            raise CommandError(
+                "Catalog initialization incomplete; check native authority and pending pack qualification"
+            ) from exc
         self.stdout.write(self.style.SUCCESS(f"Registered {len(registered)} in-box pack(s)."))
-
-    def _resolve_actor(self, username: str) -> User:
-        """Return the registering user or raise a clean ``CommandError``."""
-        try:
-            return user_model.objects.get(username=username)
-        except user_model.DoesNotExist as exc:
-            raise CommandError(f"actor '{username}' not found") from exc

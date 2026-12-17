@@ -1,79 +1,31 @@
-"""Crypto/provider primitives: field decryption, presigned URLs, and cloud-provider resolution.
+"""Field decryption, presigned URLs, and provider-resolution compatibility exports.
 
-Leaf module: depends only on stdlib, ``cryptography``, and lazy (function-local)
-imports of ``installation``/``cloud`` to avoid import-time cost and circular
-imports back into this package.
+Provider resolution lives in the dependency-light ``cloud.provider`` module.
 """
+
+from __future__ import annotations
 
 import base64
 import logging
 import os
-import sys
-from collections.abc import Mapping
-from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from cloud import get_object_storage
+from cloud.provider import resolve_cloud_provider
+
+__all__ = [
+    "FieldDecryptError",
+    "decrypt_field",
+    "decrypt_provisioning_spec",
+    "generate_presigned_url",
+    "resolve_cloud_provider",
+]
+
+_ENCRYPTED_VALUE_PREFIX = "enc:v1:"
+
+
 logger = logging.getLogger(__name__)
-
-# Invocation names that signal a dev/test/build tooling context (mirrors
-# ``config._runtime_env._TOOLING_INVOKERS`` on the Django side).
-_DEV_DEFAULT_TOOLING_INVOKERS = frozenset({"pytest", "mypy", "dmypy"})
-
-
-def _allow_dev_defaults(source: Mapping[str, str]) -> bool:
-    """Return True when ``CLOUD_PROVIDER`` may fall back to the historical default.
-
-    Mirrors ``config._runtime_env.runtime_allows_dev_defaults`` on the Django
-    side exactly, so the provisioner and Django agree on when a missing
-    backend selection may default rather than fail closed, without importing
-    Django or duplicating a second policy definition here. Note that
-    ``ENVIRONMENT=development``/``dev`` is deliberately NOT one of these
-    signals: a deployed dev provisioner must still receive ``CLOUD_PROVIDER``
-    explicitly (see docs/architecture/root-configured-backend-bundles.md,
-    "Runtime Binding").
-    """
-    return (
-        source.get("TESTING") == "1"
-        or Path(sys.argv[0]).name in _DEV_DEFAULT_TOOLING_INVOKERS
-        or source.get("ENVIRONMENT", "").strip().lower() == "build"
-        or source.get("DJANGO_DEBUG", "").strip().lower() == "true"
-    )
-
-
-def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
-    """Return the validated active cloud backend for this process (PLAT-2005).
-
-    ``CLOUD_PROVIDER`` is the deploy-time projection of the selected
-    installation backend, delivered to every consuming process role (see
-    docs/architecture/root-configured-backend-bundles.md, "Runtime Binding").
-    This is the provisioner's single resolution point: normalize to
-    lowercase and validate against the ``installation`` registry -- the
-    single source of truth for supported backends -- rather than re-reading
-    the environment with an implicit ``aws`` default at every call site.
-
-    Fails closed with ``CloudProviderNotImplementedError`` when the value is
-    missing in a deployed process (the historical ``aws`` default is allowed
-    only under ``_allow_dev_defaults``) or names an unsupported backend, so a
-    misconfigured deploy cannot silently behave as AWS.
-    """
-    # Lazy imports: ``installation.registry`` pulls in pydantic, and
-    # ``cloud.exceptions`` would otherwise import this module back (``cloud``
-    # resolves its own provider through this function) -- both stay
-    # function-local to avoid import-time cost and a circular import.
-    from installation.registry import KNOWN_BACKENDS
-
-    from cloud.exceptions import CloudProviderNotImplementedError
-
-    source = env if env is not None else os.environ
-    raw = source.get("CLOUD_PROVIDER", "").strip().lower()
-    if not raw:
-        if not _allow_dev_defaults(source):
-            raise CloudProviderNotImplementedError("")
-        raw = "aws"
-    if raw not in KNOWN_BACKENDS:
-        raise CloudProviderNotImplementedError(raw)
-    return raw
 
 
 class FieldDecryptError(RuntimeError):
@@ -97,7 +49,8 @@ def decrypt_field(encrypted_value: str) -> str:
     the input value.
 
     Args:
-        encrypted_value: Base64-url-encoded Fernet ciphertext.
+        encrypted_value: Legacy base64-wrapped Fernet ciphertext or a native
+            provisioning field carrying the ``enc:v1:`` Fernet marker.
 
     Returns:
         Decrypted plaintext string. Empty input returns ``""`` as the
@@ -121,7 +74,11 @@ def decrypt_field(encrypted_value: str) -> str:
 
     try:
         fernet = Fernet(key.encode() if isinstance(key, str) else key)
-        encrypted_bytes = base64.urlsafe_b64decode(encrypted_value.encode("ascii"))
+        encrypted_bytes = (
+            encrypted_value.removeprefix(_ENCRYPTED_VALUE_PREFIX).encode("ascii")
+            if encrypted_value.startswith(_ENCRYPTED_VALUE_PREFIX)
+            else base64.urlsafe_b64decode(encrypted_value.encode("ascii"))
+        )
         return fernet.decrypt(encrypted_bytes).decode("utf-8")
     except Exception as e:
         # Wrap the underlying cryptography / binascii error so callers
@@ -132,7 +89,27 @@ def decrypt_field(encrypted_value: str) -> str:
         raise FieldDecryptError("failed to decrypt provisioner field") from e
 
 
-def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600) -> str:
+def decrypt_provisioning_spec(value: object) -> object:
+    """Decode versioned registration secrets read without Django field converters.
+
+    Historical plaintext inputs remain readable. A prefixed encrypted input
+    always requires the configured field key and successful authentication.
+    """
+    if isinstance(value, list):
+        return [decrypt_provisioning_spec(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: decrypt_field(item)
+        if key in {"authcode", "scm_pin_value", "otp_value"}
+        and isinstance(item, str)
+        and item.startswith(_ENCRYPTED_VALUE_PREFIX)
+        else decrypt_provisioning_spec(item)
+        for key, item in value.items()
+    }
+
+
+def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600, *, object_version: str | None = None) -> str:
     """Generate a presigned URL for an S3 object.
 
     Delegates to the cloud abstraction layer's ObjectStorage implementation.
@@ -148,7 +125,7 @@ def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600) -> str
     Returns:
         Presigned URL string.
     """
-    from cloud import get_object_storage
-
     storage = get_object_storage()
-    return storage.generate_presigned_download_url(bucket=bucket, key=key, expires_in=expires_in)
+    return storage.generate_presigned_download_url(
+        bucket=bucket, key=key, expires_in=expires_in, **({"object_version": object_version} if object_version else {})
+    )

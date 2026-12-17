@@ -3,18 +3,19 @@ import { screen } from "@testing-library/react";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 vi.mock("@/features/mission-control/TerminalPage", () => ({
   TerminalPage: ({ instanceUuid }: { instanceUuid?: string }) => <div>terminal-for-{instanceUuid}</div>,
 }));
 
-import { apiFetch } from "@/api/client";
 
 import { CtfTerminalPage } from "./CtfTerminalPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("CtfTerminalPage", () => {
   it("opens the participant's visible range target without leaving the CTF route", async () => {

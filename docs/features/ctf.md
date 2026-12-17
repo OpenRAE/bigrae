@@ -1,94 +1,157 @@
 # CTF
 
-Capture-the-flag events with scored challenges and a personal range per participant.
+Use this guide to join an event, work in your assigned range, and submit flags.
+Your organizer supplies the exercise rules and authorized targets.
 
-A CTF event is a time-boxed competition. Organizers publish a set of challenges; you
-solve them by working inside your own isolated range and submitting the flags you
-recover. Correct submissions earn points and move you up the scoreboard.
+## Joining an event
 
-## Joining an Event
+An optional public registration page accepts a request for organizer review.
+It does not create an account, reserve capacity, or provision a range.
+A duplicate request receives the same generic confirmation.
+If the page is unavailable, contact the organizer.
 
-1. Open the dedicated CTF login page from the URL your organizer provides.
-2. Sign in with the temporary username and initial password. On first login, choose
-   a new password before opening any other CTF page.
-3. When the event opens, your dashboard shows the event status, your score, and the
-   time remaining.
+After approval:
 
-Temporary CTF credentials work only on participant CTF pages, never on the normal
-platform login or staff/operator surfaces. Platform credentials cannot use the CTF
-login. Access stops at event end and the temporary account is anonymized after the
-configured retention window.
+1. Open the dedicated CTF login URL supplied by your organizer.
+2. Enter the temporary username and initial password through that page.
+3. Choose a new password when prompted before opening other CTF pages.
+4. Read the event state and time remaining on the dashboard.
+
+A registration email contains event details, not a password.
+Mail requires a configured provider.
+Temporary CTF credentials work only on participant CTF pages.
+Normal platform credentials use the separate platform login.
+Access ends at event end; anonymization follows the configured retention window.
+
+To set reminder time zone, open **Account** and enter an IANA value, such as `Europe/Paris`.
+Select **Use** for the browser time zone, or leave the field blank for the event time zone.
 
 ## Briefing
 
-Some events include a **Briefing**—event-specific orientation from the organizer:
-what environment you are in, how to reach your range, and where to start. When one is
-published, a **Briefing** entry appears on your event home and opens a dedicated
-briefing page. If the event has no briefing, the standard help applies instead.
+Open **Briefing** when the organizer publishes one.
+It gives event-specific orientation and starting points.
+Without a briefing, use the standard help and organizer instructions.
 
-## Your Range
+## Your range
 
-Each participant gets a dedicated range built from the event's scenario. The range is
-isolated from other participants' ranges.
+1. Open **Range** to inspect provisioning and access details.
+   The page shows the name of the scenario for your range.
+2. Wait for the assigned range to become ready.
+3. Use [Terminal](terminal.md) for the supported guest channels.
+4. Use **Download VPN profile** only when the ready range advertises that capability.
 
-- Open the **Range** page to see your range's status and connection details.
-- Ranges are provisioned around event start; allow a few minutes for the range to
-  become ready (the organizer sets a spin-up window).
-- Connect to range instances with the same SSH/RDP terminal flow used elsewhere in
-  the portal. See [Terminal](terminal).
-- When the range is ready and supports direct VPN access, select **Download VPN
-  profile**. Import the `.ovpn` file into a standard OpenVPN client to reach your
-  assigned Kali target. The profile is a private credential: do not share it, and
-  delete your local copy after the event.
-
-You do not launch or destroy your CTF range yourself—the platform provisions it for
-you and cleans it up after the event.
+Keep an `.ovpn` profile private.
+Remove the local copy after the event.
+The platform provisions event ranges; participants do not launch or destroy them through Mission Control.
+Ask the organizer for recovery when a range fails.
+Event cleanup follows the organizer's configured lifecycle.
 
 ## Challenges
 
-The **Challenges** page lists the challenges available to you.
+Open **Challenges** and select an available challenge.
+Read its description, category, points, difficulty, target, and current state.
 
-| Field | Meaning |
-|-------|---------|
-| Category | The kind of challenge (web, forensics, etc.) |
-| Points | Awarded on first correct flag for that challenge |
-| Difficulty | Organizer-assigned difficulty label |
-| Status | Locked, available, or solved |
+To change the list:
 
-Some challenges are released on a schedule or unlock only after you solve a
-prerequisite, so the list can grow during the event.
+1. Select **By category**, **By status**, or **All** to change the view.
+   **By status** shows **Not solved**, then **Solved**.
+2. Select **Cards**, **List**, or **Table** to change the layout.
+   The layout does not change the order of the challenges.
+3. Select a key in **Sort within groups** to sort the challenges in each group.
+4. Select a tag or topic to show only the challenges that have it.
+   Select it again to remove the filter.
 
-## Submitting Flags
+A challenge that a teammate solved counts as solved.
+The page keeps these selections when you open a challenge and go back.
 
-1. Open a challenge to read its description and target.
-2. Recover the flag from your range.
-3. Enter the flag in the submission box and submit.
+On a challenge page, select **Previous** or **Next** to open the adjacent challenge.
+The buttons follow the order of the list, with your view, sort, and filter.
+The default order is **Start Here**, then the missions in number order.
+A button is disabled at the start or the end of the list.
+Scheduled releases and prerequisites can keep other challenges locked.
+Use only targets within the event's authorization.
 
-Flags are checked server-side against a stored hash—the platform never holds your
-flag in plaintext. Submissions are rate-limited: an event may set a cooldown between
-attempts and a per-challenge attempt limit. A correct submission scores the
-challenge's points the first time; later correct submissions for the same challenge do
-not double-count.
+## Submitting flags
+
+1. Recover the flag through the authorized challenge steps.
+2. Enter it in the challenge submission form.
+3. Submit it and read the result.
+
+When a challenge has flag-format guidance, the submission form shows it above the flag field.
+The guidance is a hint only. The server does not reject a flag that has a different format.
+
+The server validates submissions against the configured flag type.
+Static flag values are stored as normalized plaintext; they are not protected by a one-way hash.
+Organizers must protect authoring access and exports accordingly.
+The challenge can enforce a cooldown and attempt limit.
+A repeated correct submission does not award the same solve twice.
+
+Open **Account** to see each flag that you submitted correctly and its challenge.
+The list shows only your own flags, not the flags of teammates.
+
+The **Your attempts** section of a challenge shows each value that you submitted for it, with the result and the time.
+It shows only your own attempts, 100 at a time. Use **Older** and **Newer** to move between pages.
+The organizer can turn off submission history for the event.
+Then the **Account** list and the **Your attempts** section show a note in place of your history.
 
 ## Hints
 
-A challenge may offer hints. Taking a hint can reduce the points you earn for that
-challenge, so the cost is shown before you reveal it.
+Read the displayed cost before revealing a hint.
+A hint can reduce the score for that challenge.
 
-## Teams and Brackets
+## Teams and brackets
 
-If the event runs in team mode, you compete as part of a team (up to the event's team
-size limit) and your team shares a score. Organizers may also group participants into
-brackets so leaderboards are ranked within a cohort.
+In team mode, you can join or create a team to share a score.
+A participant with no team competes as an individual and can still submit flags and score.
+The event's team-size limit applies to teams.
+Solo events require no team membership.
+
+The challenge list and the challenge page show a challenge that a teammate solved as **Solved by** *name*.
+The name is the current team member who solved it first.
+You can still submit the flag for your individual score.
+
+Brackets provide separate cohort standings when the organizer uses them.
+
+## Challenge statistics
+
+The challenge page shows per-challenge statistics when the organizer enables them for the event.
+The statistics are the solve count, the solve rate, the attempt count, and the first solver's name.
+The statistics refresh while the page is open.
+The page hides the statistics when the organizer does not enable them.
+
+A captain can rename the team, remove members, and transfer captaincy.
+A captain can regenerate the invite code at any time.
+A regenerated code can be single-use or multi-use.
+A captain can also set an expiry on the code.
+The platform rejects an expired, used, or replaced code.
+
+Disbanding requires the current members to have no recorded correct solve.
+A zero-point solve still prevents disbanding.
+The same rule applies when the last member leaves.
 
 ## Scoreboard
 
-The **Scoreboard** ranks participants (or teams) by score. Organizers can:
+Open **Scoreboard** for the permitted standings.
+In a team-mode event, open **Individual scoreboard** for participant standings.
+Open **Team scoreboard** for team standings.
+An open scoreboard refreshes every **15 seconds**.
 
-- Hide the scoreboard entirely, or
-- Freeze the scoreboard at a set time near the end so final standings are not
-  revealed until the event closes.
+A graph above the table shows the score over time of the top eight entries.
+Open **Score history** below the graph to read each time and score as a table.
+The graph shows times and scores only, not challenge names.
 
-Running a CTF as an organizer is covered in the
-[CTF Organizer Guide](ctf-organizer-guide). The implementation is described in the
-technical [CTF documentation](../technical/shifter_platform/ctf).
+To change the board:
+
+1. Type a name in **Filter participants** or **Filter teams** to show only the matching entries.
+2. Select a key in **Sort by** to change the order.
+   **Rank** gives the official order.
+
+The rank column always shows the official rank.
+The filter and the sort apply to the selected bracket.
+They do not change the graph.
+
+The organizer can hide it or freeze results near event end.
+Do not infer final standings from a frozen display.
+
+See [participant messages](ctf-communications.md#participant-inbox) for event notices.
+See the [organizer guide](ctf-organizer-guide.md) for event administration and the [CTF reference](../technical/shifter_platform/ctf.md) for contracts.

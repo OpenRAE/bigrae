@@ -32,7 +32,7 @@ _PROFILE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 #: Backend-contract shape versions this module understands. The backend contract is
 #: versioned independently of the root ``shifter.yaml`` (``RootConfig.version``) so a
 #: future metadata field can be added compatibly; an unknown version fails closed.
-SUPPORTED_CONTRACT_VERSIONS: tuple[int, ...] = (1,)
+SUPPORTED_CONTRACT_VERSIONS: tuple[int, ...] = (1, 2)
 
 
 class BackendBundle(_ContractModel):
@@ -137,10 +137,6 @@ class BackendBundle(_ContractModel):
         _check_unique((health.name for health in self.health_checks), field="health_checks name")
         return self
 
-    def supports_profile(self, profile: str) -> bool:
-        """Whether this backend supports the named deployment profile."""
-        return profile in self.supported_profiles
-
     def validate_settings(self, settings: Mapping[str, object]) -> dict[str, object]:
         """Validate the ``settings`` block for this backend and return the normalized form.
 
@@ -158,7 +154,7 @@ class BackendBundle(_ContractModel):
         try:
             validated = self.settings_model.model_validate(dict(settings))
         except ValidationError as exc:
-            raise InstallationConfigError(_config_issues_from_validation_error(exc, prefix="settings")) from exc
+            raise InstallationConfigError(_config_issues_from_validation_error(exc, prefix="settings")) from None
         return dict(validated.model_dump())
 
     def settings_issues(self, settings: Mapping[str, object]) -> list[ConfigIssue]:
@@ -213,5 +209,5 @@ class BackendBundle(_ContractModel):
                 )
         for supplied_name in secrets:
             if supplied_name not in declared:
-                issues.append(ConfigIssue(f"secrets.{supplied_name}", f"is not a secret used by backend {self.name!r}"))
+                issues.append(ConfigIssue("secrets.<unknown>", f"is not a secret used by backend {self.name!r}"))
         return issues

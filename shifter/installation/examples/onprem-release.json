@@ -1,0 +1,177 @@
+{
+  "backend": "onprem",
+  "components": {
+    "alertmanager": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "ansible": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "application_chart": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "backup_os": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "ceph": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "cilium": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "cloudnative_pg": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "guacamole_client": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "guacd": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "keycloak": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "kube_vip": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "openbao": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "openfga": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "platform_os": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "portal": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "postgresql": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "prometheus": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "provisioner": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "proxmox": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "rabbitmq": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "range_os": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "redis": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "registry": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "rest_server": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "restic": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "rke2": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "rook": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    },
+    "traefik": {
+      "architecture": "amd64",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://releases.example.invalid/synthetic",
+      "version": "1.0.0"
+    }
+  },
+  "profile": "dedicated",
+  "schema": "bigrae.onprem-release.v1",
+  "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "version": "0.0.0"
+}

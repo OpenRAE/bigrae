@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { BookOpen, Flag, Server, Trophy, UserCog, Users } from "lucide-react";
 
-import { useCtfAnnouncements, useCtfBriefing, useCtfCurrentEvent, useCtfPages } from "@/api/ctf";
+import { useCtfBriefing, useCtfCurrentEvent, useCtfPages } from "@/api/ctf";
 import { ApiError } from "@/api/errors";
 import type { CtfCurrentEvent } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
+import { resolveContentImage, useContentImageMap } from "./contentImages";
 import { titleCase, formatDateTime } from "./format";
 import { MarkdownContent } from "./MarkdownContent";
 import {
@@ -97,33 +98,6 @@ function EventSchedule({ event }: Readonly<{ event: CtfCurrentEvent["event"] }>)
   );
 }
 
-/** Past announcements feed for the current event (CTF-803). */
-function AnnouncementsCard() {
-  const query = useCtfAnnouncements();
-  const announcements = query.data?.announcements ?? [];
-  if (!announcements.length) return null;
-  return (
-    <Card className="mb-6">
-      <CardContent>
-        <h2 className="text-sm font-semibold">Announcements</h2>
-        <ul className="mt-2 space-y-4">
-          {announcements.map((announcement) => (
-            <li key={announcement.id}>
-              <p className="text-sm font-medium">{announcement.subject}</p>
-              {announcement.sent_at ? (
-                <p className="text-xs text-muted-foreground">{formatDateTime(announcement.sent_at)}</p>
-              ) : null}
-              <div className="mt-1 text-sm">
-                <MarkdownContent text={announcement.body} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
 /** Custom informational pages authored by the organizer (CTF-1303). */
 function PagesCard() {
   const query = useCtfPages();
@@ -196,14 +170,15 @@ function EventOverview({ data }: Readonly<{ data: CtfCurrentEvent }>) {
   const briefingQuery = useCtfBriefing();
   const briefing = briefingQuery.data;
   const quickLinks = briefing ? [{ to: ctfBriefingPath(), label: "Briefing", icon: BookOpen }, ...QUICK_LINKS] : QUICK_LINKS;
+  // The enforced CSP admits only portal-origin images: show the logo's
+  // first-party copy, and nothing while no copy is ready (#2090).
+  const logo = resolveContentImage(useContentImageMap(), event.logo_url || undefined);
   return (
     <>
       {event.theme_color ? (
         <div className="mb-3 h-1 w-full rounded" style={{ backgroundColor: event.theme_color }} aria-hidden />
       ) : null}
-      {event.logo_url ? (
-        <img src={event.logo_url} alt={`${event.name} logo`} className="mb-3 h-12 w-auto" />
-      ) : null}
+      {logo?.kind === "image" ? <img src={logo.src} alt={`${event.name} logo`} className="mb-3 h-12 w-auto" /> : null}
       <PageHeader
         title={event.name}
         description={
@@ -218,8 +193,6 @@ function EventOverview({ data }: Readonly<{ data: CtfCurrentEvent }>) {
       <EventSchedule event={event} />
 
       <BriefingEntry query={briefingQuery} />
-
-      <AnnouncementsCard />
 
       <PagesCard />
 

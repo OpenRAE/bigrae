@@ -1,93 +1,73 @@
 # Platform Infrastructure
 
-Cloud infrastructure and CI/CD for Shifter.
+BigRAE platform workloads use the shared Helm chart on EKS or GKE.
+Terraform owns the supporting cloud infrastructure and workload identity grants.
+
+Use the [deployment compatibility reference](deployment-compatibility.md) to distinguish release support from contributor source paths.
+Start a new GCP installation with [Install on Google Cloud](../../getting-started/install-gcp.md).
 
 - [AWS EKS backend bundle](aws-eks-bundle.md)
+- [AWS native identity](aws-native-identity.md)
+- [GCP native identity](gcp-native-identity.md)
+- [GCP range audit telemetry](gcp-range-audit-telemetry.md)
+
+AWS support is planned for an upcoming release. See the operations guides:
+
+- [AWS native identity operations](../../ops/aws-native-identity.md)
+- [Portal EKS operations](../../ops/portal-eks-operations.md)
 
 ## AWS
 
-### Directory Structure
+| Surface | Source | Responsibility |
+| --- | --- | --- |
+| Account foundation | `platform/terraform/global/iam/` | Operator-only deploy role (`deploy.py aws-foundation`) |
+| Core | `platform/terraform/environments/aws/core/` | Registries, budgets and shared state services |
+| Range | `platform/terraform/environments/aws/range/` | Range networking and exported provider settings |
+| Portal data plane | `platform/terraform/environments/aws/portal/` | RDS, Redis, Cognito, object storage and secrets |
+| Control plane | `platform/terraform/environments/aws/eks/` | EKS, workload identity and ingress prerequisites |
+| Application workloads | `platform/charts/shifter/` | Web, workers, provisioner Jobs, Guacamole and guacd |
 
-```
-platform/terraform/
-├── global/
-│   ├── iam/              # GitHub OIDC, CI/CD IAM roles
-│   ├── github-runner/    # Self-hosted runner infrastructure
-│   └── dev-box/          # Developer workstation
-├── modules/
-│   ├── ecr/              # Container registries
-│   ├── portal/           # Shifter app infrastructure
-│   ├── range/            # Range VPC and networking
-│   ├── engine-provisioner/   # ECS Fargate for Engine
-│   ├── engine-state/         # Engine state bucket and DynamoDB locks
-│   ├── guacamole/            # Browser-based RDP (Guacamole)
-│   └── log-aggregation/      # Centralized logging
-├── environments/
-│   ├── dev/              # Dev environment configs
-│   └── prod/             # Prod environment configs
-└── cloudformation/           # Cortex XDR connector templates
-```
+The AWS roots are parameterized. `deploy.py aws-deploy` supplies their values
+from the deployment input bundle (ADR-073); no GitHub workflow deploys AWS.
+Current portal roots contain no CTFd module.
+Historical resources require their original source revision and private state for recovery.
 
-### Components
-
-| Component | Module | Purpose |
-|-----------|--------|---------|
-| **Global** | `global/iam/` | GitHub OIDC provider, CI/CD IAM roles, github-runner, dev-box |
-| **Core** | `environments/{env}/` | ECR repositories, budget alerts |
-| **Range** | `modules/range/` | Range VPC, security groups, Network Firewall |
-| **Portal*** | `modules/portal/` | ALB, EC2 (configurable ASG), RDS, Redis, Cognito, S3 |
-| **Provisioner** | `modules/engine-provisioner/` | ECS Fargate task for range provisioning |
-| **Guacamole** | `modules/guacamole/` | Browser-based RDP access to range instances |
-| **CloudFormation** | `cloudformation/{env}/` | Cortex XDR connector IAM roles (manually deployed) |
-
-*Portal is a legacy name. Deploys Shifter Django infrastructure.
-
-### State Management
-
-Terraform state is stored in S3 with S3 native locking (`use_lockfile = true`).
-The engine state module also creates a DynamoDB table for provisioner runtime
-locks; that table is not the Terraform backend lock.
+Terraform state uses S3 native locking.
+Engine/Pulumi state has separate storage and lock ownership.
+Unused connector templates and the standalone workshop root are retired.
+See [configuration and recovery](../../dev/deployment-configuration.md) before accessing earlier infrastructure revisions.
 
 ## GCP
 
-See [GCP Infrastructure](gcp-infrastructure) for full details.
+`platform/terraform/gcp/environments/platform/` is the single platform execution root.
+Each deployment input bundle supplies its Terraform values.
+The current tree contains no committed GCP tenant values directory.
+Each deployment keeps its own state bucket/prefix and Terraform metadata directory.
+Foundation identity and runner roots remain independent under `gcp/global/`.
 
-### Directory Structure
+| Service | Responsibility |
+| --- | --- |
+| GKE | Private control plane and platform node pools; Connect Gateway access |
+| Cloud SQL | Platform and Guacamole PostgreSQL databases |
+| Memorystore | Redis cache and coordination |
+| Pub/Sub | Domain events and subscriptions |
+| Artifact Registry | Digest-bound control-plane images |
+| Secret Manager | Runtime secret bundles and references |
+| Cloud DNS / Cloud Armor | Public hostname, TLS and edge policy |
 
-```
-platform/
-├── terraform/gcp/
-│   ├── modules/platform-core/    # All GCP infrastructure
-│   └── environments/gcp-dev/     # Environment config
-├── charts/shifter/               # Helm chart for the GCP control plane
-└── k8s/gcp/                      # GCP base manifests and generated deployment assets
-```
-
-### Components
-
-| Component | Service | Purpose |
-|-----------|---------|---------|
-| **GKE Cluster** | GKE | Private nodes with node pools (web, workers, provisioner) and public control-plane endpoint restricted by authorized CIDRs |
-| **Cloud SQL** | Cloud SQL | PostgreSQL (platform + Guacamole databases) |
-| **Memorystore** | Memorystore | Redis (channel layer, worker coordination) |
-| **Pub/Sub** | Pub/Sub | Event topic with per-domain subscriptions |
-| **Artifact Registry** | Artifact Registry | Container image repositories |
-| **Secret Manager** | Secret Manager | Runtime secret bundles |
-| **Cloud DNS** | Cloud DNS | Optional public hostname with managed TLS |
-| **Cloud Armor** | Cloud Armor | Baseline WAF policy on the public portal and Guacamole backends |
-
-### State Management
-
-Terraform state is stored in a GCS bucket per environment.
+The shared Helm chart owns application workloads.
+The deployment renderer supplies values from the bundle, Terraform outputs, and named secret references.
+There is no alternative Kustomize deployment path.
+Live identities stay in deployment-owned inputs and generated output.
 
 ## Related Docs
 
-- [GCP Infrastructure](gcp-infrastructure) - GKE, Helm, Cloud Armor, and GCP services
-- [GDC Provisioning](gdc-provisioning) - Range guest provisioning on GDC
-- [Range Instantiation Policy](range-instantiation-policy) - Which range backend may serve which kind of launch
-- [AMI Management](ami-management) - Packer builds and SSM parameter management (AWS)
-- [Manual Deployment](manual-deployment) - Infrastructure elements deployed without CI/CD
-- [CI/CD](cicd) - Deployment pipelines
-- [GitHub Runners](github-runners) - Self-hosted runner setup and maintenance
-- [Networking](networking) - VPC architecture and peering
-- [Guacamole](guacamole) - Browser-based RDP integration
+- [GCP Infrastructure](gcp-infrastructure.md) - GKE, Helm, Cloud Armor, and GCP services
+- [GDC Provisioning](gdc-provisioning.md) - Range guest provisioning on GDC
+- [Range Instantiation Policy](range-instantiation-policy.md) - Which range backend may serve which kind of launch
+- [AMI Management](ami-management.md) - Packer builds and SSM parameter management (AWS)
+- [Manual Deployment](manual-deployment.md) - Infrastructure elements deployed without CI/CD
+- [CI/CD](cicd.md) - Deployment pipelines
+- [GitHub Runners](github-runners.md) - Self-hosted runner setup and maintenance
+- [Networking](networking.md) - VPC architecture and peering
+- [Guacamole](guacamole.md) - Browser-based RDP integration

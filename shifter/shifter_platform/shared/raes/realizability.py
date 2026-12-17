@@ -27,6 +27,7 @@ feedback in front of them.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -35,7 +36,9 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from raes.scenarios import ScenarioError, load_scenario
 from raes_env_packs.publication import authored_artifact_requirements
 
+from shared.log_sanitize import safe_log_value
 from shared.raes.artifact_inventory import ArtifactSupply
+from shared.raes.artifact_planning import plan_with_artifact_supply
 from shared.raes.artifact_resolution import ArtifactResolutionStatus, resolve_artifact_requirement
 from shared.raes.manifest import shifter_artifact_mechanism_capabilities, shifter_backend_apparatus
 from shared.raes.runtime_target import ShifterProvisioner, create_shifter_backend_target
@@ -59,8 +62,11 @@ if TYPE_CHECKING:
         Mapping[str, ArtifactRequirementAvailability] | ArtifactSupply,
     ]
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "CapabilityAssessment",
+    "FeatureArtifactDemand",
     "GapCategory",
     "ImageDemand",
     "RealizabilityGap",
@@ -145,6 +151,20 @@ class ImageDemand:
     os_family: str
 
 
+@dataclass(frozen=True, order=True)
+class FeatureArtifactDemand:
+    """One source-backed ``artifact`` feature and the OS family of its node.
+
+    Lets the platform acquire backend-owned feature artifacts (ADR-034-R11, R12)
+    before any range needs them. Only identity crosses this boundary.
+    """
+
+    address: str
+    source_name: str
+    source_version: str
+    os_family: str
+
+
 @dataclass(frozen=True)
 class CapabilityAssessment:
     """Capability-envelope half of a realizability answer.
@@ -157,6 +177,7 @@ class CapabilityAssessment:
     outcome: RealizabilityOutcome
     gaps: tuple[RealizabilityGap, ...] = ()
     image_demands: tuple[ImageDemand, ...] = ()
+    feature_artifact_demands: tuple[FeatureArtifactDemand, ...] = ()
 
 
 class _NeverDispatchPort:
@@ -174,7 +195,9 @@ class _NeverDispatchPort:
         return "realizability-assessment"
 
     @staticmethod
-    def realize(compiled_plan: dict[str, Any], participant_access: object = ()) -> NoReturn:
+    def realize(
+        compiled_plan: dict[str, Any], participant_access: object = (), cloud_content: object = None
+    ) -> NoReturn:
         """Refuse to dispatch -- assessment is an authoring check, not a launch."""
         raise AssertionError("realizability assessment must never dispatch a provisioning plan")
 
@@ -208,7 +231,12 @@ def assess_scenario_capability(
         manager_plan = _plan(scenario, parameters, artifact_availability_provider)
     # Any planner failure means "cannot assess", not a crash: the editor must
     # render INDETERMINATE rather than 500, and must never call it realizable.
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # planner text can echo SDL fragments; log and return the class only
+        logger.warning(
+            "raes realizability: planning failed scenario_path=%s exc_type=%s",
+            safe_log_value(scenario_path),
+            type(exc).__name__,
+        )
         return _indeterminate("scenario could not be planned", exc)
 
     diagnostics = [*manager_plan.diagnostics, *ShifterProvisioner.validate(manager_plan.provisioning)]
@@ -220,6 +248,7 @@ def assess_scenario_capability(
         outcome=outcome,
         gaps=gaps,
         image_demands=_project_image_demands(manager_plan.provisioning),
+        feature_artifact_demands=_project_feature_artifact_demands(manager_plan.provisioning),
     )
 
 
@@ -329,8 +358,6 @@ def _plan(
     artifact_supply_provider: ArtifactAvailabilityProvider | None = None,
 ) -> ExecutionPlan:
     """Compile and plan ``scenario`` against the Shifter backend without applying."""
-    from shared.raes.artifact_planning import plan_with_artifact_supply
-
     target = create_shifter_backend_target(port=_NeverDispatchPort(), scenario=scenario)
     execution_plan, _ = plan_with_artifact_supply(
         scenario, target, parameters=dict(parameters) if parameters else None, supply_provider=artifact_supply_provider
@@ -384,6 +411,47 @@ def _project_image_demands(provisioning_plan: object) -> tuple[ImageDemand, ...]
     return tuple(sorted(demands))
 
 
+def _feature_source(template: Mapping[str, Any]) -> tuple[str, str]:
+    """Return ``(name, version)`` of a feature's authored source; version defaults to ``*``."""
+    source = template.get("source")
+    if isinstance(source, str):
+        return source, "*"
+    if isinstance(source, Mapping):
+        return str(source.get("name") or ""), str(source.get("version") or "*")
+    return "", ""
+
+
+def _artifact_feature_template(payload: object) -> Mapping[str, Any] | None:
+    """Return the template of an ``artifact`` feature binding, else ``None``."""
+    spec = payload.get("spec") if isinstance(payload, Mapping) else None
+    template = spec.get("template") if isinstance(spec, Mapping) else None
+    if isinstance(template, Mapping) and str(template.get("type") or "").lower() == "artifact":
+        return template
+    return None
+
+
+def _project_feature_artifact_demands(provisioning_plan: object) -> tuple[FeatureArtifactDemand, ...]:
+    """Project each source-backed ``artifact`` feature with its node's OS family."""
+    resources = getattr(provisioning_plan, "resources", {})
+    demands = set()
+    for resource in resources.values():
+        template = _artifact_feature_template(resource.payload) if resource.resource_type == "feature-binding" else None
+        name, version = _feature_source(template) if template is not None else ("", "")
+        if not name:
+            continue
+        node = resources.get(str(resource.payload.get("node_address") or ""))
+        node_payload = node.payload if node is not None and isinstance(node.payload, Mapping) else {}
+        demands.add(
+            FeatureArtifactDemand(
+                address=resource.address,
+                source_name=name,
+                source_version=version,
+                os_family=str(node_payload.get("os_family") or ""),
+            )
+        )
+    return tuple(sorted(demands))
+
+
 def _authored_source(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     """Return a planned node's authored image source mapping, or an empty one."""
     spec = payload.get("spec")
@@ -396,10 +464,8 @@ def _indeterminate(reason: str, exc: BaseException) -> CapabilityAssessment:
     """Build the single-gap INDETERMINATE result for an unassessable scenario.
 
     Only the failure *class* qualifies the reason, never the exception text.
-    RAES load/plan errors embed the absolute scenario path and can echo SDL
-    fragments or authored values, and this message reaches the browser -- so
-    this follows :func:`shared.raes.sdl_validation.validate_sdl_document`, which
-    returns the error class for exactly that reason.
+    The browser receives this message. RAES load and plan errors can contain
+    absolute paths, SDL fragments, or authored values.
     """
     return CapabilityAssessment(
         outcome=RealizabilityOutcome.INDETERMINATE,

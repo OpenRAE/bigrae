@@ -3,16 +3,18 @@
 The participant-safe read projections (consumed by the ``/api/v1/ctf/me/*``
 workspace) and the participant play surface (flag submission, hints, ratings,
 own submissions). These serializers are the typed contract over the dicts
-produced by :mod:`ctf.api.projections`; they intentionally never declare flag,
-solution, or validator-config fields so the generated OpenAPI schema (and
-therefore the SPA types) cannot express those values.
+produced by :mod:`ctf.api.projections`; they intentionally never declare flag
+or validator-config fields so the generated OpenAPI schema (and therefore the
+SPA types) cannot express those values. The detail projection carries the
+flag-format hint and the post-event solution only.
 """
 
 from __future__ import annotations
 
 from rest_framework import serializers
 
-from ctf.api.serializers._common import _NamedRefSerializer
+from ctf.api.serializers._common import ChallengeStatisticsSerializer, _NamedRefSerializer
+from shared.api.closed_serializer import ClosedSerializer
 
 
 class ParticipantSelfSerializer(serializers.Serializer):
@@ -44,6 +46,10 @@ class ParticipantEventSerializer(serializers.Serializer):
     team_mode = serializers.BooleanField(read_only=True)
     scoring_mode = serializers.CharField(read_only=True)
     rating_visibility = serializers.CharField(read_only=True)
+    # Optional in the published v1 response (ADR-040-R3): an addition to an existing object.
+    submission_history_visible = serializers.BooleanField(
+        required=False, help_text="Whether participants can view their own submission history (CTF-1305)"
+    )
     attempt_limit_mode = serializers.CharField(read_only=True)
     scoreboard_visible = serializers.BooleanField(read_only=True)
     scoreboard_visibility = serializers.CharField(read_only=True)
@@ -53,6 +59,11 @@ class ParticipantEventSerializer(serializers.Serializer):
     rules = serializers.CharField(read_only=True, allow_blank=True)
     logo_url = serializers.CharField(read_only=True, allow_blank=True)
     theme_color = serializers.CharField(read_only=True, allow_blank=True)
+    live_notifications = serializers.ListField(
+        child=serializers.CharField(),
+        read_only=True,
+        help_text="Live notification kinds the event publishes now; empty means no notification socket (CTF-802).",
+    )
 
 
 class ParticipantCurrentEventSerializer(serializers.Serializer):
@@ -60,6 +71,20 @@ class ParticipantCurrentEventSerializer(serializers.Serializer):
 
     event = ParticipantEventSerializer(read_only=True)
     participant = ParticipantSelfSerializer(read_only=True)
+
+
+def _team_solved_by_field() -> serializers.CharField:
+    """Return the optional, nullable ``team_solved_by`` output field.
+
+    ADR-040-R3 permits only optional response fields as v1 additions. The schema
+    generator marks every ``read_only`` field as required, so this output-only
+    field is declared ``required=False`` instead. The serializers only render.
+    """
+    return serializers.CharField(
+        required=False,
+        allow_null=True,
+        help_text="Display name of the team member who solved it first (team mode); null when unsolved by the team.",
+    )
 
 
 class ParticipantChallengeListItemSerializer(serializers.Serializer):
@@ -76,6 +101,10 @@ class ParticipantChallengeListItemSerializer(serializers.Serializer):
     difficulty = serializers.CharField(read_only=True, allow_blank=True)
     order = serializers.IntegerField(read_only=True)
     solved = serializers.BooleanField(read_only=True)
+    team_solved = serializers.BooleanField(
+        read_only=True, help_text="True when any member of the participant's team has solved it (team mode)."
+    )
+    team_solved_by = _team_solved_by_field()
     tags = serializers.ListField(child=serializers.CharField(), read_only=True)
     topics = serializers.ListField(child=serializers.CharField(), read_only=True)
 
@@ -97,6 +126,12 @@ class ParticipantTeamSerializer(serializers.Serializer):
     is_captain = serializers.BooleanField(read_only=True)
     team_size_limit = serializers.IntegerField(read_only=True, allow_null=True)
     invite_code = serializers.CharField(read_only=True, allow_null=True)
+    # Code settings are shown to the captain only (CTF-504). ADR-040-R3 allows
+    # only optional v1 additions, and the generator marks read-only fields
+    # required, so these output-only fields use required=False (see
+    # _team_solved_by_field).
+    invite_code_single_use = serializers.BooleanField(required=False, allow_null=True)
+    invite_code_expires_at = serializers.DateTimeField(required=False, allow_null=True)
 
 
 class TeamCreateRequestSerializer(serializers.Serializer):
@@ -111,6 +146,23 @@ class TeamJoinRequestSerializer(serializers.Serializer):
     invite_code = serializers.CharField(max_length=64)
 
 
+class TeamRegenerateCodeRequestSerializer(ClosedSerializer):
+    """Optional settings for a regenerated invite code (CTF-504).
+
+    Both fields are optional. An omitted field keeps its current value. A
+    ``null`` ``expires_in_seconds`` removes expiry; a positive value sets a
+    lifetime that each regeneration restarts.
+    """
+
+    single_use = serializers.BooleanField(required=False)
+    expires_in_seconds = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        max_value=2_147_483_647,
+    )
+
+
 class TeamMemberRequestSerializer(serializers.Serializer):
     """Request body naming a teammate (transfer captaincy, remove member)."""
 
@@ -122,7 +174,10 @@ class ParticipantHintSerializer(serializers.Serializer):
 
     id = serializers.CharField(read_only=True)
     order = serializers.IntegerField(read_only=True)
-    penalty = serializers.IntegerField(read_only=True)
+    penalty = serializers.IntegerField(read_only=True, help_text="Percentage of the challenge value.")
+    cost_points = serializers.IntegerField(
+        read_only=True, help_text="Points this hint costs when the hints are unlocked in order."
+    )
     unlocked = serializers.BooleanField(read_only=True)
     text = serializers.CharField(read_only=True, allow_null=True)
 
@@ -158,7 +213,8 @@ class ChallengeRatingSerializer(serializers.Serializer):
 class ParticipantChallengeDetailSerializer(serializers.Serializer):
     """Participant-safe challenge detail for the solve view.
 
-    Never declares flag, flag-format, or validator-config fields. ``solution`` is
+    Never declares flag or validator-config fields. ``flag_format`` is the
+    organizer's format hint; validation does not enforce it. ``solution`` is
     non-null only after the event has ended/archived.
     """
 
@@ -170,9 +226,16 @@ class ParticipantChallengeDetailSerializer(serializers.Serializer):
     topics = serializers.ListField(child=serializers.CharField(), read_only=True)
     points = serializers.IntegerField(read_only=True)
     difficulty = serializers.CharField(read_only=True, allow_blank=True)
+    flag_format = serializers.CharField(
+        read_only=True, allow_blank=True, help_text="Flag-format guidance; blank when the challenge has none."
+    )
     max_attempts = serializers.IntegerField(read_only=True)
     attempt_limit_mode = serializers.CharField(read_only=True)
     solved = serializers.BooleanField(read_only=True)
+    team_solved = serializers.BooleanField(
+        read_only=True, help_text="True when any member of the participant's team has solved it (team mode)."
+    )
+    team_solved_by = _team_solved_by_field()
     attempt_count = serializers.IntegerField(read_only=True)
     attempts_remaining = serializers.IntegerField(read_only=True, allow_null=True)
     timeout_retry_after = serializers.IntegerField(read_only=True, allow_null=True)
@@ -181,6 +244,9 @@ class ParticipantChallengeDetailSerializer(serializers.Serializer):
     next_hint_cost = serializers.IntegerField(read_only=True)
     points_after_next_hint = serializers.IntegerField(read_only=True)
     total_hint_penalty = serializers.IntegerField(read_only=True)
+    total_hint_penalty_points = serializers.IntegerField(
+        read_only=True, help_text="Points that the unlocked hints take from a solve."
+    )
     files = ParticipantChallengeFileSerializer(many=True, read_only=True)
     prerequisites_met = serializers.BooleanField(read_only=True)
     unmet_prerequisites = _NamedRefSerializer(many=True, read_only=True)
@@ -189,6 +255,7 @@ class ParticipantChallengeDetailSerializer(serializers.Serializer):
     show_solution = serializers.BooleanField(read_only=True)
     solution = serializers.CharField(read_only=True, allow_null=True)
     rating = ChallengeRatingSerializer(read_only=True, allow_null=True)
+    statistics = ChallengeStatisticsSerializer(read_only=True, allow_null=True)
 
 
 # ---------------------------------------------------------------------------
@@ -267,6 +334,11 @@ class SubmissionListItemSerializer(serializers.Serializer):
     points_awarded = serializers.IntegerField(read_only=True)
     attempt_number = serializers.IntegerField(read_only=True)
     submitted_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    submitted_flag = serializers.CharField(
+        read_only=True,
+        allow_null=True,
+        help_text="The participant's own stored value for a correct submission; null for an incorrect one",
+    )
 
 
 class SubmissionListResponseSerializer(serializers.Serializer):
@@ -274,6 +346,35 @@ class SubmissionListResponseSerializer(serializers.Serializer):
 
     submissions = SubmissionListItemSerializer(many=True, read_only=True)
     total = serializers.IntegerField(read_only=True)
+
+
+class ChallengeAttemptSerializer(serializers.Serializer):
+    """One of the requesting participant's own attempts on one challenge (CTF-1305)."""
+
+    id = serializers.CharField(read_only=True)
+    is_correct = serializers.BooleanField(read_only=True)
+    points_awarded = serializers.IntegerField(read_only=True)
+    attempt_number = serializers.IntegerField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    submitted_flag = serializers.CharField(read_only=True, help_text="The participant's own stored submitted value")
+
+
+class ChallengeAttemptQuerySerializer(serializers.Serializer):
+    """The page of own attempts to read, newest first."""
+
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+
+
+class ChallengeAttemptListResponseSerializer(serializers.Serializer):
+    """One page of own attempts on one challenge, the total count, and the challenge event's setting."""
+
+    submissions = ChallengeAttemptSerializer(many=True, read_only=True)
+    total = serializers.IntegerField(read_only=True)
+    page = serializers.IntegerField(read_only=True)
+    next_page = serializers.IntegerField(read_only=True, allow_null=True)
+    history_visible = serializers.BooleanField(
+        read_only=True, help_text="Whether the challenge's event lets participants see their own history"
+    )
 
 
 class _ProfileEventRefSerializer(serializers.Serializer):
@@ -289,6 +390,7 @@ class ParticipantProfileSerializer(serializers.Serializer):
     id = serializers.CharField(read_only=True)
     name = serializers.CharField(read_only=True)
     affiliation = serializers.CharField(read_only=True, allow_blank=True)
+    time_zone = serializers.CharField(read_only=True, allow_blank=True)
     email = serializers.CharField(read_only=True, allow_blank=True)
     username = serializers.CharField(read_only=True, allow_null=True)
     role = serializers.CharField(read_only=True)
@@ -303,24 +405,10 @@ class ProfileUpdateRequestSerializer(serializers.Serializer):
 
     name = serializers.CharField(required=False, max_length=100)
     affiliation = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    time_zone = serializers.CharField(required=False, allow_blank=True, max_length=64)
 
 
 class UsernameChangeRequestSerializer(serializers.Serializer):
     """Self-service username change request (#1593)."""
 
     username = serializers.CharField(max_length=49)
-
-
-class ParticipantAnnouncementSerializer(serializers.Serializer):
-    """One sent announcement on the participant surface (CTF-803)."""
-
-    id = serializers.CharField(read_only=True)
-    subject = serializers.CharField(read_only=True)
-    body = serializers.CharField(read_only=True, allow_blank=True)
-    sent_at = serializers.DateTimeField(read_only=True, allow_null=True)
-
-
-class ParticipantAnnouncementListSerializer(serializers.Serializer):
-    """Envelope for the participant announcement feed."""
-
-    announcements = ParticipantAnnouncementSerializer(many=True, read_only=True)

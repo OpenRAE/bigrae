@@ -45,8 +45,7 @@ def build_ai_execution_policy_payload() -> dict[str, object]:
 
     The executor receives this payload with each command batch so incident
     review can tie a run back to the code-level policy that allowed Claude
-    Code to run with skipped prompts. Keep this in lockstep with
-    docs/architecture/ai-experiment-execution-boundary.md.
+    Code to run with skipped prompts.
     """
     return {
         "version": AI_EXPERIMENT_EXECUTION_POLICY_VERSION,

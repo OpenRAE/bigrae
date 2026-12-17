@@ -1,0 +1,55 @@
+"""CMS-owned state handling for the one-time identity hard cut."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from uuid import UUID
+
+from cms.models import AgentUpload, RangeInstance, Request
+from shared.operation_authority import credential_reference_from_record
+
+
+def identity_cutover_resource_disposition() -> tuple[int, int]:
+    """Return retained resource count and rows with no reconstructable owner."""
+
+    return (
+        Request._base_manager.count() + RangeInstance._base_manager.count(),
+        Request._base_manager.filter(owner_principal_uuid__isnull=True, user__isnull=True).count()
+        + RangeInstance._base_manager.filter(owner_principal_uuid__isnull=True, user_id__isnull=True).count(),
+    )
+
+
+def pending_identity_cutover_work() -> tuple[int, int]:
+    """Count pending CMS work and rows lacking a complete initiator reference."""
+
+    pending = missing = 0
+    for row in AgentUpload.objects.filter(state__in=("issued", "finalizing")).iterator():
+        pending += 1
+        try:
+            if not credential_reference_from_record(row).ceiling.actions:
+                raise ValueError("empty ceiling")
+        except ValueError:
+            missing += 1
+    return pending, missing
+
+
+def apply_identity_cutover_resources(
+    mappings: Mapping[int, tuple[int, int | None, int | None]], principal_by_user: Mapping[int, UUID]
+) -> None:
+    """Bind retained CMS resources to planned account and principal facts."""
+
+    for workspace_id, (account_id, organization_id, retained_workspace_id) in mappings.items():
+        for model in (Request, RangeInstance):
+            model._base_manager.filter(workspace_id=workspace_id).update(
+                scope_kind="account",
+                account_id=account_id,
+                organization_id=organization_id,
+                workspace_id=retained_workspace_id,
+            )
+    for user_id, principal_uuid in principal_by_user.items():
+        Request._base_manager.filter(owner_principal_uuid__isnull=True, user_id=user_id).update(
+            owner_principal_uuid=principal_uuid
+        )
+        RangeInstance._base_manager.filter(owner_principal_uuid__isnull=True, user_id=user_id).update(
+            owner_principal_uuid=principal_uuid
+        )

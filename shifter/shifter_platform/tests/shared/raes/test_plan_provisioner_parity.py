@@ -2,18 +2,18 @@
 
 Per ADR-032 Shifter rides the RAES contract: the platform serializes the compiled
 ProvisioningPlan (``serialize_provisioning_plan``) and the provisioner reads it via
-``shifter/engine/provisioner/raes_plan.py`` (loaded standalone, since it is
-pure-stdlib). This test drives that boundary end to end using **only public RAES
+``shifter/engine/provisioner/realization/plan/reader.py`` (loaded standalone, since it
+imports no RAES package). This test drives that boundary end to end using **only public RAES
 contract types** (``raes_contracts``) and the Shifter producer, and asserts the
 consumer extracts the expected Shifter-owned values and enforces the ADR-032-R7
 transport version contract.
 
 The contract is asserted against public APIs and Shifter-owned fixtures only -- no
 private reference-backend helpers (ADR-032-R7 / issue #1522). This guards the
-*consumer's own* extraction against regression (editing ``raes_plan.py``'s accessors
+*consumer's own* extraction against regression (editing ``realization/plan/reader.py``'s accessors
 breaks these expectations). It is deliberately not a live differential oracle against
 the reference backend's *private* accessors -- those are not a public contract
-(ADR-032-R7). The consumer accepts the exact pinned ``raes==3.5.0`` producer
+(ADR-032-R7). The consumer accepts the exact pinned ``raes==12.0.0`` producer
 and must be re-validated with this fixture and the RAES conformance gate before
 that exact version changes.
 
@@ -30,8 +30,8 @@ valid overlap where both must agree.
 
 from __future__ import annotations
 
+import importlib
 import importlib.metadata
-import importlib.util
 import sys
 import tomllib
 from pathlib import Path
@@ -46,23 +46,17 @@ from shared.raes.contracts import RAES_PROVISIONING_PLAN_CONTRACT_VERSION
 from shared.raes.manifest import create_shifter_backend_manifest
 from shared.raes.runtime_target import serialize_provisioning_plan
 
-_PROVISIONER_READER = Path(__file__).resolve().parents[4] / "engine" / "provisioner" / "raes_plan.py"
+_PROVISIONER_DIR = Path(__file__).resolve().parents[4] / "engine" / "provisioner"
 _SHIFTER_PLATFORM_PYPROJECT = Path(__file__).resolve().parents[3] / "pyproject.toml"
 
 
 def _load_provisioner_reader():
-    # raes_plan imports its sibling raes_composition, so the provisioner dir must be
-    # importable when the reader is loaded standalone.
-    provisioner_dir = str(_PROVISIONER_READER.parent)
+    # The reader lives in the provisioner's ``realization.plan`` package, so the
+    # provisioner dir must be importable when the reader is loaded standalone.
+    provisioner_dir = str(_PROVISIONER_DIR)
     if provisioner_dir not in sys.path:
         sys.path.insert(0, provisioner_dir)
-    spec = importlib.util.spec_from_file_location("raes_plan_provisioner", _PROVISIONER_READER)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return importlib.import_module("realization.plan.reader")
 
 
 def _exact_dependency_pin(package: str) -> str:
@@ -157,6 +151,20 @@ def _domain_plan() -> ProvisioningPlan:
 
 
 class TestProvisionerReaderContract:
+    @pytest.mark.parametrize("project", ["shifter_platform", "packer"])
+    def test_native_project_release_pair_and_wheel_locks_are_exact(self, project):
+        root = _SHIFTER_PLATFORM_PYPROJECT.parent.parent / project
+        metadata = tomllib.loads((root / "pyproject.toml").read_text())
+        packages = tomllib.loads((root / "uv.lock").read_text())["package"]
+        for name, version in (("raes", "12.0.0"), ("raes-env-packs", "7.2.3")):
+            assert f"{name}=={version}" in metadata["project"]["dependencies"]
+            locked = [p for p in packages if p["name"] == name]
+            assert len(locked) == 1
+            assert locked[0]["version"] == version
+            assert "registry" in locked[0]["source"]
+            assert locked[0]["wheels"]
+            assert all(w["hash"].startswith("sha256:") for w in locked[0]["wheels"])
+
     def test_kind_constant_matches_serializer(self, reader):
         from shared.raes.runtime_target import RAES_PROVISIONING_PLAN_KIND
 
@@ -178,18 +186,21 @@ class TestProvisionerReaderContract:
         assert reader.SUPPORTED_ACCOUNT_AUTH_METHODS == SUPPORTED_ACCOUNT_AUTH_METHODS
 
     def test_supported_raes_release_agrees_with_pin_and_lock(self, reader):
-        assert reader.SUPPORTED_RAES_VERSION == "3.5.0"
+        assert reader.SUPPORTED_RAES_VERSION == "12.0.0"
         assert importlib.metadata.version("raes") == _exact_dependency_pin("raes")
         assert importlib.metadata.version("raes") == reader.SUPPORTED_RAES_VERSION
 
     def test_environment_pack_and_raes_release_pair_is_exact(self):
-        assert importlib.metadata.version("raes") == "3.5.0"
+        from packaging.requirements import Requirement
+
+        assert importlib.metadata.version("raes") == "12.0.0"
         assert importlib.metadata.version("raes") == _exact_dependency_pin("raes")
-        assert importlib.metadata.version("raes-env-packs") == "5.2.0"
+        assert importlib.metadata.version("raes-env-packs") == "7.2.3"
         assert importlib.metadata.version("raes-env-packs") == _exact_dependency_pin("raes-env-packs")
-        requirements = importlib.metadata.requires("raes-env-packs") or []
-        normalized = {requirement.replace(" ", "").lower() for requirement in requirements}
-        assert "raes==3.5.0" in normalized
+        # raes-env-packs 7 declares a RAES range; the pinned release must satisfy it.
+        requirements = [Requirement(item) for item in importlib.metadata.requires("raes-env-packs") or []]
+        raes_requirements = [item for item in requirements if item.name == "raes" and not item.marker]
+        assert raes_requirements and all(item.specifier.contains("12.0.0") for item in raes_requirements)
 
     def test_extraction_matches_expected_shifter_fixture(self, reader):
         parsed = reader.parse_plan(serialize_provisioning_plan(_plan()))
@@ -206,6 +217,37 @@ class TestProvisionerReaderContract:
 
         network = next(n for n in parsed.networks if n.address == "provision.network.lan")
         assert network.cidr == "10.9.0.0/24"
+
+    def test_raes_35_static_address_shape_round_trips_to_the_consumer(self, reader):
+        node = PlannedResource(
+            address="provision.node.web",
+            domain=RuntimeDomain.PROVISIONING,
+            resource_type="node",
+            payload={
+                "name": "web",
+                "os_family": "linux",
+                "count": 1,
+                "spec": {
+                    "node": {"source": "ubuntu"},
+                    "infrastructure": {
+                        "links": ["lan"],
+                        "properties": [{"lan": "10.50.0.10"}],
+                    },
+                },
+            },
+        )
+        network = PlannedResource(
+            address="provision.network.lan",
+            domain=RuntimeDomain.PROVISIONING,
+            resource_type="network",
+            payload={"name": "lan", "spec": {"infrastructure": {"properties": {"cidr": "10.50.0.0/24"}}}},
+        )
+
+        parsed = reader.parse_plan(
+            serialize_provisioning_plan(ProvisioningPlan(resources={node.address: node, network.address: network}))
+        )
+
+        assert parsed.nodes[0].network_ip_assignments == (("provision.network.lan", "10.50.0.10"),)
 
     def test_public_domain_topology_round_trips_to_the_separate_consumer(self, reader):
         parsed = reader.parse_plan(serialize_provisioning_plan(_domain_plan()))
@@ -333,23 +375,21 @@ def test_released_public_accessors_agree_with_standalone_reader(reader, name):
         planned_infrastructure_spec,
         planned_node_resources,
         planned_node_source,
-        planned_node_spec,
         planned_resource_name,
     )
 
-    payload = _node_payload()
+    plan = _plan()
+    resource = plan.resources["provision.node.web"]
     if name is None:
-        payload.pop("name")
-    resource = PlannedResource("provision.node.web", RuntimeDomain.PROVISIONING, "node", payload)
-    assert reader._resource_name(resource.address, payload) == planned_resource_name(resource)
-    assert reader._node_spec(payload) == planned_node_spec(resource)
-    assert reader._infrastructure_spec(payload) == planned_infrastructure_spec(resource)
+        resource.payload.pop("name")
+    node = reader.parse_plan(serialize_provisioning_plan(plan)).nodes[0]
+    assert node.name == planned_resource_name(resource)
+    assert node.network_addresses == tuple(planned_infrastructure_spec(resource)["networks"])
     source = planned_node_source(resource)
-    image = reader._image(payload)
-    assert (image.name, image.version) == (source["name"], source["version"])
+    assert (node.image.name, node.image.version) == (source["name"], source["version"])
     sizing = planned_node_resources(resource)
-    assert reader._memory_mib(payload) == sizing["ram"] // (1024 * 1024)
-    assert reader._vcpus(payload) == sizing["cpu"]
+    assert node.ram_mib == sizing["ram"] // (1024 * 1024)
+    assert node.vcpus == sizing["cpu"]
 
 
 @pytest.mark.parametrize(

@@ -7,9 +7,9 @@ nothing here branches on how the operator obtained the pack.
 
 The boundary:
 
-- **authorizes who may register** content via the canonical CMS authoring gate,
-  and never adds an entitlement / acquisition / source-identity check after it
-  (entitlement is resolved out-of-band, per ADR-034);
+- **authorizes the registration scope and reference custody** through current
+  native policy and exact server records; generic references require separate
+  installation content authority. Entitlement is resolved out-of-band (ADR-034);
 - **validates the incoming pack as foreign input** (``cms.scenarios.pack_validation``)
   so broken / malformed / non-conformant content is rejected fail-closed;
 - **fails closed on duplicate RAES identities**;
@@ -29,13 +29,14 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
 
+from cms.content_authority import content_scope_fields, require_content_scope, require_native_content_credential
 from cms.exceptions import CMSError
 from cms.models import RaesPackageSource
 from cms.scenarios.pack_validation import (
@@ -44,13 +45,37 @@ from cms.scenarios.pack_validation import (
     validate_pack,
     verify_pack_digest,
 )
-from shared.audit import AuditAction, AuditActorType, AuditEntityType, AuditEvent, audit_log
-from shared.auth import validate_cms_authoring_user
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
+from shared.credentials import CredentialContext
+from shared.identity_scope import ResourceScope
 from shared.log_sanitize import safe_log_value
 from shared.schemas.raes_package_source import RaesPackageSourceError
 
+from ._pack_feature_acquisition import _request_feature_artifacts
+from ._pack_registration_custody import (
+    PackRegistrationAdmission,
+    prepare_registration_reference,
+)
+from ._pack_registration_fences import (
+    _fence_registration_credential,
+    _fence_registration_reference,
+    _fence_registration_scope,
+    _registration_scope_matches,
+)
+from ._pack_registration_types import (
+    PackRegistrationRequest,
+    RegisteredPack,
+    _registration_digest,
+)
+
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
+    from typing import Any
+
+    from ._tenant_pack_upload_journal import PackUploadJournal
+
+
+_PACK_REGISTRATION_IS_UNAVAILABLE = "Pack registration is unavailable"
+
 
 logger = logging.getLogger(__name__)
 
@@ -66,51 +91,58 @@ _OBJECT_SOURCE_KIND = "object"
 _REGISTRATION_CONFORMANCE_STATUS = "pending"
 
 
-@dataclass(frozen=True)
-class PackRegistrationRequest:
-    """Source-agnostic, entitlement-blind input to :func:`register_pack`.
+def prepare_pack_registration(
+    credential: CredentialContext,
+    request: PackRegistrationRequest,
+    scope: ResourceScope,
+    *,
+    _upload_journal: PackUploadJournal | None = None,
+) -> PackRegistrationAdmission:
+    """Admit exact already-validated registration inputs before an enclosing aggregate write."""
 
-    The shape does not vary with provenance: an in-box, public, private, or
-    self-authored pack is described by the same fields. ``provenance`` is bounded
-    reference metadata only (validated by the model), never a body or credential.
-
-    Conformance status is intentionally absent: a caller cannot assert that a
-    pack has passed conformance (see :data:`_REGISTRATION_CONFORMANCE_STATUS`).
-    """
-
-    scenario_id: str
-    source_kind: str
-    contract_kind: str
-    contract_profile: str
-    package_ref: str
-    package_version: str
-    package_digest: str
-    lock_ref: str = ""
-    lock_digest: str = ""
-    provenance: dict[str, object] | None = None
-    # Explicit optimistic concurrency precondition for an intentional revision.
-    # This is registration control, never part of the portable pack identity.
-    expected_package_digest: str = ""
+    current = require_content_scope(credential, scope, "manage_content")
+    _authorize_registration(current, request, scope.organization_uuid, scope)
+    reference = prepare_registration_reference(current, request, scope, _upload_journal)
+    return PackRegistrationAdmission(current, scope, _registration_digest(request), reference)
 
 
-@dataclass(frozen=True)
-class RegisteredPack:
-    """Bounded result of a successful registration (no reference payload)."""
+def _authorize_registration(
+    user: CredentialContext,
+    request: PackRegistrationRequest,
+    organization_uuid: UUID | None,
+    scope: ResourceScope | None = None,
+    prepared: PackRegistrationAdmission | None = None,
+) -> UUID | None:
+    """Authorize the ingestion scope and validate caller-supplied revision identity."""
+    user = require_native_content_credential(user)
 
-    scenario_id: str
-    source_kind: str
-    contract_kind: str
-    contract_profile: str
-    conformance_status: str
-    created: bool
+    if scope is None:
+        raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+    if prepared is None:
+        require_content_scope(user, scope, "manage_content")
+    elif (
+        prepared.credential != user
+        or prepared.scope != scope
+        or prepared.request_digest != _registration_digest(request)
+    ):
+        raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+    if organization_uuid is not None and organization_uuid != scope.organization_uuid:
+        raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+    organization_uuid = scope.organization_uuid
+    if request.expected_package_digest and not re.fullmatch(r"sha256:[a-f0-9]{64}", request.expected_package_digest):
+        raise CMSError("Invalid expected package digest")
+    return organization_uuid
 
 
 def register_pack(
     *,
-    user: User,
+    user: CredentialContext,
     request: PackRegistrationRequest,
     request_id: str = "",
     idempotent: bool = False,
+    organization_uuid: UUID | None = None,
+    scope: ResourceScope | None = None,
+    _prepared_admission: PackRegistrationAdmission | None = None,
 ) -> RegisteredPack:
     """Register a pack through the single uniform ingestion boundary.
 
@@ -132,18 +164,41 @@ def register_pack(
             scenario_id that does not match the pack's validated identity, or an
             invalid reference record.
     """
-    validate_cms_authoring_user(user, "register_pack")
-    if request.expected_package_digest and not re.fullmatch(r"sha256:[a-f0-9]{64}", request.expected_package_digest):
-        raise CMSError("Invalid expected package digest")
+    user = require_native_content_credential(user)
+    if scope is None:
+        raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+    if _prepared_admission is None:
+        _prepared_admission = prepare_pack_registration(user, request, scope)
+        user = _prepared_admission.credential
+    organization_uuid = _authorize_registration(user, request, organization_uuid, scope, _prepared_admission)
+
+    custody = {**content_scope_fields(scope), "owner_principal_uuid": user.principal.uuid}
     existing = RaesPackageSource.objects.filter(scenario_id=request.scenario_id).first()
     if existing is not None:
-        return _existing_registration(existing, user, request, request_id=request_id, idempotent=idempotent)
+        if not _registration_scope_matches(existing, organization_uuid, scope):
+            raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+        return _existing_registration(
+            existing,
+            user,
+            request,
+            request_id=request_id,
+            idempotent=idempotent,
+            scope=scope,
+            prepared=_prepared_admission,
+        )
+    if request.expected_package_digest:
+        raise CMSError("Pack revision conflicts with the current immutable identity")
     _bind_scenario_id_to_pack_identity(request)
+    _authorize_registration(user, request, organization_uuid, scope, _prepared_admission)
 
     try:
         with transaction.atomic():
+            _fence_registration_credential(user)
+            _fence_registration_reference(user, request, scope, _prepared_admission)
             row = RaesPackageSource.objects.create(
                 scenario_id=request.scenario_id,
+                **custody,
+                package_name=request.package_name,
                 source_kind=request.source_kind,
                 contract_kind=request.contract_kind,
                 contract_profile=request.contract_profile,
@@ -160,24 +215,24 @@ def register_pack(
                 conformance_status=_REGISTRATION_CONFORMANCE_STATUS,
                 conformance_report_ref="",
                 provenance=dict(request.provenance or {}),
-                registered_by=user,
+                registered_by=None,
             )
             _audit_registration(row, user, request_id)
     except RaesPackageSourceError as exc:
         # Reference-shape violation from the model's provenance-only validator.
         raise CMSError("Invalid pack reference") from exc
     except IntegrityError as exc:
-        if idempotent:
-            raced = RaesPackageSource.objects.filter(scenario_id=request.scenario_id).first()
-            if raced is not None:
-                return _reuse_existing(raced, request, idempotent=True)
-        raise CMSError(f"A pack with id '{request.scenario_id}' is already registered") from exc
+        return _registration_race(
+            request, organization_uuid, idempotent, exc, scope=scope, user=user, prepared=_prepared_admission
+        )
 
     logger.info(
         "register_pack: registered scenario_id=%s source_kind=%s",
         safe_log_value(row.scenario_id),
         row.source_kind,
     )
+    scenario_id = row.scenario_id
+    transaction.on_commit(lambda: _request_feature_artifacts(scenario_id))
     return RegisteredPack(
         scenario_id=row.scenario_id,
         source_kind=row.source_kind,
@@ -188,21 +243,55 @@ def register_pack(
     )
 
 
+def _registration_race(
+    request: PackRegistrationRequest,
+    organization_uuid: UUID | None,
+    idempotent: bool,
+    exc: IntegrityError,
+    *,
+    scope: ResourceScope | None = None,
+    user: CredentialContext,
+    prepared: PackRegistrationAdmission,
+) -> RegisteredPack:
+    """Reuse only an identical concurrent winner in the same organization scope."""
+    if idempotent:
+        with transaction.atomic():
+            _fence_registration_scope(user, scope)
+            raced = RaesPackageSource.objects.select_for_update().filter(scenario_id=request.scenario_id).first()
+            _fence_registration_reference(user, request, scope, prepared)
+            if raced is not None and _registration_scope_matches(raced, organization_uuid, scope):
+                return _reuse_existing(raced, request, idempotent=True)
+    raise CMSError(f"A pack with id '{request.scenario_id}' is already registered") from exc
+
+
 def _existing_registration(
     existing: RaesPackageSource,
-    user: User,
+    user: CredentialContext,
     request: PackRegistrationRequest,
     *,
     request_id: str,
     idempotent: bool,
+    scope: ResourceScope | None = None,
+    prepared: PackRegistrationAdmission | None = None,
 ) -> RegisteredPack:
     """Handle existing registration."""
     if request.expected_package_digest:
-        return _replace_existing(user, request, request_id=request_id, idempotent=idempotent)
-    return _reuse_existing(existing, request, idempotent=idempotent)
+        return _replace_existing(
+            user, request, request_id=request_id, idempotent=idempotent, scope=scope, prepared=prepared
+        )
+    with transaction.atomic():
+        _fence_registration_scope(user, scope)
+        row = RaesPackageSource.objects.select_for_update().filter(pk=existing.pk).first()
+        if row is None:
+            raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+        _fence_registration_reference(user, request, scope, prepared)
+        if not _registration_scope_matches(row, existing.organization_uuid, scope):
+            raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+        return _reuse_existing(row, request, idempotent=idempotent)
 
 
 _IDENTITY_FIELDS = (
+    "package_name",
     "source_kind",
     "contract_kind",
     "contract_profile",
@@ -224,11 +313,13 @@ def _identity(value: RaesPackageSource | PackRegistrationRequest) -> dict[str, o
 
 
 def _replace_existing(
-    user: User,
+    user: CredentialContext,
     request: PackRegistrationRequest,
     *,
     request_id: str,
     idempotent: bool,
+    scope: ResourceScope | None = None,
+    prepared: PackRegistrationAdmission | None = None,
 ) -> RegisteredPack:
     """Admit an explicit new version while preserving prior reference evidence.
 
@@ -237,18 +328,28 @@ def _replace_existing(
     established again for the new digest through the existing trusted process.
     """
     _bind_scenario_id_to_pack_identity(request)
+    if scope is None:
+        raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+    _authorize_registration(user, request, scope.organization_uuid, scope, prepared)
     with transaction.atomic():
-        row = RaesPackageSource.objects.select_for_update().get(scenario_id=request.scenario_id)
+        _fence_registration_scope(user, scope)
+        row = RaesPackageSource.objects.select_for_update().filter(scenario_id=request.scenario_id).first()
+        if row is None:
+            raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
+        _fence_registration_credential(user)
+        _fence_registration_reference(user, request, scope, prepared)
+        if not _registration_scope_matches(row, scope.organization_uuid if scope else row.organization_uuid, scope):
+            raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
         if _identity(row) == _identity(request):
             return _reuse_existing(row, request, idempotent=idempotent)
-        if row.package_digest != request.expected_package_digest or row.package_version == request.package_version:
+        if _revision_conflicts(row, request):
             raise CMSError("Pack revision conflicts with the current immutable identity")
         previous = _identity(row)
         for name, value in _identity(request).items():
             setattr(row, name, value)
         row.conformance_status = _REGISTRATION_CONFORMANCE_STATUS
         row.conformance_report_ref = ""
-        row.registered_by = user
+        row.registered_by = None
         try:
             row.save()
         except RaesPackageSourceError as exc:
@@ -258,9 +359,9 @@ def _replace_existing(
                 AuditEvent(
                     entity_type=AuditEntityType.SCENARIO,
                     entity_id=0,
+                    entity_ref=row.scenario_id,
                     action=AuditAction.UPDATE,
-                    actor_type=AuditActorType.USER,
-                    actor_id=user.id,
+                    **_registration_actor(user),
                     request_id=request_id,
                     previous_state={"scenario_id": row.scenario_id, **previous},
                     new_state={"scenario_id": row.scenario_id, **_identity(row), "conformance_status": "pending"},
@@ -269,6 +370,8 @@ def _replace_existing(
             )
         except Exception as exc:
             raise CMSError("pack revision audit failed") from exc
+        scenario_id = row.scenario_id
+        transaction.on_commit(lambda: _request_feature_artifacts(scenario_id))
         return RegisteredPack(
             row.scenario_id,
             row.source_kind,
@@ -328,7 +431,7 @@ def _bind_scenario_id_to_pack_identity(request: PackRegistrationRequest) -> None
             safe_log_value(str(exc)),
         )
         raise CMSError("pack failed ingestion validation") from exc
-    if validated_name != request.scenario_id:
+    if validated_name != (request.package_name or request.scenario_id):
         raise CMSError("scenario_id does not match the pack's validated identity")
     try:
         digest_matches = verify_pack_digest(pack_root, request.package_digest)
@@ -351,18 +454,16 @@ def _resolve_repo_pack_root(package_ref: str) -> Path:
     return candidate
 
 
-def _audit_registration(row: RaesPackageSource, user: User, request_id: str) -> None:
+def _audit_registration(row: RaesPackageSource, user: CredentialContext, request_id: str) -> None:
     """Record the sanitized registration audit as a fail-closed safety control."""
     try:
         audit_log(
             AuditEvent(
                 entity_type=AuditEntityType.SCENARIO,
-                # RaesPackageSource PKs are UUIDs; existing scenario audit records
-                # use 0 and carry the scenario_id in the state payload.
                 entity_id=0,
+                entity_ref=row.scenario_id,
                 action=AuditAction.CREATE,
-                actor_type=AuditActorType.USER,
-                actor_id=getattr(user, "id", None),
+                **_registration_actor(user),
                 new_state={
                     "scenario_id": row.scenario_id,
                     "source_kind": row.source_kind,
@@ -378,3 +479,13 @@ def _audit_registration(row: RaesPackageSource, user: User, request_id: str) -> 
         )
     except Exception as exc:
         raise CMSError("pack registration audit failed") from exc
+
+
+def _registration_actor(user: CredentialContext) -> dict[str, Any]:
+    """Select principal attribution without fabricating a historical user."""
+    return dict(principal_actor_fields(require_native_content_credential(user).principal))
+
+
+def _revision_conflicts(row: RaesPackageSource, request: PackRegistrationRequest) -> bool:
+    """A revision must replace the expected digest and introduce a distinct version."""
+    return row.package_digest != request.expected_package_digest or row.package_version == request.package_version

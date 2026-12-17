@@ -1,261 +1,411 @@
-"""Engine service interface.
-
-Infrastructure lifecycle for Shifter platform. The implementation is split
-across private submodules (``_common``, ``_range``, ``_lifecycle``,
-``_terminal``, ``_ngfw``, ``_queries``) and re-exported here so callers
-continue to use ``from engine.services import X``.
-
-The re-exports also rebind a few names that tests historically patch at
-``engine.services.<name>`` (``transaction``, ``get_rdp_password``,
-``get_ssh_key``) so existing ``unittest.mock.patch`` targets still work.
-"""
+"""Engine lifecycle facade, including stable late-bound test seams."""
 
 from __future__ import annotations
 
-from django.db import transaction
+import django.db as _api_django_db
 
-from engine.secrets import SecretsError, get_rdp_password, get_ssh_key
-from engine.ssh import SSHConnection
+import engine.secrets as _api_engine_secrets
+import engine.ssh as _api_engine_ssh
+from engine.services import _authorization_inventory as _api_authorization_inventory
+from engine.services import _common as _api_common
+from engine.services import _device_authority as _api_device_authority
+from engine.services import _ngfw as _api_ngfw
+from engine.services import _queries as _api_queries
+from engine.services import _raes_range as _api_raes_range
+from engine.services import _subnet_coordination as _api_subnet_coordination
+from engine.services import _terminal as _api_terminal
+from engine.services._admin import policy_admin_registrations as policy_admin_registrations
+from engine.services._capacity import admit as _api_capacity_admit
+from engine.services._capacity import declarations as _api_capacity
+from engine.services._capacity import plan as _api_capacity_plan
+from engine.services._cleanup import outcome as _api_cleanup_outcome
+from engine.services._cleanup import public_operations as _api_public_operations
+from engine.services._cleanup import verification as _api_cleanup_verification
+from engine.services._feature_artifacts import acquisition as _api_feature_artifacts
+from engine.services._feature_artifacts import launcher as _api_feature_artifact_launcher
+from engine.services._gcp_project import registration as _api_gcp_project_registration
+from engine.services._identity_cutover import (
+    apply_identity_cutover_resources as apply_identity_cutover_resources,
+)
+from engine.services._identity_cutover import (
+    identity_cutover_resource_disposition as identity_cutover_resource_disposition,
+)
+from engine.services._identity_cutover import (
+    pending_identity_cutover_work as pending_identity_cutover_work,
+)
+from engine.services._operation_apply import applier as _api_operation_apply
+from engine.services._preparation import adapters as _api_preparation_adapters
+from engine.services._preparation import controller as _api_preparation_controller
+from engine.services._preparation import grants as _api_preparation_grants
+from engine.services._preparation import operations as _api_preparation_operations
+from engine.services._preparation import worker as _api_preparation_worker
+from engine.services._principal import warm_claim as _api_principal_warm_claim
+from engine.services._principal.range_events import verified_range_status_projection as verified_range_status_projection
+from engine.services._principal.range_events import verify_retained_range_status as verify_retained_range_status
+from engine.services._principal.range_owner import commit_range_owner_move as commit_range_owner_move
+from engine.services._principal.range_owner import prepare_event_range_owner_move as prepare_event_range_owner_move
+from engine.services._principal.range_owner import prepare_range_owner_move as prepare_range_owner_move
+from engine.services._principal.range_scope import commit_range_scope_move as commit_range_scope_move
+from engine.services._principal.range_scope import (
+    legacy_range_scope_move_candidates as legacy_range_scope_move_candidates,
+)
+from engine.services._principal.range_scope import prepare_range_scope_move as prepare_range_scope_move
+from engine.services._principal.range_scope import (
+    principal_range_scope_move_candidates as principal_range_scope_move_candidates,
+)
+from engine.services._principal_lifecycle import lifecycle as _api_principal_lifecycle
+from engine.services._principal_lifecycle import ngfw as _api_principal_ngfw
+from engine.services._principal_lifecycle import range_create as _api_principal_range_create
+from engine.services._principal_lifecycle.lifecycle import (
+    commit_prepared_range_lifecycle as commit_prepared_range_lifecycle,
+)
+from engine.services._principal_lifecycle.lifecycle import prepare_range_lifecycle as prepare_range_lifecycle
+from engine.services._principal_lifecycle.lifecycle import prepare_system_range_cleanup as prepare_system_range_cleanup
+from engine.services._public_api import PUBLIC_API as _DECLARED_PUBLIC_API
+from engine.services._raes import evidence as _api_raes_evidence
+from engine.services._raes import image as _api_raes_image
+from engine.services._raes import status as _api_raes_status
+from engine.services._range import escape as _api_range_escape
+from engine.services._range import receipt as _api_receipt
+from engine.services._range import relationships as _api_range_relationships
+from engine.services._range.authority import RangeAuthorityProjection as RangeAuthorityProjection
+from engine.services._range.authority import has_range_runtime as has_range_runtime
+from engine.services._range.authority import lock_range_remote_authority as lock_range_remote_authority
+from engine.services._range.authority import native_range_id_by_request as native_range_id_by_request
+from engine.services._range.authority import project_range_authority as project_range_authority
+from engine.services._range_lifecycle import by_request as _api_range_by_request
+from engine.services._range_lifecycle import compatibility as _api_range
+from engine.services._range_lifecycle import ownership as _api_range_ownership
+from engine.services._range_lifecycle import pause_resume as _api_lifecycle
+from engine.services._range_lifecycle.cleanup_retry import (
+    reconcile_range_cleanup_verification as reconcile_range_cleanup_verification,
+)
+from engine.services._runtime_plugin import bindings as _api_runtime_plugin_bindings
+from engine.services._runtime_plugin import controller as _api_runtime_plugin_controller
+from engine.services._runtime_plugin import file_selection as _api_runtime_plugin_file_selection
+from engine.services._runtime_plugin import installation as _api_runtime_plugins
+from engine.services._runtime_plugin import project_parameters as _api_runtime_project_parameters
+from engine.services._runtime_plugin.participant_validation import (
+    reconcile_participant_validations as reconcile_participant_validations,
+)
+from engine.services._runtime_plugin.participant_validation import (
+    validate_participant_configurations as validate_participant_configurations,
+)
+from engine.services._runtime_plugin_operations import operations as _api_runtime_plugin_operations
+from engine.services._vpn import errors as _api_vpn_errors
+from engine.services._vpn import profile_access as _api_vpn
+from engine.services._vpn import sessions as _api_vpn_sessions
+from engine.services._vpn.profiles import get_vpn_crl as get_vpn_crl
+from engine.services._warm_pool import admission as _api_warm_pool_admission
+from engine.services._warm_pool import allocation as _api_warm_pool
+from engine.services._warm_pool import sweep as _api_warm_pool_sweep
+from engine.services._worker.qualification_evidence import (
+    WorkerQualification as WorkerQualification,
+)
+from engine.services._worker.trials import (
+    WorkerTrialView as WorkerTrialView,
+)
+from engine.services._worker.trials import (
+    collect_worker_trial as collect_worker_trial,
+)
+from engine.services._worker.trials import (
+    get_worker_trial as get_worker_trial,
+)
+from engine.services._worker.trials import (
+    start_worker_trial as start_worker_trial,
+)
+from engine.services._worker_lifecycle.disposable import (
+    WorkerView as WorkerView,
+)
+from engine.services._worker_lifecycle.disposable import (
+    bind_worker_trial as bind_worker_trial,
+)
+from engine.services._worker_lifecycle.disposable import (
+    configure_worker_policy as configure_worker_policy,
+)
+from engine.services._worker_lifecycle.disposable import (
+    create_disposable_worker as create_disposable_worker,
+)
+from engine.services._worker_lifecycle.disposable import (
+    get_disposable_worker as get_disposable_worker,
+)
+from engine.services._worker_lifecycle.disposable import (
+    published_worker_profile as published_worker_profile,
+)
+from engine.services._worker_lifecycle.disposable import (
+    worker_credential_scope as worker_credential_scope,
+)
+from engine.services._worker_lifecycle.disposable import (
+    worker_profile_binding as worker_profile_binding,
+)
+from engine.services._worker_lifecycle.qualification import (
+    qualify_disposable_worker as qualify_disposable_worker,
+)
+from engine.services._worker_lifecycle.retirement import (
+    WorkerHoldView as WorkerHoldView,
+)
+from engine.services._worker_lifecycle.retirement import (
+    acquire_worker_hold as acquire_worker_hold,
+)
+from engine.services._worker_lifecycle.retirement import (
+    list_worker_holds as list_worker_holds,
+)
+from engine.services._worker_lifecycle.retirement import (
+    reconcile_disposable_workers as reconcile_disposable_workers,
+)
+from engine.services._worker_lifecycle.retirement import (
+    release_worker_hold as release_worker_hold,
+)
+from engine.services._worker_lifecycle.retirement import (
+    resume_worker_cleanup as resume_worker_cleanup,
+)
+from engine.services._worker_lifecycle.retirement import (
+    retire_disposable_worker as retire_disposable_worker,
+)
 
-from ._capacity import (
-    EventCapacitySignal,
-    latest_capacity_declaration,
-    record_capacity_declaration,
-)
-from ._capacity_admit import (
-    admit_range_capacity,
-    reconcile_capacity_budgets,
-    release_range_capacity,
-)
-from ._capacity_plan import (
-    EventCapacityRequest,
-    assess_declared_event_capacity,
-    assess_event_capacity,
-    release_capacity_reservations,
-)
-from ._common import EngineError
-from ._lifecycle import pause_range, resume_range
-from ._ngfw import create_ngfw, destroy_ngfw, start_ngfw, stop_ngfw
-from ._operation_apply import apply_pending_operation_results, evaluate_operation_result
-from ._preparation_adapters import (
-    PreparationAdapterView,
-    install_preparation_adapter,
-    list_preparation_adapters,
-    set_preparation_adapter_state,
-)
-from ._preparation_controller import reconcile_preparations
-from ._preparation_grants import activate_preparation_grant, revoke_preparation_grant
-from ._preparation_operations import (
-    PreparationView,
-    cancel_artifact_preparation,
-    get_artifact_preparation,
-    request_artifact_preparation,
-    retry_artifact_preparation,
-)
-from ._preparation_worker import read_preparation_worker_input, record_preparation_worker_result
-from ._queries import get_authoritative_range_status, get_ranges_for_ngfw, get_user_ready_range_instances
-from ._raes_evidence import record_raes_operation_status, record_raes_runtime_snapshot
-from ._raes_image import (
-    RaesImageMappingError,
-    RaesImageMappingOptions,
-    RaesImageMappingView,
-    disable_raes_image_mapping,
-    list_backend_artifacts,
-    list_raes_image_mappings,
-    upsert_raes_image_mapping,
-)
-from ._raes_range import RaesRangeRef, RangeBindings, create_raes_range
-from ._raes_status import project_raes_operation_status
-from ._range import (
-    cancel_range,
-    destroy_range,
-    get_instance_ips_by_uuid,
-    get_range_pause_resume_capability,
-    get_range_status,
-)
-from ._range_by_request import (
-    RangeOwnershipTransferBlocked,
-    RangeProjectionIntegrityError,
-    RangeWorkspaceRebindOutcome,
-    cancel_range_by_request,
-    destroy_range_by_request,
-    range_owner_reassignment_available_by_request,
-    reassign_range_owner_by_request,
-    rebind_range_workspace_by_request,
-)
-from ._range_escape import GuestProbeError, GuestProbeRequest, RangeMembership, get_range_membership, run_guest_probe
-from ._receipt import (
-    ReceiptBindingUnavailable,
-    ReceiptRegistrationConflict,
-    confirm_receipt_verifier_binding,
-    project_receipt_verifier_binding,
-    register_receipt_verifier,
-    revoke_receipt_verifier,
-)
-from ._sharing import (
-    MembershipEvidence,
-    SharingError,
-    drain_sharing_binding,
-    get_or_create_allocation_group,
-    preview_effective_policy,
-    publish_membership_projection,
-    publish_sharing_binding,
-    validate_sharing_binding,
-)
-from ._subnet_coordination import (
-    read_subnet_reservation,
-    release_subnet_reservation,
-    reserve_subnet_cidrs,
-)
-from ._terminal import (
-    connect_ngfw_terminal,
-    connect_terminal,
-    get_active_range_provisioned_instances,
-    get_owned_instance_request_ref,
-    get_rdp_connection_info,
-    get_ssh_connection_info,
-)
-from ._vpn import (
-    VpnProfileConflict,
-    VpnProfileNotFound,
-    VpnProfileUnavailable,
-    get_openvpn_profile,
-    has_openvpn_profile,
-)
-from ._warm_pool import (
-    WarmGenerationDraft,
-    active_generation_count,
-    admit_warm_generation_capacity,
-    bucket_state_counts,
-    claim_ready_generation,
-    create_warm_generation,
-    enqueue_range_activation,
-    finalize_retiring_generations,
-    ready_generations,
-    recover_stalled_generations,
-    release_warm_generation_capacity,
-    retire_generation,
-    retire_generations_for_request,
-    retire_removed_bucket_generations,
-    total_active_generation_count,
-    warm_capacity_scope_ref,
-)
+transaction = _api_django_db.transaction
 
-__all__ = (
-    "EngineError",
-    "EventCapacityRequest",
-    "EventCapacitySignal",
-    "GuestProbeError",
-    "GuestProbeRequest",
-    "MembershipEvidence",
-    "PreparationAdapterView",
-    "PreparationView",
-    "RaesImageMappingError",
-    "RaesImageMappingOptions",
-    "RaesImageMappingView",
-    "RaesRangeRef",
-    "RangeBindings",
-    "RangeMembership",
-    "RangeOwnershipTransferBlocked",
-    "RangeProjectionIntegrityError",
-    "RangeWorkspaceRebindOutcome",
-    "ReceiptBindingUnavailable",
-    "ReceiptRegistrationConflict",
-    "SSHConnection",
-    "SecretsError",
-    "SharingError",
-    "VpnProfileConflict",
-    "VpnProfileNotFound",
-    "VpnProfileUnavailable",
-    "WarmGenerationDraft",
-    "activate_preparation_grant",
-    "active_generation_count",
-    "admit_range_capacity",
-    "admit_warm_generation_capacity",
-    "apply_pending_operation_results",
-    "assess_declared_event_capacity",
-    "assess_event_capacity",
-    "bucket_state_counts",
-    "cancel_artifact_preparation",
-    "cancel_range",
-    "cancel_range_by_request",
-    "claim_ready_generation",
-    "confirm_receipt_verifier_binding",
-    "connect_ngfw_terminal",
-    "connect_terminal",
-    "create_ngfw",
-    "create_raes_range",
-    "create_warm_generation",
-    "destroy_ngfw",
-    "destroy_range",
-    "destroy_range_by_request",
-    "disable_raes_image_mapping",
-    "drain_sharing_binding",
-    "enqueue_range_activation",
-    "evaluate_operation_result",
-    "finalize_retiring_generations",
-    "get_active_range_provisioned_instances",
-    "get_artifact_preparation",
-    "get_authoritative_range_status",
-    "get_instance_ips_by_uuid",
-    "get_openvpn_profile",
-    "get_or_create_allocation_group",
-    "get_owned_instance_request_ref",
-    "get_range_membership",
-    "get_range_pause_resume_capability",
-    "get_range_status",
-    "get_ranges_for_ngfw",
-    "get_rdp_connection_info",
-    "get_rdp_password",
-    "get_ssh_connection_info",
-    "get_ssh_key",
-    "get_user_ready_range_instances",
-    "has_openvpn_profile",
-    "install_preparation_adapter",
-    "latest_capacity_declaration",
-    "list_backend_artifacts",
-    "list_preparation_adapters",
-    "list_raes_image_mappings",
-    "pause_range",
-    "preview_effective_policy",
-    "project_raes_operation_status",
-    "project_receipt_verifier_binding",
-    "publish_membership_projection",
-    "publish_sharing_binding",
-    "range_owner_reassignment_available_by_request",
-    "read_preparation_worker_input",
-    "read_subnet_reservation",
-    "ready_generations",
-    "reassign_range_owner_by_request",
-    "rebind_range_workspace_by_request",
-    "reconcile_capacity_budgets",
-    "reconcile_preparations",
-    "record_capacity_declaration",
-    "record_preparation_worker_result",
-    "record_raes_operation_status",
-    "record_raes_runtime_snapshot",
-    "recover_stalled_generations",
-    "register_receipt_verifier",
-    "release_capacity_reservations",
-    "release_range_capacity",
-    "release_subnet_reservation",
-    "release_warm_generation_capacity",
-    "request_artifact_preparation",
-    "reserve_subnet_cidrs",
-    "resume_range",
-    "retire_generation",
-    "retire_generations_for_request",
-    "retire_removed_bucket_generations",
-    "retry_artifact_preparation",
-    "revoke_preparation_grant",
-    "revoke_receipt_verifier",
-    "run_guest_probe",
-    "set_preparation_adapter_state",
-    "start_ngfw",
-    "stop_ngfw",
-    "total_active_generation_count",
-    "transaction",
-    "upsert_raes_image_mapping",
-    "validate_sharing_binding",
-    "warm_capacity_scope_ref",
-)
+
+SecretsError = _api_engine_secrets.SecretsError
+get_rdp_password = _api_engine_secrets.get_rdp_password
+get_ssh_key = _api_engine_secrets.get_ssh_key
+
+SSHConnection = _api_engine_ssh.SSHConnection
+
+
+list_authorization_range_uuids = _api_authorization_inventory.list_authorization_range_uuids
+
+EventCapacitySignal = _api_capacity.EventCapacitySignal
+latest_capacity_declaration = _api_capacity.latest_capacity_declaration
+record_capacity_declaration = _api_capacity.record_capacity_declaration
+
+admit_range_capacity = _api_capacity_admit.admit_range_capacity
+reconcile_capacity_budgets = _api_capacity_admit.reconcile_capacity_budgets
+release_range_capacity = _api_capacity_admit.release_range_capacity
+
+EventCapacityRequest = _api_capacity_plan.EventCapacityRequest
+assess_declared_event_capacity = _api_capacity_plan.assess_declared_event_capacity
+assess_event_capacity = _api_capacity_plan.assess_event_capacity
+release_capacity_reservations = _api_capacity_plan.release_capacity_reservations
+
+CLEANUP_NOT_APPLICABLE = _api_cleanup_outcome.CLEANUP_NOT_APPLICABLE
+CLEANUP_PENDING = _api_cleanup_outcome.CLEANUP_PENDING
+CLEANUP_UNKNOWN = _api_cleanup_outcome.CLEANUP_UNKNOWN
+CLEANUP_VERIFIED_TERMINAL = _api_cleanup_outcome.CLEANUP_VERIFIED_TERMINAL
+CleanupObligation = _api_cleanup_outcome.CleanupObligation
+RangeCleanupOutcome = _api_cleanup_outcome.RangeCleanupOutcome
+project_range_cleanup_outcome = _api_cleanup_outcome.project_range_cleanup_outcome
+
+CleanupVerificationView = _api_cleanup_verification.CleanupVerificationView
+is_cleanup_verified_absent = _api_cleanup_verification.is_cleanup_verified_absent
+is_range_generation_cleanup_verified_absent = _api_cleanup_verification.is_range_generation_cleanup_verified_absent
+latest_cleanup_verification = _api_cleanup_verification.latest_cleanup_verification
+record_cleanup_verification = _api_cleanup_verification.record_cleanup_verification
+
+EngineError = _api_common.EngineError
+
+admit_native_device_access = _api_device_authority.admit_native_device_access
+lock_native_device_access_binding = _api_device_authority.lock_native_device_access_binding
+prepare_ngfw_creation = _api_device_authority.prepare_ngfw_creation
+verified_device_status_projection = _api_device_authority.verified_device_status_projection
+
+default_storage_target = _api_feature_artifact_launcher.default_storage_target
+reconcile_feature_artifact_acquisitions = _api_feature_artifact_launcher.reconcile_feature_artifact_acquisitions
+
+ArtifactRequest = _api_feature_artifacts.ArtifactRequest
+FeatureArtifactUnavailableError = _api_feature_artifacts.FeatureArtifactUnavailableError
+StorageTarget = _api_feature_artifacts.StorageTarget
+await_ready = _api_feature_artifacts.await_ready
+request_acquisition = _api_feature_artifacts.request_acquisition
+
+pause_range = _api_lifecycle.pause_range
+resume_range = _api_lifecycle.resume_range
+
+
+create_ngfw = _api_ngfw.create_ngfw
+destroy_ngfw = _api_ngfw.destroy_ngfw
+start_ngfw = _api_ngfw.start_ngfw
+stop_ngfw = _api_ngfw.stop_ngfw
+
+apply_pending_operation_results = _api_operation_apply.apply_pending_operation_results
+evaluate_operation_result = _api_operation_apply.evaluate_operation_result
+
+PreparationAdapterView = _api_preparation_adapters.PreparationAdapterView
+install_preparation_adapter = _api_preparation_adapters.install_preparation_adapter
+list_preparation_adapter_grants = _api_preparation_adapters.list_preparation_adapter_grants
+list_preparation_adapters = _api_preparation_adapters.list_preparation_adapters
+set_preparation_adapter_state = _api_preparation_adapters.set_preparation_adapter_state
+
+reconcile_preparations = _api_preparation_controller.reconcile_preparations
+
+activate_preparation_grant = _api_preparation_grants.activate_preparation_grant
+revoke_preparation_grant = _api_preparation_grants.revoke_preparation_grant
+
+PreparationView = _api_preparation_operations.PreparationView
+cancel_artifact_preparation = _api_preparation_operations.cancel_artifact_preparation
+get_artifact_preparation = _api_preparation_operations.get_artifact_preparation
+request_artifact_preparation = _api_preparation_operations.request_artifact_preparation
+retry_artifact_preparation = _api_preparation_operations.retry_artifact_preparation
+
+read_preparation_worker_input = _api_preparation_worker.read_preparation_worker_input
+record_preparation_worker_result = _api_preparation_worker.record_preparation_worker_result
+
+PreparedRangeLifecycle = _api_principal_lifecycle.PreparedRangeLifecycle
+
+commit_ngfw_lifecycle = _api_principal_ngfw.commit_ngfw_lifecycle
+prepare_ngfw_lifecycle = _api_principal_ngfw.prepare_ngfw_lifecycle
+
+PreparedRaesRangeCreation = _api_principal_range_create.PreparedRaesRangeCreation
+prepare_raes_range_creation = _api_principal_range_create.prepare_raes_range_creation
+publish_range_relationships = _api_range_relationships.publish_range_relationships
+has_range_parent_publication = _api_range_relationships.has_range_parent_publication
+
+PreparedWarmRangeClaim = _api_principal_warm_claim.PreparedWarmRangeClaim
+commit_warm_range_claim = _api_principal_warm_claim.commit_warm_range_claim
+prepare_warm_range_claim = _api_principal_warm_claim.prepare_warm_range_claim
+
+__all__ = _DECLARED_PUBLIC_API
+
+DEFAULT_RETRY_TTL_SECONDS = _api_public_operations.DEFAULT_RETRY_TTL_SECONDS
+MintedOperation = _api_public_operations.MintedOperation
+RetryBindingResult = _api_public_operations.RetryBindingResult
+RetryKeyConflict = _api_public_operations.RetryKeyConflict
+bind_public_operation = _api_public_operations.bind_public_operation
+lookup_public_operation = _api_public_operations.lookup_public_operation
+operation_id_for_request = _api_public_operations.operation_id_for_request
+prune_expired_retry_bindings = _api_public_operations.prune_expired_retry_bindings
+
+get_authoritative_range_status = _api_queries.get_authoritative_range_status
+lock_range_status_projection = _api_queries.lock_range_status_projection
+get_principal_ready_range_instances = _api_queries.get_principal_ready_range_instances
+get_ranges_for_ngfw = _api_queries.get_ranges_for_ngfw
+get_user_ready_range_instances = _api_queries.get_user_ready_range_instances
+
+record_raes_operation_status = _api_raes_evidence.record_raes_operation_status
+record_raes_runtime_snapshot = _api_raes_evidence.record_raes_runtime_snapshot
+
+RaesImageMappingError = _api_raes_image.RaesImageMappingError
+RaesImageMappingOptions = _api_raes_image.RaesImageMappingOptions
+RaesImageMappingView = _api_raes_image.RaesImageMappingView
+disable_raes_image_mapping = _api_raes_image.disable_raes_image_mapping
+list_backend_artifacts = _api_raes_image.list_backend_artifacts
+list_raes_image_mappings = _api_raes_image.list_raes_image_mappings
+upsert_raes_image_mapping = _api_raes_image.upsert_raes_image_mapping
+
+RaesRangeRef = _api_raes_range.RaesRangeRef
+RangeBindings = _api_raes_range.RangeBindings
+create_raes_range = _api_raes_range.create_raes_range
+dispatch_created_raes_range = _api_raes_range.dispatch_created_raes_range
+grant_raes_remote_access = _api_raes_range.grant_raes_remote_access
+
+project_raes_operation_status = _api_raes_status.project_raes_operation_status
+
+cancel_range = _api_range.cancel_range
+destroy_range = _api_range.destroy_range
+get_instance_ips_by_uuid = _api_range.get_instance_ips_by_uuid
+get_range_pause_resume_capability = _api_range.get_range_pause_resume_capability
+get_range_status = _api_range.get_range_status
+
+RangeOwnershipTransferBlocked = _api_range_by_request.RangeOwnershipTransferBlocked
+RangeProjectionIntegrityError = _api_range_by_request.RangeProjectionIntegrityError
+RangeWorkspaceRebindOutcome = _api_range_by_request.RangeWorkspaceRebindOutcome
+cancel_range_by_request = _api_range_by_request.cancel_range_by_request
+destroy_range_by_request = _api_range_by_request.destroy_range_by_request
+get_pinned_range_egress_mode_by_request = _api_range_by_request.get_pinned_range_egress_mode_by_request
+get_range_failure_reason_by_request = _api_range_by_request.get_range_failure_reason_by_request
+range_owner_reassignment_available_by_request = _api_range_by_request.range_owner_reassignment_available_by_request
+reassign_range_owner_by_request = _api_range_by_request.reassign_range_owner_by_request
+rebind_range_workspace_by_request = _api_range_by_request.rebind_range_workspace_by_request
+
+GuestProbeError = _api_range_escape.GuestProbeError
+GuestProbeRequest = _api_range_escape.GuestProbeRequest
+RangeMembership = _api_range_escape.RangeMembership
+get_range_membership = _api_range_escape.get_range_membership
+run_guest_probe = _api_range_escape.run_guest_probe
+
+RangeOwnershipProjection = _api_range_ownership.RangeOwnershipProjection
+range_ownership_projection = _api_range_ownership.range_ownership_projection
+
+ReceiptBindingUnavailable = _api_receipt.ReceiptBindingUnavailable
+ReceiptRegistrationConflict = _api_receipt.ReceiptRegistrationConflict
+confirm_receipt_verifier_binding = _api_receipt.confirm_receipt_verifier_binding
+project_receipt_verifier_binding = _api_receipt.project_receipt_verifier_binding
+register_receipt_verifier = _api_receipt.register_receipt_verifier
+revoke_receipt_verifier = _api_receipt.revoke_receipt_verifier
+
+retry_gcp_range_project = _api_gcp_project_registration.retry_gcp_range_project
+register_gcp_range_project = _api_gcp_project_registration.register_gcp_range_project
+list_gcp_range_projects = _api_gcp_project_registration.list_gcp_range_projects
+disable_gcp_range_project = _api_gcp_project_registration.disable_gcp_range_project
+
+RuntimePluginBindingRemovalAdmission = _api_runtime_plugin_bindings.RuntimePluginBindingRemovalAdmission
+RuntimePluginPackView = _api_runtime_plugin_bindings.RuntimePluginPackView
+bind_runtime_plugin = _api_runtime_plugin_bindings.bind_runtime_plugin
+has_runtime_plugin_binding = _api_runtime_plugin_bindings.has_runtime_plugin_binding
+runtime_plugin_file_selection = _api_runtime_plugin_file_selection.runtime_plugin_file_selection
+runtime_plugin_plan_parameters = _api_runtime_project_parameters.runtime_plugin_plan_parameters
+project_parameters_for_binding = _api_runtime_project_parameters.project_parameters_for_binding
+list_runtime_plugin_bindings = _api_runtime_plugin_bindings.list_runtime_plugin_bindings
+prepare_runtime_plugin_binding = _api_runtime_plugin_bindings.prepare_runtime_plugin_binding
+prepare_runtime_plugin_pack_binding_removal = _api_runtime_plugin_bindings.prepare_runtime_plugin_pack_binding_removal
+remove_runtime_plugin_pack_binding = _api_runtime_plugin_bindings.remove_runtime_plugin_pack_binding
+
+reconcile_runtime_plugins = _api_runtime_plugin_controller.reconcile_runtime_plugins
+
+reconcile_runtime_plugin_operations = _api_runtime_plugin_operations.reconcile_runtime_plugin_operations
+
+change_runtime_plugin = _api_runtime_plugins.change_runtime_plugin
+install_runtime_plugin = _api_runtime_plugins.install_runtime_plugin
+list_runtime_plugins = _api_runtime_plugins.list_runtime_plugins
+
+
+read_subnet_reservation = _api_subnet_coordination.read_subnet_reservation
+release_subnet_reservation = _api_subnet_coordination.release_subnet_reservation
+reserve_subnet_cidrs = _api_subnet_coordination.reserve_subnet_cidrs
+
+connect_ngfw_terminal = _api_terminal.connect_ngfw_terminal
+connect_terminal = _api_terminal.connect_terminal
+get_active_range_provisioned_instances = _api_terminal.get_active_range_provisioned_instances
+get_owned_instance_request_ref = _api_terminal.get_owned_instance_request_ref
+get_rdp_connection_info = _api_terminal.get_rdp_connection_info
+get_ssh_connection_info = _api_terminal.get_ssh_connection_info
+
+VpnProfileConflict = _api_vpn_errors.VpnProfileConflict
+VpnProfileNotFound = _api_vpn_errors.VpnProfileNotFound
+VpnProfilePending = _api_vpn_errors.VpnProfilePending
+VpnProfileUnavailable = _api_vpn_errors.VpnProfileUnavailable
+get_openvpn_profile = _api_vpn.get_openvpn_profile
+has_openvpn_profile = _api_vpn.has_openvpn_profile
+
+VPN_SESSION_HEARTBEAT_SECONDS = _api_vpn_sessions.VPN_SESSION_HEARTBEAT_SECONDS
+VPN_SESSION_LEASE_SECONDS = _api_vpn_sessions.VPN_SESSION_LEASE_SECONDS
+VpnSessionDenied = _api_vpn_sessions.VpnSessionDenied
+VpnSessionGrant = _api_vpn_sessions.VpnSessionGrant
+authorize_vpn_session = _api_vpn_sessions.authorize_vpn_session
+end_vpn_session = _api_vpn_sessions.end_vpn_session
+renew_vpn_sessions = _api_vpn_sessions.renew_vpn_sessions
+
+WarmGenerationDraft = _api_warm_pool.WarmGenerationDraft
+abandon_warm_preparation = _api_warm_pool.abandon_warm_preparation
+active_generation_count = _api_warm_pool.active_generation_count
+admit_warm_generation_capacity = _api_warm_pool.admit_warm_generation_capacity
+bucket_state_counts = _api_warm_pool.bucket_state_counts
+claim_ready_generation = _api_warm_pool.claim_ready_generation
+create_warm_generation = _api_warm_pool.create_warm_generation
+enqueue_admitted_warm_activation = _api_warm_pool.enqueue_admitted_warm_activation
+enqueue_range_activation = _api_warm_pool.enqueue_range_activation
+finalize_retiring_generations = _api_warm_pool.finalize_retiring_generations
+preview_ready_generation = _api_warm_pool.preview_ready_generation
+ready_generations = _api_warm_pool.ready_generations
+recover_stalled_generations = _api_warm_pool.recover_stalled_generations
+release_warm_generation_capacity = _api_warm_pool.release_warm_generation_capacity
+retire_generation = _api_warm_pool.retire_generation
+retire_generations_for_request = _api_warm_pool.retire_generations_for_request
+retire_removed_bucket_generations = _api_warm_pool.retire_removed_bucket_generations
+total_active_generation_count = _api_warm_pool.total_active_generation_count
+warm_capacity_scope_ref = _api_warm_pool.warm_capacity_scope_ref
+
+reserve_warm_generation = _api_warm_pool_admission.reserve_warm_generation
+
+WarmRecoveryProgress = _api_warm_pool_sweep.WarmRecoveryProgress
+reconcile_retained_warm_generations = _api_warm_pool_sweep.reconcile_retained_warm_generations

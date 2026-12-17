@@ -20,10 +20,15 @@
     link.remove();
   }
 
+  if (!params.has("token") && exchange?.dataset.hasOutcome === "true") return;
+
+  var continuation = document.getElementById("invitation-continue");
+  if (continuation) continuation.hidden = true;
   if (!exchange || !token || token.length > 4096) {
     fail();
     return;
   }
+  status.textContent = exchange.dataset.preparingText;
   var csrf = document.cookie
     .split(";")
     .map(function (part) { return part.trim(); })

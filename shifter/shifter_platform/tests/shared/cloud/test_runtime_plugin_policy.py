@@ -1,0 +1,250 @@
+"""Admission evaluates actual worker manifests and rejects privilege overrides."""
+
+from copy import deepcopy
+from functools import cache
+from uuid import uuid4
+
+import pytest
+from celpy import CELEvalError
+
+from shared.cloud.kubernetes._job_manifest import _build_env, _build_job
+from shared.cloud.kubernetes.naming import build_idempotent_job_name
+from shared.cloud.runtime_plugins import PLUGIN_CONTAINER, plugin_task_profile
+from tests.platform.test_gcp_job_launcher_manifests import _load_helm_documents
+from tests.shared.cloud.test_preparation_installation import ManifestClient, allows
+
+PLUGIN_NAMESPACE = "shifter-plugins"
+PLUGIN_POLICY = "restrict-runtime-plugin-jobs"
+
+
+@cache
+def _rendered_boundary() -> tuple[dict, ...]:
+    """Render the GCP chart once; the chart is the only GCP renderer (#2571)."""
+    return tuple(
+        item
+        for item in _load_helm_documents()
+        if item["metadata"].get("namespace") == PLUGIN_NAMESPACE
+        or (item["kind"] == "Namespace" and item["metadata"]["name"] == PLUGIN_NAMESPACE)
+        or item["metadata"]["name"] == PLUGIN_POLICY
+    )
+
+
+def resources():
+    """The runtime-plugin boundary objects in the rendered GCP chart."""
+    return deepcopy(list(_rendered_boundary()))
+
+
+def test_chart_renders_the_complete_plugin_boundary():
+    assert sorted((item["kind"], item["metadata"]["name"]) for item in resources()) == [
+        ("Namespace", PLUGIN_NAMESPACE),
+        ("NetworkPolicy", "plugin-deny-all"),
+        ("ResourceQuota", "plugin-budget"),
+        ("Role", "plugin-controller"),
+        ("RoleBinding", "plugin-controller"),
+        ("ServiceAccount", "plugin-worker"),
+        ("ValidatingAdmissionPolicy", PLUGIN_POLICY),
+        ("ValidatingAdmissionPolicyBinding", PLUGIN_POLICY),
+    ]
+
+
+@pytest.fixture
+def policy():
+    return next(item for item in resources() if item["kind"] == "ValidatingAdmissionPolicy")
+
+
+@pytest.fixture(params=["SHIFTER_PLUGIN_INPUT", "BIGRAE_PLUGIN_INPUT"])
+def job(request):
+    client = ManifestClient()
+    env = _build_env(client, {request.param: "private invocation"}, "runtime-plugin-secrets-" + "1" * 16)
+    return _build_job(
+        client,
+        "registry.example.test/plugin@sha256:" + "a" * 64,
+        PLUGIN_CONTAINER,
+        [],
+        env,
+        plugin_task_profile(),
+        str(uuid4()),
+    )
+
+
+def accepted(policy, job):
+    try:
+        return allows(policy, job, "system:serviceaccount:shifter-platform:provisioner-launcher")
+    except CELEvalError:
+        return False
+
+
+def test_actual_worker_profile_is_admitted_without_cloud_credentials(policy, job):
+    assert accepted(policy, job)
+    container = job["spec"]["template"]["spec"]["containers"][0]
+    key = container["env"][0]["name"]
+    assert container["env"] == [
+        {
+            "name": key,
+            "valueFrom": {"secretKeyRef": {"name": "runtime-plugin-secrets-" + "1" * 16, "key": key}},
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "override", ["identity", "token", "volume", "env", "root", "memory", "deadline", "image", "sidecar"]
+)
+def test_privilege_and_resource_overrides_are_denied(policy, job, override):
+    changed = deepcopy(job)
+    pod = changed["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    if override == "identity":
+        pod["serviceAccountName"] = "provisioner"
+    elif override == "token":
+        pod["automountServiceAccountToken"] = True
+    elif override == "volume":
+        pod["volumes"].append({"name": "credentials", "secret": {"secretName": "other"}})
+    elif override == "env":
+        container["env"].append({"name": "DB_PASSWORD", "value": "example"})
+    elif override == "root":
+        container["securityContext"]["runAsUser"] = 0
+    elif override == "memory":
+        container["resources"]["limits"]["memory"] = "8Gi"
+    elif override == "deadline":
+        changed["spec"]["activeDeadlineSeconds"] = 3600
+    elif override == "image":
+        container["image"] = "registry.example.test/plugin:latest"
+    else:
+        pod["containers"].append(deepcopy(container))
+    assert not accepted(policy, changed)
+
+
+def test_namespace_blocks_all_network_and_worker_has_no_cloud_binding():
+    docs = resources()
+    network = next(item for item in docs if item["kind"] == "NetworkPolicy")
+    assert network["spec"] == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"], "ingress": [], "egress": []}
+    worker = next(item for item in docs if item["kind"] == "ServiceAccount")
+    assert not worker["automountServiceAccountToken"]
+    assert not worker["metadata"].get("annotations")
+    bindings = [item for item in docs if item["kind"] == "RoleBinding"]
+    assert all(subject["name"] != "plugin-worker" for binding in bindings for subject in binding["subjects"])
+
+
+def test_plugin_object_quota_has_burst_headroom_without_raising_execution_cap():
+    quota = next(item for item in resources() if item["kind"] == "ResourceQuota")
+    hard = quota["spec"]["hard"]
+    assert hard["count/jobs.batch"] == "512"
+    assert hard["count/secrets"] == "1536"
+    assert hard["pods"] == "16"
+    assert hard["requests.cpu"] == "2"
+    assert hard["limits.memory"] == "4Gi"
+
+
+def test_job_admission_constrains_creation_without_blocking_controller_cleanup(policy):
+    """Kubernetes controllers must be able to remove deletion finalizers."""
+    rules = policy["spec"]["matchConstraints"]["resourceRules"]
+    job_rule = next(rule for rule in rules if rule["resources"] == ["jobs"])
+    assert job_rule["operations"] == ["CREATE"]
+
+    role = next(
+        item for item in resources() if item["kind"] == "Role" and item["metadata"]["name"] == "plugin-controller"
+    )
+    launcher_job_rule = next(rule for rule in role["rules"] if rule["resources"] == ["jobs"])
+    assert launcher_job_rule["verbs"] == ["create", "get", "delete"]
+    assert not {"update", "patch"}.intersection(launcher_job_rule["verbs"])
+    status_rule = next(rule for rule in role["rules"] if rule["resources"] == ["jobs/status"])
+    assert status_rule["verbs"] == ["get"]
+
+
+@pytest.mark.parametrize("runtime", [None, "", "runc", "other"])
+def test_default_or_unapproved_runtime_is_denied(policy, job, runtime):
+    pod = job["spec"]["template"]["spec"]
+    if runtime is None:
+        pod.pop("runtimeClassName")
+    else:
+        pod["runtimeClassName"] = runtime
+    assert not accepted(policy, job)
+
+
+def test_platform_nodes_cannot_receive_plugin_jobs(policy, job):
+    pod = job["spec"]["template"]["spec"]
+    pod["nodeSelector"] = {"node-restriction.kubernetes.io/shifter-pool": "provisioner"}
+    assert not accepted(policy, job)
+
+
+@pytest.fixture
+def file_job():
+    client = ManifestClient()
+    identity = str(uuid4())
+    name = build_idempotent_job_name(PLUGIN_CONTAINER, identity)
+    profile = plugin_task_profile(file_secret=name + "-inputs", file_names=("parameters",))
+    env = _build_env(client, {"BIGRAE_PLUGIN_INPUT": "private invocation"}, "runtime-plugin-secrets-" + "1" * 16)
+    return _build_job(
+        client, "registry.example.test/plugin@sha256:" + "a" * 64, PLUGIN_CONTAINER, [], env, profile, identity
+    )
+
+
+def test_declared_file_mount_is_admitted_without_new_worker_privileges(policy, file_job):
+    assert accepted(policy, file_job)
+    pod = file_job["spec"]["template"]["spec"]
+    assert pod["volumes"][1]["secret"]["secretName"] == file_job["metadata"]["name"] + "-inputs"
+    assert pod["containers"][0]["volumeMounts"][1] == {
+        "name": "file-inputs",
+        "mountPath": "/run/plugin-inputs",
+        "readOnly": True,
+    }
+    assert not pod["automountServiceAccountToken"]
+
+
+@pytest.mark.parametrize(
+    "override",
+    ["other-secret", "writable", "path", "traversal", "mode", "extra", "optional", "subpath", "empty", "too-many"],
+)
+def test_file_projection_overrides_are_denied(policy, file_job, override):
+    pod = file_job["spec"]["template"]["spec"]
+    secret = pod["volumes"][1]["secret"]
+    mount = pod["containers"][0]["volumeMounts"][1]
+    if override == "other-secret":
+        secret["secretName"] = "another-invocation-inputs"
+    elif override == "writable":
+        mount["readOnly"] = False
+    elif override == "path":
+        mount["mountPath"] = "/app"
+    elif override == "traversal":
+        secret["items"][0]["path"] = "../parameters"
+    elif override == "mode":
+        secret["items"][0]["mode"] = 0o777
+    elif override == "extra":
+        pod["volumes"].append({"name": "extra", "hostPath": {"path": "/"}})
+    elif override == "optional":
+        secret["optional"] = True
+    elif override == "subpath":
+        mount["subPath"] = "parameters"
+    elif override == "empty":
+        secret["items"] = []
+    else:
+        secret["items"] = [{"key": f"input{index}", "path": f"input{index}"} for index in range(17)]
+    assert not accepted(policy, file_job)
+
+
+def test_sealed_result_key_uses_the_same_bounded_invocation_secret(policy, job):
+    env = job["spec"]["template"]["spec"]["containers"][0]["env"]
+    result = deepcopy(env[0])
+    result["name"] = result["valueFrom"]["secretKeyRef"]["key"] = "BIGRAE_PLUGIN_RESULT_SECRET"
+    # The actual builder sorts env names; the output key can precede the input.
+    env.insert(0, result)
+    assert accepted(policy, job)
+    result["valueFrom"]["secretKeyRef"]["name"] = "runtime-plugin-secrets-other"
+    assert not accepted(policy, job)
+
+
+@pytest.mark.parametrize("change", ["literal", "foreign-key", "duplicate-input", "duplicate-result"])
+def test_preparation_env_cannot_expand_worker_authority(policy, job, change):
+    env = job["spec"]["template"]["spec"]["containers"][0]["env"]
+    second = deepcopy(env[0])
+    second["name"] = second["valueFrom"]["secretKeyRef"]["key"] = "BIGRAE_PLUGIN_RESULT_SECRET"
+    env.append(second)
+    if change == "literal":
+        second["value"] = "literal-secret"
+    elif change == "foreign-key":
+        second["valueFrom"]["secretKeyRef"]["key"] = "FIELD_ENCRYPTION_KEY"
+    elif change == "duplicate-input":
+        env[1] = deepcopy(env[0])
+    else:
+        env[0] = deepcopy(second)
+    assert not accepted(policy, job)

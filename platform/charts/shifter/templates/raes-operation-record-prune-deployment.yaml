@@ -23,6 +23,7 @@ spec:
       {{- include "shifter.podSecurityContext" . | nindent 6 }}
       automountServiceAccountToken: false
       serviceAccountName: {{ .Values.serviceAccounts.workers.name }}
+      {{- include "shifter.cloudSqlProxyPod" (dict "root" . "autoIam" true) | nindent 6 }}
       containers:
         - name: raes-operation-record-prune
           image: {{ include "shifter.portalImage" . }}
@@ -30,9 +31,18 @@ spec:
           {{- include "shifter.containerSecurityContextApp" . | nindent 10 }}
           {{- include "shifter.tmpVolumeMount" . | nindent 10 }}
           args: ["python", "manage.py", "run_raes_operation_record_prune"]
+          {{- if or .Values.cloudSqlProxy.enabled .Values.openfga.enabled .Values.rdsIam.enabled }}
+          env:
+            {{- include "shifter.databaseUserEnv" (dict "root" . "role" "workers") | nindent 12 }}
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: platform-runtime
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/raes-operation-record-prune-heartbeat -mmin -2 | grep -q ."]
+            initialDelaySeconds: 10
+            periodSeconds: 15
           livenessProbe:
             exec:
               command: ["sh", "-c", "find /tmp/raes-operation-record-prune-heartbeat -mmin -2 | grep -q ."]

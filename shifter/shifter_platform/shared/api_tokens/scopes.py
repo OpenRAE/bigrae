@@ -15,6 +15,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from shared.authorization import ACTION_CATALOG, CredentialCeiling, TargetRef
+
+_EVENT_MANAGE_COMMUNICATIONS = "event.manage_communications"
+_EVENT_PARTICIPATE = "event.participate"
+_RANGE_ACCESS = "range.access"
+
 # --- Mission Control API (PLAT-106 / issue #1120) -----------------------------
 # Wired by subsurface instead of overloading a single coarse Mission Control
 # token audience.
@@ -33,6 +39,8 @@ CTF_EVENT_READ = "ctf:event:read"
 CTF_EVENT_WRITE = "ctf:event:write"
 CTF_PLAY_READ = "ctf:play:read"
 CTF_PLAY_WRITE = "ctf:play:write"
+CTF_COMMUNICATION_READ = "ctf:communication:read"
+CTF_COMMUNICATION_WRITE = "ctf:communication:write"
 CTF_VPN_PROFILE_READ = "ctf:vpn-profile:read"
 CMS_AUTHORING_READ = "cms:authoring:read"
 CMS_AUTHORING_WRITE = "cms:authoring:write"
@@ -44,6 +52,11 @@ CMS_PREPARATION_WRITE = "cms:preparation:write"
 # --- Workspace membership API (#1326) ----------------------------------------
 WORKSPACES_MEMBERSHIP_READ = "workspaces:membership:read"
 WORKSPACES_MEMBERSHIP_WRITE = "workspaces:membership:write"
+
+# --- Application authorization API (#2315) ----------------------------------
+# One exact credential scope per closed action. A token cannot use a broader
+# administration scope to delegate an action it was not explicitly issued.
+AUTHORIZATION_ACTION_SCOPES = {action.code: f"authorization:{action.code}" for action in ACTION_CATALOG}
 
 KNOWN_SCOPES: frozenset[str] = frozenset(
     {
@@ -59,6 +72,8 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         CTF_EVENT_WRITE,
         CTF_PLAY_READ,
         CTF_PLAY_WRITE,
+        CTF_COMMUNICATION_READ,
+        CTF_COMMUNICATION_WRITE,
         CTF_VPN_PROFILE_READ,
         CMS_AUTHORING_READ,
         CMS_AUTHORING_WRITE,
@@ -68,6 +83,7 @@ KNOWN_SCOPES: frozenset[str] = frozenset(
         CMS_PREPARATION_WRITE,
         WORKSPACES_MEMBERSHIP_READ,
         WORKSPACES_MEMBERSHIP_WRITE,
+        *AUTHORIZATION_ACTION_SCOPES.values(),
     }
 )
 
@@ -108,3 +124,50 @@ def has_scope(granted_scopes: Iterable[str], required_scope: str) -> bool:
     broad-looking string never satisfies a specific required scope.
     """
     return required_scope in set(granted_scopes)
+
+
+_CTF_EVENT_WRITE_ACTIONS = frozenset(
+    {
+        "account.create_event",
+        "organization.create_event",
+        "workspace.create_event",
+        "event.manage",
+        "event.manage_config",
+        "event.manage_participants",
+        "event.manage_challenges",
+        "event.manage_teams",
+        "event.manage_ranges",
+        "event.manage_scoring",
+        "event.manage_awards",
+        "event.manage_submissions",
+        "event.manage_content",
+        "event.manage_lifecycle",
+        _EVENT_MANAGE_COMMUNICATIONS,
+        "event.delete",
+        "event.manage_staff",
+        "event.transfer_ownership",
+        "event.delegate_authorization",
+    }
+)
+
+
+def credential_ceiling(scopes: Iterable[str], *, target: TargetRef | None = None) -> CredentialCeiling:
+    """Project each API scope to the exact application actions it admits."""
+    actions: set[str] = set()
+    authorization_by_scope = {scope: action for action, scope in AUTHORIZATION_ACTION_SCOPES.items()}
+    legacy_by_scope = {
+        CTF_EVENT_READ: frozenset({"event.read"}),
+        CTF_EVENT_WRITE: _CTF_EVENT_WRITE_ACTIONS,
+        CTF_PLAY_READ: frozenset({_EVENT_PARTICIPATE, _RANGE_ACCESS}),
+        CTF_PLAY_WRITE: frozenset({_EVENT_PARTICIPATE}),
+        CTF_COMMUNICATION_READ: frozenset({_EVENT_MANAGE_COMMUNICATIONS}),
+        CTF_COMMUNICATION_WRITE: frozenset({_EVENT_MANAGE_COMMUNICATIONS}),
+        CTF_VPN_PROFILE_READ: frozenset({_EVENT_PARTICIPATE, _RANGE_ACCESS}),
+        MISSION_CONTROL_VPN_PROFILE_READ: frozenset({_RANGE_ACCESS}),
+    }
+    for scope in scopes:
+        action = authorization_by_scope.get(scope)
+        if action is not None:
+            actions.add(action)
+        actions.update(legacy_by_scope.get(scope, ()))
+    return CredentialCeiling(frozenset(actions), target)

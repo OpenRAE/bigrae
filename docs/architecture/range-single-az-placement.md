@@ -5,7 +5,7 @@ single-availability-zone placement of the range VPC and all concurrent ranges,
 its blast-radius and capacity rationale, and the explicit decision on whether
 multi-AZ placement is warranted. ADR-021 records the binding decision; this
 document is its rationale and live-model reference. The preflight artifact is
-[range-isolation-placement-preflight-959.md](range-isolation-placement-preflight-959.md).
+[Range Isolation And Placement ADR Preflight (#959)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-isolation-placement-preflight-959.md).
 
 This is documentation of the current posture. It changes no Terraform, IAM, or
 runtime behavior.
@@ -27,7 +27,7 @@ zone: the first AZ the account exposes in the region.
   (`platform/terraform/modules/engine-provisioner/task_definition.tf`), read by
   `get_range_availability_zone` (`shifter/engine/provisioner/config.py`) and
   passed to the runtime module as `availability_zone`
-  (`shifter/engine/provisioner/terraform_vars.py`).
+  (`shifter/engine/provisioner/range_terraform/variables.py`).
 - **Runtime range subnets and instances** are placed in `var.availability_zone`
   (`shifter/engine/provisioner/terraform/modules/range/main.tf`
   `aws_subnet.range`), so every subnet of every concurrent range shares the one

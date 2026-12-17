@@ -23,6 +23,7 @@ spec:
       {{- include "shifter.podSecurityContext" . | nindent 6 }}
       automountServiceAccountToken: false
       serviceAccountName: {{ .Values.serviceAccounts.workers.name }}
+      {{- include "shifter.cloudSqlProxyPod" (dict "root" . "autoIam" true) | nindent 6 }}
       containers:
         - name: guacamole-bootstrap-prune
           image: {{ include "shifter.portalImage" . }}
@@ -30,13 +31,25 @@ spec:
           {{- include "shifter.containerSecurityContextApp" . | nindent 10 }}
           {{- include "shifter.tmpVolumeMount" . | nindent 10 }}
           args: ["python", "manage.py", "run_guacamole_bootstrap_prune"]
+          {{- if or .Values.cloudSqlProxy.enabled .Values.openfga.enabled .Values.rdsIam.enabled }}
+          env:
+            {{- include "shifter.databaseUserEnv" (dict "root" . "role" "workers") | nindent 12 }}
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: platform-runtime
+          # The worker refreshes its heartbeat during each cycle. The 10-minute
+          # window and the 30-minute first liveness check are the safety margin
+          # for a slow cycle under event load.
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/guacamole-bootstrap-prune-heartbeat -mmin -10 | grep -q ."]
+            initialDelaySeconds: 10
+            periodSeconds: 15
           livenessProbe:
             exec:
-              command: ["sh", "-c", "find /tmp/guacamole-bootstrap-prune-heartbeat -mmin -2 | grep -q ."]
-            initialDelaySeconds: 90
+              command: ["sh", "-c", "find /tmp/guacamole-bootstrap-prune-heartbeat -mmin -10 | grep -q ."]
+            initialDelaySeconds: 1800
             periodSeconds: 30
           resources:
             {{- toYaml .Values.workers.guacamolePrune.resources | nindent 12 }}

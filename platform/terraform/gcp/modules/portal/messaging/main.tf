@@ -1,6 +1,7 @@
 # Messaging module - Pub/Sub topic/subscriptions for platform lifecycle events.
 #
 # Creates:
+# - Customer-managed global Cloud KMS key for the topics
 # - Shared Pub/Sub topic for platform events (provisioner publishes here)
 # - Per-worker Pub/Sub subscriptions (fan-out, with retry policy)
 # - Dead-letter topic + retention subscription (enable_dlq=true)
@@ -8,13 +9,74 @@
 # - Cloud Monitoring alert policies for queue depth, message age,
 #   and dead-letter message count (enable_alarms=true)
 
-data "google_project" "project" {
-  project_id = var.project_id
+terraform {
+  required_providers {
+    google = {
+      source = "hashicorp/google"
+    }
+    google-beta = {
+      source = "hashicorp/google-beta"
+    }
+    time = {
+      source = "hashicorp/time"
+    }
+  }
+}
+
+# Google can create the Pub/Sub service agent lazily. This resource makes sure
+# that the agent exists before the key grant and the dead-letter grants.
+resource "google_project_service_identity" "pubsub" {
+  provider = google-beta
+  project  = var.project_id
+  service  = "pubsub.googleapis.com"
+}
+
+# A new service agent takes time to become visible to IAM.
+resource "time_sleep" "pubsub_agent" {
+  create_duration = "60s"
+  triggers = {
+    agent = google_project_service_identity.pubsub.email
+  }
 }
 
 locals {
-  # Pub/Sub service agent that GCP requires to move messages to the dead-letter topic.
-  pubsub_sa = "serviceAccount:service-${data.google_project.project.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+  # Pub/Sub service agent. It encrypts and decrypts messages with the topic key
+  # and moves messages to the dead-letter topic.
+  pubsub_sa = "serviceAccount:${google_project_service_identity.pubsub.email}"
+}
+
+# ------------------------------------------------------------------------------
+# Customer-managed encryption key (CKV_GCP_83)
+# Pub/Sub resources are global, so Google recommends a global key.
+# KMS can not delete a key ring, and prevent_destroy blocks a plan that deletes
+# the key. gcp-destroy removes both from state, and the next gcp-deploy adopts
+# them through the platform root's import blocks.
+# ------------------------------------------------------------------------------
+
+resource "google_kms_key_ring" "messaging" {
+  name     = "${var.name_prefix}-messaging"
+  location = "global"
+  project  = var.project_id
+}
+
+resource "google_kms_crypto_key" "messaging" {
+  name            = "${var.name_prefix}-pubsub"
+  key_ring        = google_kms_key_ring.messaging.id
+  purpose         = "ENCRYPT_DECRYPT"
+  rotation_period = "7776000s"
+  labels          = var.common_labels
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "pubsub_agent" {
+  crypto_key_id = google_kms_crypto_key.messaging.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = local.pubsub_sa
+
+  depends_on = [time_sleep.pubsub_agent]
 }
 
 # ------------------------------------------------------------------------------
@@ -22,10 +84,12 @@ locals {
 # ------------------------------------------------------------------------------
 
 resource "google_pubsub_topic" "platform_events" {
-  # checkov:skip=CKV_GCP_83:Release exception: Pub/Sub uses Google-managed AES-256 encryption until a dedicated messaging CMEK and rotation lifecycle are adopted. See ADR-004-R11 exception (#2084).
-  name    = "${var.name_prefix}-events"
-  project = var.project_id
-  labels  = var.common_labels
+  name         = "${var.name_prefix}-events"
+  project      = var.project_id
+  labels       = var.common_labels
+  kms_key_name = google_kms_crypto_key.messaging.id
+
+  depends_on = [google_kms_crypto_key_iam_member.pubsub_agent]
 }
 
 # ------------------------------------------------------------------------------
@@ -33,12 +97,14 @@ resource "google_pubsub_topic" "platform_events" {
 # ------------------------------------------------------------------------------
 
 resource "google_pubsub_topic" "dead_letter" {
-  # checkov:skip=CKV_GCP_83:Release exception: the DLQ uses the same Google-managed encryption posture as its source topic pending the dedicated messaging CMEK lifecycle. See ADR-004-R11 exception (#2084).
   count = var.enable_dlq ? 1 : 0
 
-  name    = "${var.name_prefix}-events-dead-letter"
-  project = var.project_id
-  labels  = merge(var.common_labels, { role = "dead-letter" })
+  name         = "${var.name_prefix}-events-dead-letter"
+  project      = var.project_id
+  labels       = merge(var.common_labels, { role = "dead-letter" })
+  kms_key_name = google_kms_crypto_key.messaging.id
+
+  depends_on = [google_kms_crypto_key_iam_member.pubsub_agent]
 }
 
 # ------------------------------------------------------------------------------

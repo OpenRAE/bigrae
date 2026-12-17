@@ -6,6 +6,7 @@ import logging
 import os
 
 import boto3
+from botocore.client import BaseClient
 from botocore.exceptions import BotoCoreError, ClientError
 
 from cloud.exceptions import CloudNetworkInventoryError
@@ -16,7 +17,8 @@ logger = logging.getLogger(__name__)
 class AWSNetworkInventory:
     """EC2 and CloudWatch implementation of NetworkInventory."""
 
-    def _get_client(self, service_name: str):
+    @staticmethod
+    def _get_client(service_name: str) -> BaseClient:
         region = os.environ.get("AWS_REGION", "us-east-2")
         endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
         return boto3.client(service_name, region_name=region, endpoint_url=endpoint_url)
@@ -28,7 +30,7 @@ class AWSNetworkInventory:
             response = ec2.describe_subnets(Filters=[{"Name": "vpc-id", "Values": [network_id]}])
             return [subnet["CidrBlock"] for subnet in response.get("Subnets", []) if subnet.get("CidrBlock")]
         except (ClientError, BotoCoreError) as e:
-            logger.exception("list_subnet_cidrs: failed vpc_id=%s error=%s", network_id, e)
+            logger.exception("list_subnet_cidrs: failed vpc_id=%s", network_id)
             raise CloudNetworkInventoryError(f"Failed to list AWS subnet CIDRs: {e}") from e
 
     def publish_subnet_exhaustion_alarm(
@@ -54,7 +56,7 @@ class AWSNetworkInventory:
                 ],
             )
         except (ClientError, BotoCoreError) as e:
-            logger.exception("publish_subnet_exhaustion_alarm: failed vpc_id=%s error=%s", network_id, e)
+            logger.exception("publish_subnet_exhaustion_alarm: failed vpc_id=%s", network_id)
             raise CloudNetworkInventoryError(f"Failed to publish AWS subnet exhaustion alarm: {e}") from e
 
         logger.error(

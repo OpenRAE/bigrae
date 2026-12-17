@@ -174,11 +174,10 @@ class TestLayerClassificationParity:
     """ALL_LAYERS must mirror the canonical classification (ADR-001, #1523)."""
 
     def test_all_layers_set_equality_with_classification(self):
+        from configparser import ConfigParser
         from pathlib import Path
 
-        import yaml
-
-        policy = Path(__file__).resolve().parents[4] / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        classification = yaml.safe_load(policy.read_text(encoding="utf-8"))["classification"]
-        classified = {pkg for packages in classification.values() for pkg in packages}
+        policy = ConfigParser()
+        policy.read(Path(__file__).resolve().parents[4] / ".importlinter", encoding="utf-8")
+        classified = {pkg for packages in policy["shifter_layers"].values() for pkg in packages.split()}
         assert set(ALL_LAYERS) == classified

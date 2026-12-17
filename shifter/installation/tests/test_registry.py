@@ -21,14 +21,13 @@ from installation.registry import (
 # What the provisional registry must keep accepting (carried over unchanged from the
 # pre-#1113 ``installation.backends`` data, which the registry supersedes).
 _EXPECTED_PROFILES: dict[str, frozenset[str]] = {
-    # AWS admits the real ``proof`` tier (#728); GCP stays prod/dev (#729, no proof tier).
-    "aws": frozenset({"prod", "dev", "proof"}),
+    "aws": frozenset({"prod", "dev"}),
     "gcp": frozenset({"prod", "dev"}),
 }
 
 
 def test_registry_has_the_currently_supported_backends():
-    assert set(BACKEND_BUNDLES) == set(_EXPECTED_PROFILES)
+    assert set(BACKEND_BUNDLES) == {*_EXPECTED_PROFILES, "onprem"}
 
 
 def test_local_backend_is_not_registered_yet():
@@ -84,13 +83,9 @@ def test_gcp_bundle_is_migrated_with_a_closed_settings_model_and_reference_patte
     assert django.reference_pattern is not None
 
 
-def test_aws_admits_the_real_proof_profile_but_gcp_does_not():
-    # proof is a real AWS deployment tier (platform/terraform/environments/proof plus the
-    # aws-proof deploy path in deploy.yml / _core.yml / _range.yml); it is admitted
-    # explicitly rather than stranded (#728). GCP's proof, if any, is #729.
-    aws = BACKEND_BUNDLES["aws"]
-    assert aws.supports_profile("proof")
-    assert "proof" not in BACKEND_BUNDLES["gcp"].supported_profiles
+def test_bundles_reject_the_retired_profile():
+    for bundle in BACKEND_BUNDLES.values():
+        assert "proof" not in bundle.supported_profiles
 
 
 def test_get_backend_bundle_round_trips():
@@ -147,28 +142,17 @@ def test_every_validation_check_executable_is_a_declared_required_tool():
 
 
 def test_aws_bundle_selects_the_eks_helm_platform_package_explicitly():
-    # AWS keeps ECS as the range task transport, but its platform workload package is
-    # the same Helm chart as GCP and is selected through typed lifecycle commands.
+    # AWS keeps ECS as the range task transport, and its platform workload package is
+    # the same Helm chart as GCP. Like GCP, it deploys from a deployment input
+    # bundle through deploy.py aws-deploy (ADR-073), so it declares no static
+    # lifecycle argv.
     aws = BACKEND_BUNDLES["aws"]
     tool_names = {tool.name for tool in aws.required_tools}
-    assert {"terraform", "aws", "helm", "kubectl", "python3"} <= tool_names
+    assert {"terraform", "aws", "helm", "kubectl", "python3", "oras", "trivy"} <= tool_names
+    assert "docker" not in tool_names
     assert aws.owned_files.kubernetes == ("platform/charts/shifter",)
-    assert aws.deploy is not None
-    assert aws.teardown is not None
-    assert aws.deploy.argv == (
-        "python3",
-        "scripts/bootstrap/deploy.py",
-        "eks-deploy",
-        "--config",
-        "shifter.yaml",
-    )
-    assert aws.teardown.argv == (
-        "python3",
-        "scripts/bootstrap/deploy.py",
-        "eks-teardown",
-        "--config",
-        "shifter.yaml",
-    )
+    assert aws.deploy is None
+    assert aws.teardown is None
 
 
 def test_gcp_bundle_is_a_kubernetes_backend():
@@ -212,5 +196,6 @@ def test_bundle_capabilities_are_explicitly_enumerated_not_the_whole_enum():
 
     for bundle in BACKEND_BUNDLES.values():
         assert bundle.capabilities <= frozenset(BackendCapability)
-        assert BackendCapability.STORAGE in bundle.capabilities
-        assert BackendCapability.TASK_RUNNER in bundle.capabilities
+    for name in _EXPECTED_PROFILES:
+        assert BackendCapability.STORAGE in BACKEND_BUNDLES[name].capabilities
+        assert BackendCapability.TASK_RUNNER in BACKEND_BUNDLES[name].capabilities

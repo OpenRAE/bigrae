@@ -13,8 +13,11 @@ from cms.models import RaesPackageSource, ScenarioMetadata
 from shared.api_tokens import scopes
 from shared.api_tokens.models import ApiToken
 from shared.auth import THREAT_RESEARCH_GROUP
+from tests.cms._content_api_fixtures import content_policy
 
-pytestmark = pytest.mark.django_db
+__all__ = ["content_policy"]
+
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("personal_token_use_grant")]
 
 CATALOG_LIST_URL = "/api/v1/cms/catalog/"
 
@@ -35,23 +38,25 @@ def api_client() -> APIClient:
 
 
 @pytest.fixture
-def staff_user(django_user_model):
-    return django_user_model.objects.create_user(
-        username="catalog-api-staff@example.com",
-        email="catalog-api-staff@example.com",
-        is_staff=True,
+def staff_user(django_user_model, content_policy):
+    return content_policy(
+        django_user_model.objects.create_user(
+            username="catalog-api-staff@example.com",
+            email="catalog-api-staff@example.com",
+            is_staff=True,
+        )
     )
 
 
 @pytest.fixture
-def threat_research_user(django_user_model):
+def threat_research_user(django_user_model, content_policy):
     user = django_user_model.objects.create_user(
         username="catalog-api-threat@example.com",
         email="catalog-api-threat@example.com",
     )
     group, _ = Group.objects.get_or_create(name=THREAT_RESEARCH_GROUP)
     user.groups.add(group)
-    return user
+    return content_policy(user)
 
 
 def _bearer(client: APIClient, raw: str) -> APIClient:
@@ -60,6 +65,10 @@ def _bearer(client: APIClient, raw: str) -> APIClient:
 
 
 def _token(user, *granted_scopes: str) -> str:
+    granted_scopes = tuple(
+        scopes.AUTHORIZATION_ACTION_SCOPES["installation.read_content"] if value == scopes.CMS_AUTHORING_READ else value
+        for value in granted_scopes
+    )
     _, raw = ApiToken.create_token(name="catalog-api", created_by=user, scopes=list(granted_scopes))
     return raw
 
@@ -81,13 +90,16 @@ def _make_raes_source(staff_user, scenario_id, **overrides):
         "scenario_id": scenario_id,
         "contract_kind": "raes",
         "contract_profile": "shifter",
-        "package_ref": "scenario-dev/polaris/content-packages/polaris",
+        "package_ref": "scenario-dev/example/content-packages/example",
         "package_version": "1.0.0",
         "package_digest": "sha256:" + "a" * 64,
         "conformance_status": "passed",
-        "conformance_report_ref": "reports/polaris-conformance.json",
+        "conformance_report_ref": "reports/example-conformance.json",
         "provenance": {"repo": "acme/raes", "commit": "c" * 40},
         "registered_by": staff_user,
+        "scope_kind": "installation",
+        "owner_principal_uuid": staff_user.identity_principal.uuid,
+        "is_operator_published": True,
     }
     fields.update(overrides)
     return RaesPackageSource.objects.create(**fields)
@@ -95,15 +107,15 @@ def _make_raes_source(staff_user, scenario_id, **overrides):
 
 class TestCatalogListAPI:
     def test_session_actor_lists_catalog_with_raes_entry(self, api_client, threat_research_user, staff_user):
-        _make_raes_source(staff_user, "polaris-raes")
+        _make_raes_source(staff_user, "example-raes")
         api_client.force_authenticate(user=threat_research_user)
 
         response = api_client.get(CATALOG_LIST_URL)
 
         assert response.status_code == 200
         by_id = {entry["id"]: entry for entry in response.json()}
-        assert set(by_id) == {"polaris-raes"}
-        raes = by_id["polaris-raes"]["raes"]
+        assert set(by_id) == {"example-raes"}
+        raes = by_id["example-raes"]["raes"]
         assert raes["contract_kind"] == "raes"
         assert raes["package_digest"] == "sha256:" + "a" * 64
 
@@ -132,14 +144,14 @@ class TestCatalogListAPI:
 
 class TestCatalogDetailAPI:
     def test_detail_returns_allowlisted_raes_fields(self, api_client, staff_user):
-        _make_raes_source(staff_user, "polaris-raes")
+        _make_raes_source(staff_user, "example-raes")
         raw = _token(staff_user, scopes.CMS_AUTHORING_READ)
 
-        response = _bearer(api_client, raw).get(_catalog_detail_url("polaris-raes"))
+        response = _bearer(api_client, raw).get(_catalog_detail_url("example-raes"))
 
         assert response.status_code == 200
         payload = response.json()
-        assert payload["id"] == "polaris-raes"
+        assert payload["id"] == "example-raes"
         assert payload["scenario_type"] == "raes"
         assert set(payload["raes"]) == {
             "source_kind",
@@ -169,12 +181,12 @@ class TestCatalogDetailAPI:
         # can only ever surface allowlisted reference keys.
         _make_raes_source(
             staff_user,
-            "polaris-raes",
+            "example-raes",
             provenance={"repo": "acme/raes", "notes": "public reference only"},
         )
         raw = _token(staff_user, scopes.CMS_AUTHORING_READ)
 
-        response = _bearer(api_client, raw).get(_catalog_detail_url("polaris-raes"))
+        response = _bearer(api_client, raw).get(_catalog_detail_url("example-raes"))
 
         raes = response.json()["raes"]
         # The API exposes only the bounded summary — never a raw `provenance`
@@ -193,9 +205,9 @@ class TestCatalogDetailAPI:
 
 class TestCatalogAccessOverlay:
     def test_authoring_read_surface_reports_staff_only_overlay(self, api_client, staff_user, threat_research_user):
-        _make_raes_source(staff_user, "polaris-raes")
+        _make_raes_source(staff_user, "example-raes")
         ScenarioMetadata.objects.create(
-            scenario_id="polaris-raes",
+            scenario_id="example-raes",
             staff_only=True,
             updated_by=staff_user,
         )
@@ -210,4 +222,4 @@ class TestCatalogAccessOverlay:
 
         assert response.status_code == 200
         by_id = {entry["id"]: entry for entry in response.json()}
-        assert by_id["polaris-raes"]["staff_only"] is True
+        assert by_id["example-raes"]["staff_only"] is True

@@ -8,6 +8,7 @@ classes are organized by bounded context:
 * :mod:`cms.models.provisioning` — Request and the entities a request materializes
 * :mod:`cms.models.scenarios`    — RAES package sources and metadata overlays
 * :mod:`cms.models.range`        — Engine-side range tracking
+* :mod:`cms.models.pack_removal` — Tenant pack archive inventory and removals
 
 New CMS models go into the submodule that matches their domain. Always re-export
 them here so existing call sites (`from cms.models import X`) keep working.
@@ -28,6 +29,15 @@ from cms.models.catalogs import (
     InstanceType,
     OperatingSystem,
 )
+from cms.models.experiment_batches import ExperimentBatch, ExperimentEntry, ExperimentSnapshot
+from cms.models.files import FileAssetUse, NamedFileAsset
+from cms.models.lease_policy import (
+    MissionControlGroupLeasePolicy,
+    MissionControlGroupLeasePolicyRevision,
+    MissionControlTenantLeasePolicy,
+    MissionControlTenantLeasePolicyRevision,
+)
+from cms.models.pack_removal import TenantPackArchive, TenantPackRemoval
 from cms.models.provisioning import (
     App,
     EntityBase,
@@ -36,12 +46,17 @@ from cms.models.provisioning import (
     Subnet,
 )
 from cms.models.range import ACTIVE_RANGE_UNIQUE_CONSTRAINT, RangeInstance
+from cms.models.range_status_delivery import RangeStatusDelivery
 from cms.models.scenarios import RaesPackageSource, ScenarioMetadata
+from cms.models.trial_archives import TrialArchiveDestination, TrialArchiveReceipt, TrialArchiveTransfer
+from cms.models.uploads import AgentUpload, AgentUploadBudget
 
 __all__ = [
     "ACTIVE_RANGE_UNIQUE_CONSTRAINT",
     "AgentConfig",
     "AgentType",
+    "AgentUpload",
+    "AgentUploadBudget",
     "App",
     "AppType",
     "Asset",
@@ -50,13 +65,28 @@ __all__ = [
     "CredentialBase",
     "CredentialType",
     "EntityBase",
+    "ExperimentBatch",
+    "ExperimentEntry",
+    "ExperimentSnapshot",
     "FileAsset",
+    "FileAssetUse",
     "Instance",
     "InstanceType",
+    "MissionControlGroupLeasePolicy",
+    "MissionControlGroupLeasePolicyRevision",
+    "MissionControlTenantLeasePolicy",
+    "MissionControlTenantLeasePolicyRevision",
+    "NamedFileAsset",
     "OperatingSystem",
     "RaesPackageSource",
     "RangeInstance",
+    "RangeStatusDelivery",
     "Request",
     "ScenarioMetadata",
     "Subnet",
+    "TenantPackArchive",
+    "TenantPackRemoval",
+    "TrialArchiveDestination",
+    "TrialArchiveReceipt",
+    "TrialArchiveTransfer",
 ]

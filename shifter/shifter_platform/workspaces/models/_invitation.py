@@ -9,6 +9,16 @@ from django.db.models.functions import Lower
 from workspaces.roles import WorkspaceRole
 
 
+class InvitationDeliveryStatus(models.TextChoices):
+    """Observed outcome of the latest invitation send (ADR-071, #1525)."""
+
+    PENDING = "pending", "Pending"
+    ACCEPTED = "accepted", "Accepted"
+    FAILED = "failed", "Failed"
+    UNAVAILABLE = "unavailable", "Unavailable"
+    UNKNOWN = "unknown", "Unknown"
+
+
 class WorkspaceInvitation(models.Model):
     """One revocable, expiring pre-membership grant for a workspace address."""
 
@@ -28,6 +38,8 @@ class WorkspaceInvitation(models.Model):
         null=True,
         related_name="workspace_invitations_created",
     )
+    created_by_principal_uuid = models.UUIDField(null=True, blank=True)
+    accepted_by_principal_uuid = models.UUIDField(null=True, blank=True)
     accepted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -37,6 +49,14 @@ class WorkspaceInvitation(models.Model):
     )
     accepted_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
+    delivery_status = models.CharField(
+        max_length=16,
+        choices=InvitationDeliveryStatus.choices,
+        default=InvitationDeliveryStatus.PENDING,
+        help_text="Observed outcome of the send for the current generation; accepted is not mailbox delivery",
+    )
+    delivery_reason = models.CharField(max_length=32, blank=True, default="", help_text="Closed transport reason")
+    delivery_observed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -46,6 +66,22 @@ class WorkspaceInvitation(models.Model):
         db_table = "workspaces_workspaceinvitation"
         ordering = ["workspace_id", "-created_at", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(created_by_principal_uuid__isnull=True, role__in=WorkspaceRole.values)
+                    | models.Q(created_by_principal_uuid__isnull=False, created_by__isnull=True, role="")
+                ),
+                name="workspace_invitation_creator_shape",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(accepted_by_principal_uuid__isnull=True)
+                    | models.Q(
+                        created_by_principal_uuid__isnull=False, accepted_at__isnull=False, accepted_by__isnull=True
+                    )
+                ),
+                name="workspace_invitation_principal_acceptance",
+            ),
             models.UniqueConstraint(
                 Lower("email"),
                 "workspace",
@@ -53,7 +89,9 @@ class WorkspaceInvitation(models.Model):
                 name="uniq_current_invitation_workspace_email_ci",
             ),
             models.CheckConstraint(
-                condition=models.Q(role__in=WorkspaceRole.values),
+                condition=(
+                    models.Q(role__in=WorkspaceRole.values) | models.Q(role="", created_by_principal_uuid__isnull=False)
+                ),
                 name="workspace_invitation_role_valid",
             ),
             models.CheckConstraint(
@@ -64,8 +102,30 @@ class WorkspaceInvitation(models.Model):
                 condition=models.Q(accepted_by__isnull=True) | models.Q(accepted_at__isnull=False),
                 name="workspace_invitation_acceptance_complete",
             ),
+            models.CheckConstraint(
+                condition=models.Q(delivery_status__in=InvitationDeliveryStatus.values),
+                name="workspace_invitation_delivery_status_valid",
+            ),
         ]
 
     def __str__(self) -> str:
         """Return a bounded diagnostic representation without recipient PII."""
         return f"invitation:{self.public_id}@workspace:{self.workspace_id}"
+
+
+class WorkspaceInvitationRemovalFence(models.Model):
+    """Block pre-removal invitations for a principal, even if its address changes."""
+
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    principal_uuid = models.UUIDField()
+    through_invitation_id = models.PositiveBigIntegerField()
+
+    class Meta:
+        """Store one invitation cutoff per workspace and principal."""
+
+        constraints = [
+            models.UniqueConstraint(fields=["workspace", "principal_uuid"], name="uniq_invitation_removal_principal")
+        ]
+
+    def __str__(self) -> str:
+        return f"invitation-removal:{self.pk}"

@@ -27,17 +27,22 @@ import enum
 import logging
 from typing import TYPE_CHECKING
 
-from ctf.exceptions import CTFPermissionError
+from django.contrib.auth import get_user_model
+
+import ctf.services.unified_authorization as unified_authorization
+from ctf.enums import EventCapability
+from ctf.exceptions import CTFError, CTFPermissionError
+from ctf.models import CTFEvent
+from ctf.services.actors import EventActionAdmission, current_event_actor_credential, event_actor_user_id
+from ctf.services.event._staff_policy import staff_row_grants_capability
+from ctf.services.unified_authorization import require_retained_event_delete
+from management.services import is_platform_operator
+from shared.credentials import CredentialUnavailable
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
 
-    from ctf.models import CTFEvent
-
-    # Actor accepted by the authority predicate/resolver: a Django user, an
-    # anonymous user, or None. Defensive ``getattr`` handles unauthenticated and
-    # test-double inputs at runtime.
     Actor = AbstractBaseUser | AnonymousUser | None
 
 logger = logging.getLogger(__name__)
@@ -58,6 +63,7 @@ class EventAuthoritySource(enum.StrEnum):
     OWNER = "owner"
     EVENT_STAFF = "event_staff"
     PLATFORM_ADMIN = "platform_admin"
+    POLICY = "policy"
 
 
 def is_ctf_platform_admin(user: Actor) -> bool:
@@ -70,19 +76,11 @@ def is_ctf_platform_admin(user: Actor) -> bool:
     groups drift, so this predicate can never be satisfied by an event-scoped
     participant account that reaches ``/api/v1/ctf/`` through path admission.
     """
-    from shared.auth import is_temporary_ctf_account
-
-    if user is None or not getattr(user, "is_authenticated", False):
-        return False
-    if not getattr(user, "is_active", False) or not getattr(user, "is_superuser", False):
-        return False
-    return not is_temporary_ctf_account(user)
+    return is_platform_operator(user)
 
 
 def _staff_capability_matches(actor_pk: int, event: CTFEvent, capability: Capability) -> bool:
     """Return whether a live staff row for ``actor_pk`` grants any requested ``capability``."""
-    from ctf.services.event.staff import staff_row_grants_capability
-
     if capability is None:
         return False
     wanted = (capability,) if isinstance(capability, str) else tuple(capability)
@@ -99,7 +97,6 @@ def _capability_is_known(capability: Capability) -> bool:
     """
     if capability is None:
         return True
-    from ctf.enums import EventCapability
 
     values = {cap.value for cap in EventCapability}
     wanted = (capability,) if isinstance(capability, str) else tuple(capability)
@@ -132,73 +129,69 @@ def resolve_event_authority(
     return source
 
 
-def _actor_id_is_platform_admin(actor_id: int) -> bool:
-    """Resolve ``actor_id`` to a user and apply :func:`is_ctf_platform_admin`.
-
-    Used by the ``actor_id``-only service gate. Runs only on the non-owner path,
-    so an owner mutation issues no extra query.
-    """
-    from django.contrib.auth import get_user_model
-
-    user = get_user_model().objects.filter(pk=actor_id).first()
-    return is_ctf_platform_admin(user)
-
-
-def assert_actor_owns_event(actor_id: int, event: CTFEvent) -> None:
-    """Raise ``CTFPermissionError`` unless the actor owns the event or holds the override.
-
-    Reserved for owner-only authority-topology operations. Most operational
-    mutators use :func:`assert_event_capability` so full co-organizers are
-    admitted too (#1922). Defense-in-depth service gate (issue #765): the event
-    owner passes with no extra query; the platform-admin override (ADR-052)
-    resolves the actor once on the non-owner path. This gate decides admission
-    only. Callers that must distinguish and audit the ``platform_admin`` source
-    resolve it explicitly at the request boundary via
-    :func:`resolve_event_authority` (ADR-052-R4). The error envelope
-    intentionally omits the owner pk to avoid leaking internal user identifiers;
-    details name only the requested event.
-    """
-    if event.created_by_id == actor_id:
-        return
-    if _actor_id_is_platform_admin(actor_id):
-        return
-    logger.warning(
-        "CTF service permission denied: actor=%s event=%s",
-        actor_id,
-        event.id,
-    )
-    raise CTFPermissionError(
-        "Actor does not own this event",
-        details={"event_id": str(event.id)},
-    )
-
-
-def assert_event_capability(actor_id: int, event: CTFEvent, capability: str) -> None:
+def assert_event_capability(actor_id: object, event: CTFEvent, capability: str) -> None:
     """Raise ``CTFPermissionError`` unless ``actor_id`` may exercise ``capability``.
 
     Defense-in-depth service gate (issue #765, #1922) for operational mutators
     (challenges, hints, attachments, prerequisites, content, config, lifecycle,
-    ranges, delete, ...). Admits the owner, a live staff role the closed role map
-    grants the capability to (a full co-organizer holds every operational
-    capability), or the platform-admin override — the same least-authority order
-    as :func:`resolve_event_authority`, which it delegates to. Fail closed:
-    an unknown role/capability or an ineligible (deactivated / demoted) staff
-    account is denied. The error envelope names only the event.
+    ranges, delete, ...). Map the capability to its named action and use
+    :func:`assert_event_action` to require current policy or validate an
+    existing admission. Reject unknown capabilities with an event-only error.
     """
-    if event.created_by_id == actor_id:
-        return
-    from django.contrib.auth import get_user_model
+    action_by_capability = {
+        EventCapability.CONFIG.value: "event.manage_config",
+        EventCapability.CHALLENGES.value: "event.manage_challenges",
+        EventCapability.PARTICIPANTS.value: "event.manage_participants",
+        EventCapability.TEAMS.value: "event.manage_teams",
+        EventCapability.RANGES.value: "event.manage_ranges",
+        EventCapability.SCORING.value: "event.manage_scoring",
+        EventCapability.NOTIFICATIONS.value: "event.manage_communications",
+        EventCapability.AWARDS.value: "event.manage_awards",
+        EventCapability.SUBMISSIONS.value: "event.manage_submissions",
+        EventCapability.CONTENT.value: "event.manage_content",
+        EventCapability.LIFECYCLE.value: "event.manage_lifecycle",
+        EventCapability.DELETE.value: "event.delete",
+    }
+    try:
+        action = action_by_capability[str(capability)]
+    except KeyError:
+        raise CTFPermissionError(
+            "Actor lacks the required event capability",
+            details={"event_id": str(event.id)},
+        ) from None
+    assert_event_action(actor_id, event, action)
 
-    actor = get_user_model().objects.filter(pk=actor_id).first()
-    if resolve_event_authority(actor, event, capability=capability) is not None:
+
+def assert_event_action(actor: object, event: CTFEvent, action: str) -> None:
+    """Require the sole live policy decision for one owning-service action."""
+    if isinstance(actor, EventActionAdmission):
+        try:
+            actor.validate(event, action)
+        except ValueError:
+            raise CTFPermissionError("Event admission changed") from None
         return
-    logger.warning(
-        "CTF service capability denied: actor=%s event=%s capability=%s",
-        actor_id,
-        event.id,
-        capability,
-    )
-    raise CTFPermissionError(
-        "Actor lacks the required event capability",
-        details={"event_id": str(event.id)},
+    if action == "event.delete" and event.deleted_at is not None:
+        require_retained_event_delete(actor, event.pk)
+    else:
+        unified_authorization.require_event_action(actor, event.pk, action)
+
+
+def admit_event_actions(actor: object, event: CTFEvent, *actions: str) -> EventActionAdmission:
+    """Evaluate policy before locks; pass this closed admission to nested mutators."""
+    if isinstance(actor, EventActionAdmission):
+        for action in actions:
+            assert_event_action(actor, event, action)
+        return actor
+
+    compatibility_user_id = event_actor_user_id(actor) if isinstance(actor, (int, get_user_model())) else None
+    try:
+        credential = current_event_actor_credential(actor)
+    except CredentialUnavailable:
+        raise CTFError("CTF authority unavailable", code="CTF_AUTHORITY_UNAVAILABLE") from None
+    except ValueError:
+        raise CTFPermissionError("CTF authority denied") from None
+    for action in actions:
+        assert_event_action(actor if compatibility_user_id is not None else credential, event, action)
+    return EventActionAdmission(
+        credential, event.pk, frozenset(actions), EventActionAdmission.event_binding(event), compatibility_user_id
     )

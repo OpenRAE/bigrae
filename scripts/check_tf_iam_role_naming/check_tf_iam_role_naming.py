@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-GITHUB_OIDC_CANONICAL_PATH = Path("platform/terraform/global/iam/github-oidc.tf")
+GITHUB_OIDC_CANONICAL_PATH = Path("platform/terraform/global/iam/deploy-role.tf")
 # #1826: the provisioner permission set — including the per-range
 # vpn_gateway_role_management identity policy — moved into the shared
 # provisioner-iam module, attached to both the ECS task role and the EKS
@@ -24,15 +24,11 @@ PROVISIONER_IAM_CANONICAL_PATH = Path(
 )
 
 IAM_MODULE_GLOBS: tuple[str, ...] = (
-    "platform/terraform/modules/portal/ec2/*.tf",
     "platform/terraform/modules/portal/vpc/*.tf",
     "platform/terraform/modules/portal/cognito/*.tf",
     "platform/terraform/modules/portal/rds/*.tf",
-    "platform/terraform/modules/portal/ctfd/*.tf",
     "platform/terraform/modules/range/vpc/*.tf",
-    "platform/terraform/modules/engine-provisioner/*.tf",
     "platform/terraform/modules/provisioner-iam/*.tf",
-    "platform/terraform/modules/guacamole/*.tf",
     "platform/terraform/modules/log-aggregation/*.tf",
 )
 
@@ -92,33 +88,6 @@ IAM_POLICY_RESOURCE_RE = re.compile(r'^\s*resource\s+"aws_iam_policy"\s+"([^"]+)
 # longer than the values they render to.
 OIDC_POLICY_DOC_LIMIT = 6144
 
-# Base-image-pipeline role (#1656). The packer.yml base `build` job assumes a
-# dedicated least-privilege role instead of the broad deploy role. Its OIDC trust
-# MUST pin the exact protected-branch subjects (never repo:...:*), and its inline
-# policy MUST scope iam:PassRole to the EXACT env range role passed to EC2 - never
-# shifter-*, *-range-instance, or any other wildcard - so the fresh-boot verifier
-# cannot pass a more-privileged profile (ADR-004-R22). These checks run only when
-# the role / inline policy is present, so deploy-only github-oidc.tf fixtures are
-# unaffected.
-IMAGE_ROLE_RE = re.compile(
-    r'^\s*resource\s+"aws_iam_role"\s+"github_actions_image"\s*\{'
-)
-IMAGE_POLICY_RE = re.compile(
-    r'^\s*resource\s+"aws_iam_role_policy"\s+"image_pipeline"\s*\{'
-)
-IMAGE_TRUST_REQUIRED_SUBS: tuple[str, ...] = (
-    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/dev",
-    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
-)
-IMAGE_TRUST_WILDCARD_SUB = "repo:${var.github_org}/${var.github_repo}:*"
-IMAGE_PASSROLE_EXACT_RESOURCE = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-${var.environment}-range-range-instance"
-IMAGE_PASSROLE_FORBIDDEN_WILDCARDS: tuple[str, ...] = (
-    "role/shifter-*",
-    "role/${var.environment}-*",
-    "role/*",
-    "*-range-instance",
-)
-
 CI_BOUNDARY_RE = re.compile(
     r'^\s*resource\s+"aws_iam_policy"\s+"ci_role_permissions_boundary"\s*\{'
 )
@@ -135,7 +104,6 @@ VPN_GATEWAY_IDENTITY_ROLE_RESOURCE = (
 )
 VPN_GATEWAY_IDENTITY_PROFILE_RESOURCE = "arn:aws:iam::${local.account_id}:instance-profile/shifter-${var.environment}-*-vpn-gateway"
 VPN_GATEWAY_BOUNDARY_NOT_RESOURCES: set[str] = {
-    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-${var.environment}-*-polaris-agent",
     VPN_GATEWAY_ROLE_RESOURCE,
     VPN_GATEWAY_PROFILE_RESOURCE,
 }
@@ -218,14 +186,14 @@ def check_iam_resource_names(path: Path, lines: list[str]) -> list[Violation]:
     return violations
 
 
-def check_github_oidc_iam_scoped(path: Path, text: str) -> list[Violation]:
+def check_deploy_role_iam_scoped(path: Path, text: str) -> list[Violation]:
     violations: list[Violation] = []
     if LEGACY_OIDC_PATTERN_RE.search(text):
         violations.append(
             Violation(
                 path,
                 1,
-                "github-oidc iam_scoped must not retain legacy dev-portal/prod-portal/dev-range role patterns",
+                "deploy-role iam_scoped must not retain legacy dev-portal/prod-portal/dev-range role patterns",
             )
         )
     if "iam:AttachRolePolicy" in text and "iam:PolicyArn" not in text:
@@ -233,7 +201,7 @@ def check_github_oidc_iam_scoped(path: Path, text: str) -> list[Violation]:
             Violation(
                 path,
                 1,
-                "github-oidc iam_scoped must constrain iam:AttachRolePolicy with iam:PolicyArn allowlist",
+                "deploy-role iam_scoped must constrain iam:AttachRolePolicy with iam:PolicyArn allowlist",
             )
         )
     for policy in ATTACH_ALLOWLIST_POLICIES:
@@ -242,7 +210,7 @@ def check_github_oidc_iam_scoped(path: Path, text: str) -> list[Violation]:
                 Violation(
                     path,
                     1,
-                    f"github-oidc iam_scoped allowlist must include {policy}",
+                    f"deploy-role iam_scoped allowlist must include {policy}",
                 )
             )
     if "role/shifter-*" not in text.replace(" ", ""):
@@ -250,13 +218,13 @@ def check_github_oidc_iam_scoped(path: Path, text: str) -> list[Violation]:
             Violation(
                 path,
                 1,
-                "github-oidc iam_scoped must scope deploy-managed roles to role/shifter-*",
+                "deploy-role iam_scoped must scope deploy-managed roles to role/shifter-*",
             )
         )
     return violations
 
 
-def check_github_oidc_attachment_cap(path: Path, lines: list[str]) -> list[Violation]:
+def check_deploy_role_attachment_cap(path: Path, lines: list[str]) -> list[Violation]:
     attachment_lines = [
         idx for idx, line in enumerate(lines) if ATTACHMENT_RESOURCE_RE.match(line)
     ]
@@ -265,7 +233,7 @@ def check_github_oidc_attachment_cap(path: Path, lines: list[str]) -> list[Viola
             Violation(
                 path,
                 attachment_lines[OIDC_ATTACHMENT_CAP] + 1,
-                f"github-oidc role must attach at most {OIDC_ATTACHMENT_CAP} "
+                f"deploy role must attach at most {OIDC_ATTACHMENT_CAP} "
                 f"managed policies (found {len(attachment_lines)}); consolidate by "
                 "AWS category to keep headroom under the AWS 10-policy limit (#254)",
             )
@@ -273,7 +241,7 @@ def check_github_oidc_attachment_cap(path: Path, lines: list[str]) -> list[Viola
     return []
 
 
-def check_github_oidc_policy_doc_size(path: Path, lines: list[str]) -> list[Violation]:
+def check_deploy_role_policy_doc_size(path: Path, lines: list[str]) -> list[Violation]:
     violations: list[Violation] = []
     idx = 0
     while idx < len(lines):
@@ -288,7 +256,7 @@ def check_github_oidc_policy_doc_size(path: Path, lines: list[str]) -> list[Viol
                 Violation(
                     path,
                     idx + 1,
-                    f'github-oidc managed policy "{match.group(1)}" is '
+                    f'deploy-role managed policy "{match.group(1)}" is '
                     f"{len(stripped)} chars (limit {OIDC_POLICY_DOC_LIMIT}); "
                     "compact or split the category to stay under the AWS "
                     "managed-policy document size limit (#254)",
@@ -298,7 +266,7 @@ def check_github_oidc_policy_doc_size(path: Path, lines: list[str]) -> list[Viol
     return violations
 
 
-def check_github_oidc_eks_policy(path: Path, lines: list[str]) -> list[Violation]:
+def check_deploy_role_eks_policy(path: Path, lines: list[str]) -> list[Violation]:
     """Pin the deploy role's EKS and OIDC authorization boundary (#1826)."""
     block = _find_named_resource_block(lines, EKS_DEPLOY_POLICY_RE)
     if block is None:
@@ -361,7 +329,7 @@ def _required_resource_block(
 def _strip_hcl_comments(text: str) -> str:
     """Drop `#` line comments so guardrail matching never keys on prose.
 
-    github-oidc.tf uses `#` comments (terraform fmt normalizes to them); a
+    deploy-role.tf uses `#` comments (terraform fmt normalizes to them); a
     comment mentioning a forbidden wildcard (e.g. an explanatory
     "not *-range-instance") must not trip the checks below, which match trust /
     policy content only. `#` never appears inside the ARNs, actions, or OIDC
@@ -424,7 +392,7 @@ def _exact_values_violation(
     return [Violation(path, 1, reason)]
 
 
-def check_github_oidc_vpn_gateway_boundary(
+def check_deploy_role_vpn_gateway_boundary(
     path: Path,
     lines: list[str],
     *,
@@ -604,91 +572,60 @@ def check_vpn_gateway_identity_policy(
     return violations
 
 
-def check_github_oidc_image_role_trust(path: Path, lines: list[str]) -> list[Violation]:
-    """Base-image role OIDC trust must pin exact protected subjects (#1656).
+# RDS does not set iam:PassedToService when it validates an enhanced-monitoring
+# role, so that grant cannot carry the condition. It is the only exception, and
+# it must name only enhanced-monitoring roles, whose trust admits only
+# monitoring.rds.amazonaws.com.
+PASSROLE_NO_SERVICE_SUFFIX = "-rds-enhanced-monitoring"
+STATEMENT_START_RE = re.compile(r"^\s*(?:\{|statement\s*\{)\s*$")
 
-    No-op when the github_actions_image role is absent, so deploy-only fixtures
-    are unaffected; when present, a repo:...:* wildcard sub or a missing exact
-    protected-branch subject fails closed.
+
+def _first_values(statement: str, keys: tuple[str, ...]) -> set[str] | None:
+    for key in keys:
+        values = _assignment_values(statement, key)
+        if values is not None:
+            return values
+    return None
+
+
+def _passrole_violation(statement: str) -> str | None:
+    """Return why an iam:PassRole allow statement is unscoped, or None."""
+    actions = _first_values(statement, ("Action", "actions")) or set()
+    if "iam:PassRole" not in actions:
+        return None
+    effect = _first_values(statement, ("Effect", "effect")) or {"Allow"}
+    if effect != {"Allow"}:
+        return None
+    resources = _first_values(statement, ("Resource", "resources")) or set()
+    if not resources or "*" in resources:
+        return "must name a role namespace, not a wildcard resource"
+    if "iam:PassedToService" in statement:
+        return None
+    if all(value.endswith(PASSROLE_NO_SERVICE_SUFFIX) for value in resources):
+        return None
+    return "must carry an iam:PassedToService condition"
+
+
+def check_passrole_scope(path: Path, lines: list[str]) -> list[Violation]:
+    """Every iam:PassRole allow names a role namespace and a target service (#2566).
+
+    The AWS-0342 false-positive record in docs/adr/exceptions.yaml relies on this
+    invariant, because an exact-resource Trivy ignore covers every statement in
+    the policy.
     """
-    block = _find_named_resource_block(lines, IMAGE_ROLE_RE)
-    if block is None:
-        return []
-    compact = re.sub(r"\s+", "", _strip_hcl_comments("\n".join(block)))
     violations: list[Violation] = []
-    if IMAGE_TRUST_WILDCARD_SUB.replace(" ", "") in compact:
-        violations.append(
-            Violation(
-                path,
-                1,
-                "image-pipeline role OIDC trust must pin exact protected-branch "
-                "subjects, not a repo:...:* wildcard (ADR-004-R22, #1656)",
-            )
-        )
-    for sub in IMAGE_TRUST_REQUIRED_SUBS:
-        if sub.replace(" ", "") not in compact:
+    idx = 0
+    while idx < len(lines):
+        if not STATEMENT_START_RE.match(lines[idx]):
+            idx += 1
+            continue
+        _, block = _extract_resource_block(lines, idx)
+        reason = _passrole_violation(_strip_hcl_comments("\n".join(block)))
+        if reason:
             violations.append(
-                Violation(
-                    path,
-                    1,
-                    f"image-pipeline role OIDC trust must include exact subject {sub} (ADR-004-R22, #1656)",
-                )
+                Violation(path, idx + 1, f"iam:PassRole grant {reason} (ADR-004-R22, #2566)")
             )
-    return violations
-
-
-def check_github_oidc_image_passrole_scope(
-    path: Path, lines: list[str]
-) -> list[Violation]:
-    """Base-image policy iam:PassRole must target the exact range role (#1656).
-
-    No-op when the image_pipeline inline policy is absent; when present, the
-    PassRole must name exactly shifter-${var.environment}-range-range-instance,
-    carry the ec2.amazonaws.com service condition, and use no wildcard resource.
-    """
-    block = _find_named_resource_block(lines, IMAGE_POLICY_RE)
-    if block is None:
-        return []
-    text = _strip_hcl_comments("\n".join(block))
-    compact = re.sub(r"\s+", "", text)
-    violations: list[Violation] = []
-    if "iam:PassRole" not in text:
-        violations.append(
-            Violation(
-                path,
-                1,
-                "image-pipeline policy must grant iam:PassRole scoped to the exact range role (ADR-004-R22, #1656)",
-            )
-        )
-        return violations
-    if IMAGE_PASSROLE_EXACT_RESOURCE.replace(" ", "") not in compact:
-        violations.append(
-            Violation(
-                path,
-                1,
-                "image-pipeline iam:PassRole must target exactly "
-                "role/shifter-${var.environment}-range-range-instance "
-                "(ADR-004-R22, #1656)",
-            )
-        )
-    for forbidden in IMAGE_PASSROLE_FORBIDDEN_WILDCARDS:
-        if forbidden.replace(" ", "") in compact:
-            violations.append(
-                Violation(
-                    path,
-                    1,
-                    f"image-pipeline iam:PassRole must not use wildcard resource '{forbidden}' (ADR-004-R22, #1656)",
-                )
-            )
-    if "ec2.amazonaws.com" not in compact:
-        violations.append(
-            Violation(
-                path,
-                1,
-                "image-pipeline iam:PassRole must be conditioned on "
-                "iam:PassedToService = ec2.amazonaws.com (ADR-004-R22, #1656)",
-            )
-        )
+        idx += 1
     return violations
 
 
@@ -698,18 +635,17 @@ def check_file(path: Path, *, repo_root: Path = REPO_ROOT) -> list[Violation]:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     violations = check_iam_resource_names(path, lines)
+    violations.extend(check_passrole_scope(path, lines))
     violations.extend(
         check_vpn_gateway_identity_policy(path, lines, repo_root=repo_root)
     )
-    if path.name == "github-oidc.tf":
-        violations.extend(check_github_oidc_iam_scoped(path, text))
-        violations.extend(check_github_oidc_attachment_cap(path, lines))
-        violations.extend(check_github_oidc_policy_doc_size(path, lines))
-        violations.extend(check_github_oidc_eks_policy(path, lines))
-        violations.extend(check_github_oidc_image_role_trust(path, lines))
-        violations.extend(check_github_oidc_image_passrole_scope(path, lines))
+    if path.name == "deploy-role.tf":
+        violations.extend(check_deploy_role_iam_scoped(path, text))
+        violations.extend(check_deploy_role_attachment_cap(path, lines))
+        violations.extend(check_deploy_role_policy_doc_size(path, lines))
+        violations.extend(check_deploy_role_eks_policy(path, lines))
         violations.extend(
-            check_github_oidc_vpn_gateway_boundary(path, lines, repo_root=repo_root)
+            check_deploy_role_vpn_gateway_boundary(path, lines, repo_root=repo_root)
         )
     return violations
 
@@ -721,7 +657,7 @@ def iter_target_files(repo_root: Path, argv: list[str]) -> list[Path]:
     files: list[Path] = []
     for pattern in IAM_MODULE_GLOBS:
         files.extend(sorted(repo_root.glob(pattern)))
-    oidc = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+    oidc = repo_root / "platform/terraform/global/iam/deploy-role.tf"
     if oidc.exists():
         files.append(oidc)
     return sorted(set(files))

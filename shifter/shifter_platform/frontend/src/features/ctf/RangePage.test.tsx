@@ -2,16 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
+import { mockApiServer } from "@/test/api";
 import { renderRoute } from "@/test/utils";
-
-vi.mock("@/api/client", () => ({ apiDownload: vi.fn(), apiFetch: vi.fn() }));
-
-import { apiDownload, apiFetch } from "@/api/client";
 
 import { RangePage } from "./RangePage";
 
-const mockApi = vi.mocked(apiFetch);
-const mockDownload = vi.mocked(apiDownload);
+const mockApi = mockApiServer();
+const VPN_PATH = "/ctf/range/vpn-profile/";
 
 const BOX = { uuid: "box-uuid-1", name: "dc01", private_ip: "10.1.2.56", os_type: "windows" };
 const QUEUED = {
@@ -29,6 +26,7 @@ function readyStatus(overrides: Record<string, unknown> = {}) {
     range_instance_id: 5,
     vpn_profile_available: false,
     target_instances: [],
+    scenario_name: null,
     ...overrides,
   };
 }
@@ -37,7 +35,6 @@ let openSpy: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   mockApi.mockReset();
-  mockDownload.mockReset();
   openSpy = vi.fn();
   vi.stubGlobal("open", openSpy);
 });
@@ -95,6 +92,22 @@ describe("RangePage", () => {
     expect(screen.getByText(/becomes available once your range is ready/)).toBeInTheDocument();
   });
 
+  it("shows the scenario name while the range provisions", async () => {
+    mockApi.mockResolvedValue(readyStatus({ status: "provisioning", scenario_name: "web-pack" }));
+    renderRoute(<RangePage />);
+
+    expect(await screen.findByText("Provisioning")).toBeInTheDocument();
+    expect(screen.getByText("Scenario").nextElementSibling).toHaveTextContent("web-pack");
+  });
+
+  it("hides the scenario row when the server has no scenario name", async () => {
+    mockApi.mockResolvedValue(readyStatus());
+    renderRoute(<RangePage />);
+
+    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText("Scenario")).not.toBeInTheDocument();
+  });
+
   it("shows an empty message when a ready range has no target boxes", async () => {
     mockApi.mockResolvedValue(readyStatus({ target_instances: [] }));
     renderRoute(<RangePage />);
@@ -122,26 +135,38 @@ describe("RangePage", () => {
   });
 
   it("downloads the profile without retaining it in query state", async () => {
-    mockApi.mockResolvedValue(readyStatus({ vpn_profile_available: true }));
-    mockDownload.mockResolvedValue(new Blob(["client\n"], { type: "application/x-openvpn-profile" }));
+    mockApi.mockImplementation(async (path) =>
+      path === VPN_PATH
+        ? new Response("client\n", { headers: { "Content-Type": "application/x-openvpn-profile" } })
+        : readyStatus({ vpn_profile_available: true }),
+    );
     const createObjectURL = vi.fn().mockReturnValue("blob:ctf-profile");
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static readonly createObjectURL = createObjectURL;
+        static readonly revokeObjectURL = revokeObjectURL;
+      },
+    );
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
 
     renderRoute(<RangePage />);
     fireEvent.click(await screen.findByRole("button", { name: "Download VPN profile" }));
 
-    await waitFor(() => expect(mockDownload).toHaveBeenCalledTimes(1));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(mockApi).toHaveBeenCalledWith(VPN_PATH, { method: "POST" });
+    expect(createObjectURL.mock.calls[0][0]).toHaveProperty("size", "client\n".length);
     expect(click).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:ctf-profile");
     click.mockRestore();
   });
 
   it("surfaces a VPN download failure", async () => {
-    mockApi.mockResolvedValue(readyStatus({ vpn_profile_available: true }));
-    mockDownload.mockRejectedValue(new Error("download failed"));
+    mockApi.mockImplementation(async (path) => {
+      if (path === VPN_PATH) throw new Error("download failed");
+      return readyStatus({ vpn_profile_available: true });
+    });
 
     renderRoute(<RangePage />);
     fireEvent.click(await screen.findByRole("button", { name: "Download VPN profile" }));

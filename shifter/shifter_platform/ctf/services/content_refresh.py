@@ -8,7 +8,7 @@ title or flag can be corrected without tearing the event down.
 This is not a second hydration schema, a scenario change, or a background sync.
 The organizer supplies only the expected current digest as an optimistic
 concurrency fence; the server-configured ``ResolvedCtfContent`` is the target.
-See ``docs/architecture/ctf-active-content-refresh-preflight-1971.md``.
+See the #1971 architecture preflight.
 """
 
 from __future__ import annotations
@@ -32,8 +32,9 @@ from ctf.models import (
     CTFHintUsage,
     CTFSubmission,
 )
-from ctf.services.authorization import assert_event_capability
-from ctf.services.challenge import _flag_hash_for_payload
+from ctf.services.audit import audit_content_refresh
+from ctf.services.authorization import admit_event_actions, assert_event_capability
+from ctf.services.challenge._flag_crud import _flag_value_for_payload
 from ctf.services.content_hydration import (
     _content_shape_matches,
     _existing_receipt,
@@ -76,19 +77,18 @@ def _managed_challenges(event: CTFEvent) -> dict[str, CTFChallenge]:
 
 
 def _flag_rows(bundle_challenge: BundleChallenge) -> list[CTFFlag]:
-    """Build unsaved CTFFlag rows from a bundle challenge via canonical hashing."""
+    """Build unsaved CTFFlag rows from a bundle challenge via the canonical flag-value path."""
     rows: list[CTFFlag] = []
     for flag in bundle_challenge.flags:
         flag_data = {"flag": flag.value} if flag.flag_type in {"static", "regex"} else {}
-        stored = _flag_hash_for_payload(
+        stored = _flag_value_for_payload(
             flag.flag_type,
             flag_data,
-            case_sensitive=flag.case_sensitive,
             validator_config=flag.validator_config,
         )
         rows.append(
             CTFFlag(
-                flag_hash=stored,
+                value=stored,
                 flag_type=flag.flag_type,
                 case_sensitive=flag.case_sensitive,
                 order=flag.order,
@@ -137,7 +137,7 @@ def _create_managed_challenge(
     event: CTFEvent,
     bundle_challenge: BundleChallenge,
     *,
-    actor_id: int,
+    actor_id: object,
 ) -> CTFChallenge:
     """Create one managed challenge row with its flags and hints (no drift audit).
 
@@ -194,7 +194,7 @@ def _assert_no_scoring_ledger(event: CTFEvent) -> None:
         )
 
 
-def _reconcile_live(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: int) -> tuple[str, ...]:
+def _reconcile_live(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: object) -> tuple[str, ...]:
     """Apply presentation/verification-only refresh to a live event.
 
     Rejects the whole revision atomically when the semantic diff touches any
@@ -219,7 +219,7 @@ def _reconcile_live(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: int)
     return tuple(sorted(changed))
 
 
-def _reconcile_full(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: int) -> tuple[str, ...]:
+def _reconcile_full(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: object) -> tuple[str, ...]:
     """Reconcile the complete managed graph on a pre-activation event.
 
     Computes the semantic diff before mutating so the reported categories reflect
@@ -297,7 +297,7 @@ def refresh_event_ctf_content(
     event_id: UUID,
     resolved: ResolvedCtfContent,
     *,
-    actor_id: int,
+    actor_id: object,
     expected_current_digest: str,
 ) -> ContentRefreshResult:
     """Reconcile a managed event to the configured revision under an optimistic fence.
@@ -306,6 +306,11 @@ def refresh_event_ctf_content(
     object download or parse happens under the lock. Returns a bounded result
     whose ``outcome`` is one of ``noop`` or ``refreshed``.
     """
+    try:
+        candidate = CTFEvent.objects.get(pk=event_id)
+    except CTFEvent.DoesNotExist:
+        raise CTFValidationError("Event not found.", code="CTF_EVENT_NOT_FOUND") from None
+    actor_id = admit_event_actions(actor_id, candidate, "event.manage_content", "event.manage_challenges")
     with transaction.atomic():
         try:
             event = CTFEvent.objects.select_for_update().get(pk=event_id)
@@ -337,8 +342,6 @@ def refresh_event_ctf_content(
             and _content_shape_matches(event, resolved.bundle)
         )
         if pristine_replay:
-            from ctf.services.audit import audit_content_refresh
-
             audit_content_refresh(
                 actor_id=actor_id,
                 event=event,
@@ -364,7 +367,6 @@ def refresh_event_ctf_content(
             )
 
         _apply_target_receipt(receipt, resolved)
-        from ctf.services.audit import audit_content_refresh
 
         audit_content_refresh(
             actor_id=actor_id,

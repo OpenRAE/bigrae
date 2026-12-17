@@ -1,3 +1,4 @@
+import { contentScopeKey } from "@/api/scenarios";
 import { Link } from "react-router";
 
 import { Loader2 } from "lucide-react";
@@ -10,11 +11,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { ctfAdminEventPath, ctfAdminEventsPath } from "../routes";
 import { CheckboxField, FieldError, TextAreaField, TextField } from "./form-fields";
-import { NO_SCENARIO, renderEditLoadState, useEventFormState } from "./eventFormState";
+import { LIVE_NOTIFICATION_OPTIONS, NO_SCENARIO, renderEditLoadState, useEventFormState } from "./eventFormState";
 
 export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
-  const { eventId, existing, scenarios, mutation, state, formRef, nonFieldError, set, firstError, onSubmit, navigate } =
-    useEventFormState(mode);
+  const form = useEventFormState(mode);
+  const {
+    eventId, existing, scenarios, mutation, state, formRef, nonFieldError, set, firstError, onSubmit, navigate,
+  } = form;
 
   const editLoadState = renderEditLoadState(mode, existing);
   if (editLoadState) return <>{editLoadState}</>;
@@ -24,16 +27,7 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <nav className="mb-3 text-sm text-muted-foreground" aria-label="Breadcrumb">
-        <Link className="hover:text-foreground" to={ctfAdminEventsPath()}>
-          Events
-        </Link>
-        <span className="px-1.5">/</span>
-        <span className="text-foreground">{mode === "create" ? "New event" : "Edit"}</span>
-      </nav>
-      <h1 className="mb-6 text-2xl font-semibold tracking-tight">
-        {mode === "create" ? "New event" : `Edit ${existing.data?.name ?? "event"}`}
-      </h1>
+      <EventHeading mode={mode} name={existing.data?.name} />
 
       {nonFieldError ? (
         <Alert variant="destructive" className="mb-4">
@@ -63,6 +57,9 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
               onChange={(v) => set("rules", v)}
             />
 
+            <PublicRegistration enabled={state.public_registration_enabled} name={state.name} description={state.description}
+              onChange={(checked) => set("public_registration_enabled", checked)} />
+
             <div className="grid gap-5 sm:grid-cols-2">
               <TextField
                 id="e-start"
@@ -90,6 +87,8 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
               error={firstError("registration_deadline")}
               onChange={(v) => set("registration_deadline", v)}
             />
+
+            <ScenarioCatalog form={form} />
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="e-scenario">Scenario</Label>
@@ -179,12 +178,33 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-1 text-sm font-medium">Options</legend>
               <CheckboxField id="e-team" label="Team mode" checked={state.team_mode} onChange={(c) => set("team_mode", c)} />
+              <TextField
+                id="e-sharedpassword"
+                label="Shared initial participant password (optional)"
+                type="password"
+                value={state.participant_shared_password}
+                error={firstError("participant_password_override")}
+                onChange={(v) => set("participant_shared_password", v)}
+              />
+              <p className="text-muted-foreground text-xs">
+                New participant accounts get this password and must change it at first sign-in. Leave it blank to give
+                each new account its own generated password.
+                {existing.data?.participant_shared_password_set ? " A shared password is set now." : ""}
+              </p>
+              {existing.data?.participant_shared_password_set ? (
+                <CheckboxField
+                  id="e-disablesharedpassword"
+                  label="Disable the event shared participant password"
+                  checked={state.disable_participant_shared_password}
+                  onChange={(c) => set("disable_participant_shared_password", c)}
+                />
+              ) : null}
               {state.team_mode ? (
                 <TextField
                   id="e-teamsize"
-                  label="Team size limit (optional)"
+                  label="Team size limit (0 or blank = unlimited)"
                   type="number"
-                  min={1}
+                  min={0}
                   value={state.team_size_limit}
                   error={firstError("team_size_limit")}
                   onChange={(v) => set("team_size_limit", v)}
@@ -204,6 +224,12 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
                 </Select>
                 <FieldError id="e-scoreboardvis-e" error={firstError("scoreboard_visibility")} />
               </div>
+              <CheckboxField
+                id="e-challengestats"
+                label="Show per-challenge statistics to participants (publishes solve counts and the first solver's name)"
+                checked={state.participant_challenge_stats_visible}
+                onChange={(c) => set("participant_challenge_stats_visible", c)}
+              />
               <CheckboxField
                 id="e-cleanup"
                 label="Auto-clean up ranges after the event"
@@ -288,6 +314,37 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
                 </Select>
                 <FieldError id="e-ratingvis-e" error={firstError("rating_visibility")} />
               </div>
+              <CheckboxField
+                id="e-history"
+                label="Participants can see their own submission history"
+                checked={state.submission_history_visible}
+                onChange={(c) => set("submission_history_visible", c)}
+              />
+              <FieldError id="e-history-e" error={firstError("submission_history_visible")} />
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-3">
+              <legend className="mb-1 text-sm font-medium">Live notifications</legend>
+              <p className="text-sm text-muted-foreground">
+                Participants get these notices while the event runs. Clear all of them to turn live notifications off.
+              </p>
+              {LIVE_NOTIFICATION_OPTIONS.map((option) => (
+                <CheckboxField
+                  key={option.kind}
+                  id={`e-live-${option.kind}`}
+                  label={option.label}
+                  checked={state.live_notifications.includes(option.kind)}
+                  onChange={(checked) =>
+                    set(
+                      "live_notifications",
+                      LIVE_NOTIFICATION_OPTIONS.map((o) => o.kind).filter((kind) =>
+                        kind === option.kind ? checked : state.live_notifications.includes(kind),
+                      ),
+                    )
+                  }
+                />
+              ))}
+              <FieldError id="e-live-e" error={firstError("live_notifications")} />
             </fieldset>
           </CardContent>
           <CardFooter className="justify-end gap-2">
@@ -302,5 +359,81 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
         </Card>
       </form>
     </div>
+  );
+}
+
+
+function PublicRegistration({ enabled, name, description, onChange }: Readonly<{
+  enabled: boolean; name: string; description: string; onChange: (enabled: boolean) => void;
+}>) {
+  return (
+            <div className="rounded-lg border border-border/60 p-4">
+              <CheckboxField
+                id="e-public-registration"
+                label="Publish public registration page"
+                checked={enabled}
+                onChange={(checked) => onChange(checked)}
+              />
+              <p className="mt-2 text-sm text-muted-foreground">
+                Off by default. Enabling this publishes the event name, description, dates, and registration deadline
+                to anyone with the link. Submitted names and email addresses enter a private organizer review queue;
+                they do not create participants automatically. The linked privacy notice is operator-supplied; review
+                it for this deployment before sharing the page.
+              </p>
+              {enabled ? (
+                <Alert className="mt-3">
+                  <AlertTitle>Public disclosure preview</AlertTitle>
+                  <AlertDescription>
+                    <span className="font-medium">{name || "Untitled event"}</span>
+                    {description ? ` — ${description}` : " — No description"}. Event dates and the
+                    effective registration deadline will also be visible. The event logo, scenario, workspace,
+                    participant count, rules, and custom pages remain private.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
+
+  );
+}
+
+
+function EventHeading({ mode, name }: Readonly<{ mode: "create" | "edit"; name?: string }>) {
+  return <>
+      <nav className="mb-3 text-sm text-muted-foreground" aria-label="Breadcrumb">
+        <Link className="hover:text-foreground" to={ctfAdminEventsPath()}>
+          Events
+        </Link>
+        <span className="px-1.5">/</span>
+        <span className="text-foreground">{mode === "create" ? "New event" : "Edit"}</span>
+      </nav>
+      <h1 className="mb-6 text-2xl font-semibold tracking-tight">
+        {mode === "create" ? "New event" : `Edit ${name ?? "event"}`}
+      </h1>
+  </>;
+}
+
+
+function ScenarioCatalog({ form }: Readonly<{ form: ReturnType<typeof useEventFormState> }>) {
+  const { catalog, catalogs, catalogChoices, catalogOffset, selectCatalog, browseCatalogs, scenarios } = form;
+  return (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="e-catalog">Scenario catalog</Label>
+              <select id="e-catalog" value={catalog ? contentScopeKey(catalog) : ""}
+                onChange={(event) => selectCatalog(event.target.value)} disabled={!catalogChoices.length}
+                className="h-9 rounded-md border bg-background px-3 text-sm">
+                {catalogChoices.length === 0 ? <option value="">Select a catalog</option> : null}
+                {catalogChoices.map((row) => <option key={contentScopeKey(row)} value={contentScopeKey(row)}>
+                  {row.kind === "installation" ? row.name : `${row.kind}: ${row.name}`}
+                </option>)}
+              </select>
+              {catalogs.isError ? <p role="alert">Could not load scenario catalogs. Please retry.</p> : null}
+              {catalogOffset > 0 || (catalogs.data?.count ?? 0) > 50 ? <nav aria-label="Scenario catalog pages" className="flex gap-2">
+                <Button type="button" variant="outline" disabled={catalogOffset === 0 || catalogs.isFetching}
+                  onClick={() => browseCatalogs(Math.max(0, catalogOffset - 50))}>Previous catalogs</Button>
+                <Button type="button" variant="outline" disabled={catalogs.isFetching || catalogOffset + 50 >= (catalogs.data?.count ?? 0)}
+                  onClick={() => browseCatalogs(catalogOffset + 50)}>Next catalogs</Button>
+              </nav> : null}
+              {scenarios.isError ? <p role="alert">Could not load scenarios. Please retry.</p> : null}
+            </div>
   );
 }

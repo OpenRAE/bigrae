@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+from uuid import UUID
 
 from range_functional_smoke.profile import ProfileError, Protocol, require_secure_url
 
@@ -41,6 +42,117 @@ _SUCCESS_STATE = "succeeded"
 
 class GuacamoleCheckError(RuntimeError):
     """Raised for an authored, non-secret Guacamole check failure."""
+
+
+class GuacamoleProtocolError(GuacamoleCheckError):
+    """Raised when the bounded Guacamole instruction stream is malformed."""
+
+
+@dataclass(frozen=True)
+class GuacamoleInstruction:
+    """One parsed length-prefixed instruction with no retained display payload."""
+
+    opcode: str
+    args: tuple[str, ...]
+
+
+def encode_instruction(opcode: str, *args: str) -> str:
+    """Encode one Guacamole instruction exactly as the browser protocol does."""
+    elements = (opcode, *args)
+    return ",".join(f"{len(value)}.{value}" for value in elements) + ";"
+
+
+class GuacamoleInstructionParser:
+    """Incremental, bounded parser for Guacamole's length-prefixed wire grammar."""
+
+    def __init__(self, *, max_buffer_bytes: int = 65536) -> None:
+        if max_buffer_bytes <= 0:
+            raise ValueError("max_buffer_bytes must be positive")
+        self.max_buffer_bytes = max_buffer_bytes
+        self._buffer = ""
+
+    def feed(self, data: str | bytes) -> list[GuacamoleInstruction]:
+        chunk = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
+        self._buffer += chunk
+
+        parsed: list[GuacamoleInstruction] = []
+        while self._buffer:
+            instruction = self._parse_one()
+            if instruction is None:
+                break
+            item, consumed = instruction
+            parsed.append(item)
+            self._buffer = self._buffer[consumed:]
+        if len(self._buffer.encode("utf-8")) > self.max_buffer_bytes:
+            raise GuacamoleProtocolError("Guacamole protocol buffer limit exceeded")
+        return parsed
+
+    def _parse_one(self) -> tuple[GuacamoleInstruction, int] | None:
+        position = 0
+        elements: list[str] = []
+        while True:
+            dot = self._buffer.find(".", position)
+            if dot < 0:
+                if self._buffer[position:] and not _is_ascii_decimal(self._buffer[position:]):
+                    raise GuacamoleProtocolError("malformed Guacamole element length")
+                return None
+            raw_length = self._buffer[position:dot]
+            if not _is_ascii_decimal(raw_length):
+                raise GuacamoleProtocolError("malformed Guacamole element length")
+            length = int(raw_length)
+            if length > self.max_buffer_bytes:
+                raise GuacamoleProtocolError("Guacamole protocol buffer limit exceeded")
+            start = dot + 1
+            end = start + length
+            if end >= len(self._buffer):
+                return None
+            value = self._buffer[start:end]
+            delimiter = self._buffer[end]
+            if delimiter not in {",", ";"}:
+                raise GuacamoleProtocolError("malformed Guacamole element delimiter")
+            elements.append(value)
+            position = end + 1
+            if delimiter == ";":
+                return GuacamoleInstruction(elements[0], tuple(elements[1:])), position
+
+
+def _is_ascii_decimal(value: str) -> bool:
+    return bool(value) and value.isascii() and value.isdecimal()
+
+
+@dataclass
+class BrowserSynchronization:
+    """Acknowledge browser traffic and require progress beyond the first update."""
+
+    tunnel_open: bool = False
+    last_sync: str | None = None
+    connected: bool = False
+
+    def observe(self, instruction: GuacamoleInstruction) -> str | None:
+        """Return a protocol acknowledgement without retaining display contents."""
+        opcode, args = instruction.opcode, instruction.args
+        if opcode in {"error", "disconnect"}:
+            raise GuacamoleProtocolError("Guacamole session refused or disconnected")
+        if opcode == "" and len(args) == 1:
+            try:
+                UUID(args[0])
+            except ValueError:
+                raise GuacamoleProtocolError("Invalid browser tunnel identifier") from None
+            self.tunnel_open = True
+        elif opcode == "sync":
+            return self._synchronize(args)
+        elif opcode == "blob":
+            if len(args) != 2 or not _is_ascii_decimal(args[0]):
+                raise GuacamoleProtocolError("Invalid browser image stream")
+            return encode_instruction("ack", args[0], "OK", "0")
+        return None
+
+    def _synchronize(self, args: tuple[str, ...]) -> str:
+        if not self.tunnel_open or len(args) not in {1, 2} or not all(_is_ascii_decimal(arg) for arg in args):
+            raise GuacamoleProtocolError("Invalid browser display synchronization")
+        self.connected = self.last_sync is not None and self.last_sync != args[0]
+        self.last_sync = args[0]
+        return encode_instruction("sync", args[0])
 
 
 def bootstrap_path(protocol: Protocol) -> str:
@@ -146,7 +258,7 @@ def _decode_client_id(client_id: str) -> tuple[str, str]:
     padded = client_id + "=" * (-len(client_id) % 4)
     try:
         raw = base64.b64decode(padded).decode("utf-8")
-    except Exception as exc:
+    except ValueError as exc:  # binascii.Error and UnicodeDecodeError are both ValueError
         raise GuacamoleCheckError("Guacamole client identifier is not decodable base64") from exc
     parts = raw.split("\0")
     if len(parts) != 3 or not parts[0]:
@@ -179,20 +291,3 @@ def tunnel_ws_url(target: SessionTarget) -> str:
     scheme = "wss" if base.startswith("https://") else "ws"
     base = f"{scheme}://{base.split('://', 1)[1]}"
     return f"{base}/websocket-tunnel?{urlencode(connect_params(target))}"
-
-
-def has_ready_instruction(stream: str) -> bool:
-    """True when the Guacamole protocol stream carries a ``ready`` instruction.
-
-    ``ready`` is guacd's own signal that the handshake completed and the remote
-    session is open — the bounded client-level connection evidence the check
-    requires. Instructions are length-prefixed (``5.ready,37.$uuid;``), so the
-    opcode is matched with its length prefix rather than as a bare substring,
-    which cannot be spoofed by connection-parameter text.
-    """
-    return "5.ready," in (stream or "")
-
-
-def is_error_instruction(stream: str) -> bool:
-    """True when guacd answered the handshake with an ``error`` instruction."""
-    return "5.error," in (stream or "")

@@ -19,7 +19,7 @@ VALUES_FILES = {
 }
 
 # Placeholder AWS edge identity carried by the non-operational values-aws-dev.yaml
-# scaffold. Production values are projected by scripts/bootstrap/aws_eks.py from
+# scaffold. Production values are projected by scripts/bootstrap/aws_rollout.py from
 # Terraform outputs; these are the checked-in stand-ins (account 000000000000).
 AWS_DEV_CERTIFICATE_ARN = (
     "arn:aws:acm:us-east-2:000000000000:certificate/"
@@ -40,9 +40,45 @@ AWS_DEV_WAF_ACL_ARN = (
 # Regenerated for #2098 after adding the CTF communication delivery-worker Deployment.
 # Regenerated for #2083 after admitting the deployment-scoped dynamic-secret project id.
 # Regenerated for #1583 after qualifying portal memory headroom and maintenance-worker startup capacity.
+# Regenerated after adding the GKE metadata-server egress NetworkPolicy
+# (allow-platform/jobs-metadata-server-egress) so the Helm path matches the kustomize base.
+# Regenerated for isolated runtime plugins, broker enrollment and retirement of
+# direct-provider configuration, capacity contracts, and isolated provider egress.
+# Regenerated for #2305 after granting namespace-scoped pod listing for cancellation.
+# Regenerated after raising provisioner launcher memory for burst requests.
+# Regenerated after raising the CTF communication worker memory limit and the
+# Guacamole bootstrap prune CPU limit and heartbeat windows for event load.
+# Regenerated for #2467 after admitting raes-range activate in the provisioner Job policy.
+# Regenerated for #2480 after admitting the OpenVPN pool env and dropping the 1195 port.
+# Regenerated for #2320: dedicated Guacamole/guacd KSAs and bounded native SQL admission.
+# Regenerated for #2520: tenant pack removal reconciler on the portal identity.
+# Regenerated for #2319 integration: reuse the dedicated gateway KSA with authority renewal configuration.
+# Regenerated for #2321: retain pinned native policy in every Python runtime.
+# Regenerated for #2555: admit one matching BigRAE or legacy plugin Secret key.
+# Regenerated for #2571: the chart is the only GCP renderer. Worker readiness
+# probes now match the retired Kustomize base, stale comments are removed, and
+# the two registered Checkov exceptions annotate their chart Deployments. The
+# portal-to-Guacamole token API policies moved from the retired base to the chart.
+# Regenerated for #2090: CTF content egress proxy, its runtime env binding and identity-free egress.
+# Regenerated for #2321 integration: retain native policy/PDB delivery and catalog
+# initialization alongside the credential-less CTF image egress proxy.
+# Regenerated for #2622/#2633 integration: compile the provisioner policy and
+# inline the shared platform-runtime map without losing native runtime contracts.
+# Regenerated for #665: add the notification-prune CronJob (ADR-072-R5); no other change.
+# Regenerated for #2719: only the plugin file-input admission policy and Secret object quota change.
+# Regenerated for #2718: optional sealed result key in the same invocation Secret; only plugin admission changes.
+# Regenerated for #2716: generation-bound registered-project capture/verification; only provisioner admission changes.
+# Regenerated for #2793: GCP gateway HTTPS uses the existing content CONNECT proxy.
+# Regenerated for #2834/#2837 integration: retain the two session-cleanup
+# gateway rules, maintenance CPU limits, and large-plan result-worker memory.
+# Regenerated for #2904 after giving guacd a writable FreeRDP home.
+# Regenerated for #2909: the removed model broker drops its job env and network policy exclusions.
+# Regenerated for #2960: provisioner jobs may carry GCP_RANGE_SHARED_GUEST_FIREWALLS.
+# Regenerated for the live event settings: portal TCP liveness and a 5 s readiness
+# timeout, portal BackendConfig unhealthyThreshold 5, and API_SESSION_TIMEOUT 15.
 GCP_RENDER_SHA256 = {
-    "gcp-dev": "ae2aed26e7019d54a82da86df0a993044c7a41fb614b4b5652aa5ccb28dff592",
-    "gcp-prod": "418a98d66d8d4808153d28f0dcc02bbabcf0b3e7d65ed7744bc8fead2b39ae2f",
+    "gcp-prod": "1afc851c1f15d730d1bfed680f994f88fee161a477157f35fdeb6d631307e441",
+    "gcp-dev": "32c1179b2175669ec7403dad447fec38c0475b4e156f51b3765d8221b2e85c3c",
 }
 
 
@@ -76,12 +112,242 @@ def _identity(document: dict[str, object]) -> tuple[str, str]:
 
 
 class BackendNeutralChartContractTests(unittest.TestCase):
+    def test_session_cleanup_has_only_the_gateway_api_network_path(self):
+        for profile in ("gcp-dev", "gcp-prod", "aws-dev"):
+            with self.subTest(profile=profile):
+                _, documents = _render(VALUES_FILES[profile])
+                policies = {
+                    doc["metadata"]["name"]: doc
+                    for doc in documents
+                    if doc["kind"] == "NetworkPolicy"
+                }
+                ingress = policies["allow-bootstrap-pruner-to-guacamole-client"]
+                egress = policies["allow-bootstrap-pruner-egress-to-guacamole-client"]
+                self.assertEqual(
+                    ingress["metadata"]["namespace"], egress["metadata"]["namespace"]
+                )
+                for policy, direction, component, peer, peer_field in (
+                    (
+                        ingress,
+                        "Ingress",
+                        "guacamole-client",
+                        "guacamole-bootstrap-prune",
+                        "from",
+                    ),
+                    (
+                        egress,
+                        "Egress",
+                        "guacamole-bootstrap-prune",
+                        "guacamole-client",
+                        "to",
+                    ),
+                ):
+                    self.assertEqual(
+                        policy["spec"],
+                        {
+                            "podSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/component": component
+                                }
+                            },
+                            "policyTypes": [direction],
+                            direction.lower(): [
+                                {
+                                    peer_field: [
+                                        {
+                                            "podSelector": {
+                                                "matchLabels": {
+                                                    "app.kubernetes.io/component": peer
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "ports": [{"protocol": "TCP", "port": 8080}],
+                                }
+                            ],
+                        },
+                    )
+
+    def test_every_profile_runs_one_guacamole_client(self):
+        # #928: the client holds auth tokens in process memory, so a second
+        # replica breaks the first RDP click. guacd scales for capacity instead.
+        for profile, values_file in VALUES_FILES.items():
+            with self.subTest(profile=profile):
+                _, documents = _render(values_file)
+                deployment = next(
+                    doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client")
+                )
+                self.assertEqual(deployment["spec"]["replicas"], 1)
+
+    def test_guacamole_uses_dedicated_identity_and_common_authority_configuration(self):
+        _, documents = _render(VALUES_FILES["gcp-dev"])
+        deployment = next(doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client"))
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], "guacamole-client")
+        accounts = [doc for doc in documents if _identity(doc) == ("ServiceAccount", "guacamole-client")]
+        self.assertEqual(len(accounts), 1)
+        env = {value["name"]: value for value in pod["containers"][0]["env"]}
+        self.assertEqual(env["OPENFGA_ENABLED"]["value"], "true")
+        self.assertEqual(env["API_SESSION_TIMEOUT"]["value"], "15")
+        self.assertEqual(env["JAVA_OPTS"]["value"], "-Dhttps.proxyHost=content-egress -Dhttps.proxyPort=3128")
+        for name in ("GUACAMOLE_CONTROL_URL", "GUACAMOLE_CONTROL_AUDIENCE"):
+            ref = env[name]["valueFrom"]["configMapKeyRef"]
+            self.assertEqual(ref["name"], "platform-runtime")
+            self.assertEqual(ref["key"], name)
+
+    def test_guacamole_reads_runtime_credentials_from_read_only_files(self) -> None:
+        directory = "/run/secrets/guacamole-runtime"
+        for profile, values_file in VALUES_FILES.items():
+            with self.subTest(profile=profile):
+                _, documents = _render(values_file)
+                deployment = next(doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client"))
+                self.assertNotIn("checkov.io/skip1", deployment["metadata"].get("annotations", {}))
+                pod = deployment["spec"]["template"]["spec"]
+                self.assertEqual(pod["securityContext"]["fsGroup"], 10001)
+                self.assertEqual(pod["securityContext"]["fsGroupChangePolicy"], "OnRootMismatch")
+                volume = next(item for item in pod["volumes"] if item["name"] == "guacamole-runtime")
+                self.assertEqual(
+                    volume["secret"],
+                    {
+                        "secretName": "guacamole-runtime",
+                        "defaultMode": 0o440,
+                        "items": [
+                            {"key": "POSTGRESQL_USER", "path": "postgresql-username"},
+                            {"key": "POSTGRESQL_PASSWORD", "path": "postgresql-password"},
+                            {"key": "JSON_SECRET_KEY", "path": "json-secret-key"},
+                        ],
+                    },
+                )
+                container = pod["containers"][0]
+                self.assertNotIn("envFrom", container)
+                mount = next(item for item in container["volumeMounts"] if item["name"] == "guacamole-runtime")
+                self.assertEqual(mount, {"name": "guacamole-runtime", "mountPath": directory, "readOnly": True})
+                for other in pod["containers"][1:] + pod.get("initContainers", []):
+                    self.assertNotIn("guacamole-runtime", [item["name"] for item in other.get("volumeMounts", [])])
+                env = {item["name"]: item for item in container["env"]}
+                for name, path in (
+                    ("POSTGRESQL_USERNAME_FILE", "postgresql-username"),
+                    ("POSTGRESQL_PASSWORD_FILE", "postgresql-password"),
+                    ("JSON_SECRET_KEY_FILE", "json-secret-key"),
+                ):
+                    self.assertEqual(env[name], {"name": name, "value": f"{directory}/{path}"})
+                for item in container["env"]:
+                    self.assertNotIn("secretKeyRef", item.get("valueFrom", {}))
+
+    def test_guacd_has_a_writable_freerdp_home(self) -> None:
+        _, documents = _render(VALUES_FILES["gcp-dev"])
+        deployment = next(doc for doc in documents if _identity(doc) == ("Deployment", "guacd"))
+        pod = deployment["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        env = {value["name"]: value["value"] for value in container["env"]}
+        mounts = {value["name"]: value["mountPath"] for value in container["volumeMounts"]}
+        volumes = {value["name"]: value for value in pod["volumes"]}
+
+        self.assertEqual(env["HOME"], "/home/guacd")
+        self.assertEqual(mounts["freerdp-config"], "/home/guacd")
+        self.assertEqual(volumes["freerdp-config"]["emptyDir"]["sizeLimit"], "16Mi")
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+
+    def test_gcp_gateway_reaches_public_control_only_through_the_existing_proxy(self):
+        _, documents = _render(VALUES_FILES["gcp-dev"])
+        policies = {doc["metadata"]["name"]: doc for doc in documents if doc["kind"] == "NetworkPolicy"}
+        boundary = policies["content-egress-boundary"]["spec"]
+        callers = boundary["ingress"][0]["from"][0]["podSelector"]["matchExpressions"][0]["values"]
+        self.assertEqual(set(callers), {"portal", "ctf-scheduler", "guacamole-client"})
+        clients = policies["allow-ctf-content-egress-clients"]["spec"]
+        self.assertEqual(set(clients["podSelector"]["matchExpressions"][0]["values"]), set(callers))
+        self.assertEqual(clients["egress"], [{
+            "to": [{"podSelector": {"matchLabels": {"app.kubernetes.io/component": "content-egress"}}}],
+            "ports": [{"protocol": "TCP", "port": 3128}],
+        }])
+
+    def test_range_access_selects_smoke_without_broadening_destinations(self) -> None:
+        for profile in ("gcp-dev", "gcp-prod"):
+            with self.subTest(profile=profile):
+                rendered = _helm("template", "contract-test", str(CHART_DIR),
+                                 "-f", str(VALUES_FILES[profile]),
+                                 "--set", "network.rangeAccessCidrs[0]=10.50.0.0/16").stdout
+                documents = [doc for doc in yaml.safe_load_all(rendered) if isinstance(doc, dict)]
+                policy = next(doc for doc in documents if _identity(doc) == (
+                    "NetworkPolicy", "allow-platform-range-access-egress"))
+                self.assertEqual(policy["spec"]["podSelector"], {"matchExpressions": [{
+                    "key": "app.kubernetes.io/component", "operator": "In",
+                    "values": ["portal", "guacd", "post-deploy-smoke"],
+                }]})
+                self.assertEqual(policy["spec"]["egress"], [{
+                    "to": [{"ipBlock": {"cidr": "10.50.0.0/16"}}],
+                    "ports": [{"protocol": "TCP", "port": port} for port in (22, 3389)],
+                }])
+                # Provisioner Jobs dial the management channels and the OpenVPN
+                # gateway health responder (#2030); the portal does not.
+                jobs = next(doc for doc in documents if _identity(doc) == (
+                    "NetworkPolicy", "allow-jobs-range-access-egress"))
+                self.assertEqual(jobs["spec"]["egress"], [{
+                    "to": [{"ipBlock": {"cidr": "10.50.0.0/16"}}],
+                    "ports": [{"protocol": "TCP", "port": port} for port in (22, 2222, 3389, 5985, 5986, 1195)],
+                }])
+
+    def test_aws_supplies_gvisor_runtime_class_for_only_the_isolated_pool(self) -> None:
+        _, documents = _render(VALUES_FILES["aws-dev"])
+        runtime = next(doc for doc in documents if _identity(doc) == ("RuntimeClass", "gvisor"))
+        self.assertEqual(runtime["handler"], "runsc")
+        self.assertEqual(runtime["scheduling"]["nodeSelector"],
+                         {"node-restriction.kubernetes.io/shifter-pool": "runtime-plugin"})
+        self.assertEqual(runtime["scheduling"]["tolerations"], [{
+            "key": "shifter.dev/runtime-plugin", "operator": "Equal", "value": "true", "effect": "NoSchedule",
+        }])
+        # GKE owns its managed RuntimeClass; the chart must not replace it.
+        _, gcp = _render(VALUES_FILES["gcp-dev"])
+        self.assertFalse(any(doc["kind"] == "RuntimeClass" for doc in gcp))
+
+    def test_aws_node_pool_labeler_is_bounded_to_the_pool_label(self) -> None:
+        """#2526: the trusted labeler renders only when enabled and may toggle only the pool label."""
+        _, default = _render(VALUES_FILES["aws-dev"])
+        self.assertFalse(any(_identity(doc)[1] == "node-pool-labeler" for doc in default))
+        node_group = "eks-runtime-plugins-1234-abcd"
+        labeler_role = "arn:aws:iam::123456789012:role/shifter-dev-node-pool-labeler"
+        rendered = _helm(
+            "template", "contract-test", str(CHART_DIR), "-f", str(VALUES_FILES["aws-dev"]),
+            "--set", "runtimePluginPool.labeler.enabled=true",
+            "--set", "openfga.enabled=true",
+            "--set", "openfga.storeId=01J00000000000000000000001",
+            "--set", "openfga.modelId=01J00000000000000000000000",
+            "--set", "openfga.databaseCidrs={10.60.0.12/32}",
+            "--set", "openfga.runtimeDatabaseUser=synthetic_runtime",
+            "--set", "openfga.adminDatabaseUser=synthetic_admin",
+            "--set", f"runtimePluginPool.labeler.nodeGroupAsg={node_group}",
+            "--set", f"identity.serviceAccountRoleArns.nodePoolLabeler={labeler_role}",
+            "--set", "runtimeEnv.AWS_REGION=us-east-2",
+            "--set", "network.kubernetesApiCidrs={10.100.0.0/16}",
+        ).stdout
+        docs = {_identity(doc): doc for doc in yaml.safe_load_all(rendered) if isinstance(doc, dict)}
+        account = docs[("ServiceAccount", "node-pool-labeler")]
+        self.assertEqual(account["metadata"]["annotations"], {"eks.amazonaws.com/role-arn": labeler_role})
+        self.assertEqual(docs[("ClusterRole", "shifter-node-pool-labeler")]["rules"], [
+            {"apiGroups": [""], "resources": ["nodes"], "verbs": ["get", "list", "watch", "patch"]},
+        ])
+        policy = docs[("ValidatingAdmissionPolicy", "restrict-node-pool-labeler")]
+        self.assertEqual(policy["spec"]["matchConditions"][0]["expression"],
+                         "request.userInfo.username == 'system:serviceaccount:shifter-platform:node-pool-labeler'")
+        self.assertEqual(docs[("ValidatingAdmissionPolicyBinding", "restrict-node-pool-labeler")]["spec"][
+            "validationActions"], ["Deny"])
+        container = docs[("Deployment", "node-pool-labeler")]["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["command"], ["python", "-m", "shared.cloud.eks_node_pool_labeler"])
+        self.assertIn({"name": "RUNTIME_PLUGIN_NODE_GROUP_ASG", "value": node_group}, container["env"])
+        pod = docs[("Deployment", "node-pool-labeler")]["spec"]["template"]["spec"]
+        self.assertEqual({volume["name"] for volume in pod["volumes"]}, {"tmp"})
+        self.assertEqual({volume["name"] for volume in container["volumeMounts"]}, {"tmp"})
+        self.assertIn(("NetworkPolicy", "allow-node-pool-labeler-kubernetes-api-egress"), docs)
+        # GKE applies the pool label itself; the labeler never renders there.
+        _, gcp = _render(VALUES_FILES["gcp-dev"])
+        self.assertFalse(any(_identity(doc)[1] == "node-pool-labeler" for doc in gcp))
+
     def test_chart_has_schema_and_all_backend_profiles(self) -> None:
         schema = json.loads((CHART_DIR / "values.schema.json").read_text())
         self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
         self.assertEqual(
             set(VALUES_FILES),
-            {"aws-dev", "aws-proof", "aws-prod", "gcp-dev", "gcp-prod"},
+            {"aws-dev", "aws-prod", "gcp-dev", "gcp-prod"},
         )
 
     def test_neutral_defaults_have_no_provider_specific_artifacts(self) -> None:
@@ -131,7 +397,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
             ("ValidatingAdmissionPolicy", "restrict-provisioner-jobs"),
             ("ValidatingAdmissionPolicyBinding", "restrict-provisioner-jobs"),
         }
-        for profile in ("aws-dev", "aws-proof", "aws-prod"):
+        for profile in ("aws-dev", "aws-prod"):
             with self.subTest(profile=profile):
                 rendered, documents = _render(VALUES_FILES[profile])
                 identities = {_identity(document) for document in documents}
@@ -150,6 +416,69 @@ class BackendNeutralChartContractTests(unittest.TestCase):
                 self.assertIn(("Deployment", "worker-provisioner-launcher"), identities)
                 self.assertIn(("Role", "job-launcher"), identities)
                 self.assertIn("cloud.google.com/neg", rendered)
+
+    def test_gcp_p30_capacity_projection_renders_runtime_guards(self) -> None:
+        """#1816: the qualified p30 projection is schema-valid and workload-visible."""
+        generated = {
+            "capacityProfile": {"id": "gcp-shared-v1-p30", "participants": 30},
+            "portal": {
+                "replicas": 5,
+                "terminationGracePeriodSeconds": 330,
+                "autoscaling": {
+                    "enabled": True,
+                    "minReplicas": 5,
+                    "maxReplicas": 10,
+                    "cpuUtilizationPercentage": 65,
+                    "scaleDownStabilizationSeconds": 900,
+                },
+            },
+            "guacd": {
+                "replicas": 2,
+                "terminationGracePeriodSeconds": 330,
+                "autoscaling": {
+                    "enabled": True,
+                    "minReplicas": 2,
+                    "maxReplicas": 4,
+                    "cpuUtilizationPercentage": 65,
+                    "scaleDownStabilizationSeconds": 900,
+                },
+            },
+            "guacamoleClient": {
+                "terminationGracePeriodSeconds": 330,
+                "postgresqlAbsoluteMaxConnections": 30,
+            },
+            "services": {
+                "portal": {"backendConfig": {"timeoutSec": 3600}},
+                "guacamoleClient": {"backendConfig": {"enabled": True, "timeoutSec": 3600}},
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            generated_path = Path(directory) / "capacity.json"
+            generated_path.write_text(json.dumps(generated), encoding="utf-8")
+            _, documents = _render(VALUES_FILES["gcp-prod"], generated_path)
+
+        by_identity = {_identity(document): document for document in documents}
+        portal = by_identity[("Deployment", "portal-web")]
+        guacd = by_identity[("Deployment", "guacd")]
+        self.assertEqual(portal["metadata"]["annotations"]["shifter.dev/capacity-profile"], "gcp-shared-v1-p30")
+        self.assertEqual(guacd["metadata"]["annotations"]["shifter.dev/capacity-profile"], "gcp-shared-v1-p30")
+        self.assertEqual(portal["spec"]["replicas"], 5)
+        self.assertEqual(guacd["spec"]["replicas"], 2)
+        self.assertEqual(portal["spec"]["template"]["spec"]["terminationGracePeriodSeconds"], 330)
+        self.assertEqual(guacd["spec"]["template"]["spec"]["terminationGracePeriodSeconds"], 330)
+        guacamole = by_identity[("Deployment", "guacamole-client")]
+        self.assertEqual(guacamole["spec"]["template"]["spec"]["terminationGracePeriodSeconds"], 330)
+        guacamole_env = {entry["name"]: entry for entry in guacamole["spec"]["template"]["spec"]["containers"][0]["env"]}
+        self.assertEqual(guacamole_env["POSTGRESQL_ABSOLUTE_MAX_CONNECTIONS"]["value"], "30")
+        self.assertIn(("HorizontalPodAutoscaler", "portal-web"), by_identity)
+        self.assertIn(("HorizontalPodAutoscaler", "guacd"), by_identity)
+        self.assertIn(("PodDisruptionBudget", "portal-web"), by_identity)
+        self.assertIn(("PodDisruptionBudget", "guacd"), by_identity)
+        self.assertEqual(by_identity[("BackendConfig", "portal-web")]["spec"]["timeoutSec"], 3600)
+        self.assertEqual(by_identity[("BackendConfig", "guacamole-client")]["spec"]["timeoutSec"], 3600)
+        # The Guacamole backend checks the served application path, not the default "/" (#2692).
+        guacamole_check = by_identity[("BackendConfig", "guacamole-client")]["spec"]["healthCheck"]
+        self.assertEqual((guacamole_check["requestPath"], guacamole_check["port"]), ("/guacamole/", 8080))
 
     def test_aws_generated_projection_wires_edge_identity_and_secret_references(self) -> None:
         digest = "a" * 64
@@ -344,8 +673,14 @@ class BackendNeutralChartContractTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 _, documents = _render(values_file)
                 identities = {_identity(document) for document in documents}
-                self.assertIn(("NetworkPolicy", "default-deny-platform"), identities)
-                self.assertIn(("NetworkPolicy", "default-deny-jobs"), identities)
+                by_identity = {_identity(document): document for document in documents}
+                for name in ("default-deny-platform", "default-deny-jobs", "plugin-deny-all"):
+                    self.assertIn(("NetworkPolicy", name), identities)
+                    policy = by_identity[("NetworkPolicy", name)]["spec"]
+                    self.assertEqual(policy["podSelector"], {})
+                    self.assertEqual(set(policy["policyTypes"]), {"Ingress", "Egress"})
+                    self.assertEqual(policy.get("ingress", []), [])
+                    self.assertEqual(policy.get("egress", []), [])
                 deployments = [
                     doc for doc in documents if doc.get("kind") == "Deployment"
                 ]
@@ -401,7 +736,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
                     )
 
         # AWS/neutral profiles (gcpAccessNodePool false) never acquire the GCP label.
-        for profile in ("aws-dev", "aws-proof", "aws-prod"):
+        for profile in ("aws-dev", "aws-prod"):
             with self.subTest(profile=profile):
                 _, documents = _render(VALUES_FILES[profile])
                 for dialer in ("portal-web", "guacd"):

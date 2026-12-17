@@ -20,29 +20,25 @@ Reproducible AMI builds for Shifter range instances.
 | Kali | `kali.pkr.hcl` | Kali Linux with pentesting tools, sshpass, Caldera, Claude Code |
 | Ubuntu | `ubuntu.pkr.hcl` | Ubuntu 22.04 victim with Apache, MySQL, Docker, Claude Code |
 | Windows | `windows.pkr.hcl` | Windows Server 2022 with XAMPP, IIS, OpenSSH, Claude Code |
-| Polaris DC | `polaris-dc.pkr.hcl` | Pre-promoted BOREAS.LOCAL Windows domain controller (WinRM) |
-| Polaris VM | `polaris-vm.pkr.hcl` | 17-container polaris scenario host (scenario, SSM) |
 
-### Scenario AMIs (SSM communicator)
-
-`polaris-vm.pkr.hcl` bakes a full Docker Compose stack and differs from the base
-images: it connects over the **no-inbound AWS Session
-Manager SSH tunnel** (no public IP, no inbound SG rule), bake an **encrypted
-root volume**, and is baked with its stack **running** so a range launch is a
-boot plus container auto-start. It is dispatched through the shared
-`.github/workflows/packer.yml` (`ami_type=polaris-vm`), whose
-`bake-scenario` job adds an encryption check and a fresh-boot golden-verify
-before publishing `/shifter/ami/<key>`. The operator supplies an isolated bake
-subnet, a no-inbound security group, and an SSM-enabled builder instance profile
-as workflow inputs, plus the S3 build tarball. Provisioner bodies live in
-`scripts/polaris/`, and the runner-side verify helpers in `scripts/bake/`.
-Migrated from the hand-rolled SSM bake workflows in #1469.
+Private scenario images and their build recipes are supplied by pack authors.
+Core image workflows build the base images listed above.
 
 ## Quick Start
 
 ```bash
-# Initialize Packer plugins
-packer init .
+# Install the plugin versions in ../packer-plugins.lock from hash-checked
+# archives (Linux x86_64). Do not run `packer init`: it skips the hash check.
+bash scripts/bake/install-packer-plugins.sh
+
+# Windows and DC builds: make a one-build WinRM CA and certificate for the EC2
+# public DNS names of the build region (us-east-1 uses *.compute-1.amazonaws.com).
+export PKR_VAR_winrm_bootstrap_password="$(openssl rand -base64 24)"
+WINRM_TLS_PFX_PASSWORD="${PKR_VAR_winrm_bootstrap_password}" \
+  bash scripts/bake/winrm-tls.sh "${HOME}/.cache/winrm-tls" '*.us-east-2.compute.amazonaws.com'
+export PKR_VAR_winrm_tls_pfx="$(cat "${HOME}/.cache/winrm-tls/winrm.pfx.b64")"
+# Packer verifies the guest's WinRM certificate against this bundle.
+export SSL_CERT_FILE="${HOME}/.cache/winrm-tls/trust.pem"
 
 # Validate template (requires var-file - no defaults)
 packer validate -var-file=dev.pkrvars.hcl .
@@ -56,7 +52,7 @@ AWS_PROFILE=<dev account profile> packer build -var-file=dev.pkrvars.hcl .
 After a successful build:
 1. AMI ID is printed to console
 2. Manifest written to `{ami_type}-manifest.json` (for example, `kali-manifest.json`, `ubuntu-manifest.json`)
-3. SSM Parameter `/shifter/ami/{ami_type}` updated by GitHub Actions
+3. The operator records the AMI ID in the deployment bundle's `range-images.json`. The range Terraform root writes it to the SSM parameter `/shifter/ami/{ami_type}` (ADR-073).
 
 ## Kali AMI Contents
 
@@ -81,8 +77,8 @@ After a successful build:
 - Start: `start-caldera` → http://localhost:8888 (red/admin)
 
 **Claude Code:**
-- `@anthropic-ai/claude-code`
-- Pre-configured for AWS Bedrock
+- Bedrock configuration only; the binary is never baked. Scenarios declare it as
+  an artifact feature and Shifter delivers it at range realization (ADR-034-R11).
 
 ## Ubuntu AMI Contents
 
@@ -91,7 +87,7 @@ After a successful build:
 - SSM Agent
 
 **Services (running on boot):**
-- Apache 2.4 with mod_php
+- Apache 2.4 with mod_php. `scripts/ubuntu/php-security-floor.sh` fails the build when a php8.1 package is below `8.1.2-1ubuntu2.28`, held, or not configured, or when Apache does not load PHP (#2556). The AWS verifier runs the same check on the booted candidate before it updates the SSM pointer. The GCP qualification workflow runs it on the booted candidate before promotion.
 - MySQL 8.0
 - Docker
 - OpenSSH Server
@@ -107,12 +103,12 @@ After a successful build:
 **Development:**
 - build-essential (gcc, g++, make)
 - Python 3, pip, venv
-- Node.js 20.x, npm
+- Node.js 24.x, npm
 - Git, curl, nano, netcat
 
 **Claude Code:**
-- `@anthropic-ai/claude-code`
-- Pre-configured for AWS Bedrock
+- Bedrock configuration only; the binary is never baked. Scenarios declare it as
+  an artifact feature and Shifter delivers it at range realization (ADR-034-R11).
 
 ## Windows AMI Contents
 
@@ -122,14 +118,14 @@ After a successful build:
 - WinRM enabled for remote management
 
 **Services:**
-- XAMPP (Apache 2.4, MySQL, PHP)
+- XAMPP (Apache 2.4, MySQL, PHP). The build replaces the bundled PHP directory with the official PHP 8.2.35 Thread Safe build, verified by SHA-256, and keeps XAMPP's `php.ini`. It fails when PHP is below the security floor, does not start cleanly, or does not load in Apache. The AWS candidate verifier checks the floor again on the booted image (#2556).
 - IIS with management tools
 - FTP Server
 - OpenSSH Server
 
 **Development:**
 - Python 3.12
-- Node.js 20.x, npm
+- Node.js 24.x, npm
 - Git
 
 **Claude Code:**
@@ -189,7 +185,7 @@ https://aws.amazon.com/marketplace/pp/prodview-fznsw3f7mq7to
 
 Ensure:
 - Security group allows SSH from your IP
-- Instance has public IP (default VPC) or you're using a bastion
+- Instance has public IP (default VPC) or you are using a bastion
 
 ### Build fails partway through
 
@@ -198,15 +194,15 @@ Check the EC2 console - Packer may leave a running instance. Terminate it manual
 ### Ubuntu desktop package failures
 
 The Ubuntu image intentionally installs minimal XFCE components with
-`--no-install-recommends`. Avoid replacing this with `xfce4-goodies` unless
-the added packages are tested in an EC2 bake; that dependency chain can pull
-hardware/peripheral package postinst scripts that fail under Packer.
+`--no-install-recommends`. Use `xfce4-goodies` only after an EC2 bake test. Its dependencies can introduce hardware/peripheral package post-install scripts that fail under Packer.
 
 ### Windows WinRM connection timeout
 
 Ensure:
-- Security group allows WinRM (port 5985) from your IP
-- Instance has public IP
+- Security group allows WinRM over HTTPS (port 5986) from your IP
+- Instance has public IP and a public DNS name
+- `SSL_CERT_FILE` names the `trust.pem` of the same `winrm-tls.sh` run as `PKR_VAR_winrm_tls_pfx`
+- The certificate names the public DNS names of the build region
 - User data script ran successfully (check EC2 console logs)
 
 ### Windows sysprep fails

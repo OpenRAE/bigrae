@@ -30,21 +30,22 @@ TEST_DJANGO_SECRET_KEY ?= shifter-local-make-test-key
 # collectstatic and pytest identical and self-contained.
 PLATFORM_ENV := TESTING=1 DJANGO_DEBUG=true TEST_DB_BACKEND=sqlite DJANGO_SECRET_KEY=$(TEST_DJANGO_SECRET_KEY)
 
-# Canonical repository for the `dev` -> `main` promotion PR. This checkout is a
-# fork of PaloAltoNetworks/shifter and carries a second `panw` remote, so an
-# unpinned `gh pr create` resolves its base repository to the fork parent and
-# would open the promotion PR against the upstream OSS repo. `.gc/plan-rules.md`
-# makes this value canonical regardless of remote configuration; `scripts/ami.sh`
-# pins the same way. Overridable only to target a different fork -- base, head,
-# title, and body are fixed because fixing them is the point of the target.
-DEVMAIN_REPO ?= Brad-Edwards/shifter
+# Target repository for the `dev` -> `main` promotion PR (ADR-069 rule 4). A
+# clone can have an upstream remote. Then an unpinned `gh pr create` selects the
+# fork parent as the base repository and opens the PR against the upstream
+# project. The default is the clone's gh default repository. Make expands it only
+# when `devmain` runs, and `devmain` stops when it is empty. Set
+# DEVMAIN_REPO=<owner>/<repo> to override it. Base,
+# head, title, and body are fixed because fixing them is the point of the target.
+DEVMAIN_REPO ?= $(shell gh repo set-default --view)
 DEVMAIN_TITLE := chore(main): promote dev
 DEVMAIN_BODY := Promotes dev to main. Merge this PR with a merge commit. Do not squash it: squashing collapses the Conventional Commit subjects release-please reads on main, so the release PR loses this release's version bump and CHANGELOG section. See docs/DEVELOPMENT_WORKFLOW.md.
 
 .DEFAULT_GOAL := help
 .PHONY: help test test-platform test-platform-postgres test-platform-redis \
         test-provisioner test-packer test-installation test-bootstrap \
-        test-check-layer-imports test-js test-platform-e2e test-platform-a11y test-adr-guard policy devmain
+        test-js test-spa test-mcp test-platform-e2e test-platform-a11y \
+        test-adr-guard policy devmain
 
 help: ## Show this help
 	@echo "Shifter developer entrypoint. Test targets reproduce CI from a clean"
@@ -52,18 +53,25 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
 
-test: test-platform test-provisioner test-packer test-installation test-bootstrap test-check-layer-imports test-charts test-js test-adr-guard ## Run every no-service (SQLite/pure-Python/JS) lane
+test: test-platform test-adapter-sdk test-provisioner test-packer test-installation test-bootstrap test-charts test-spa test-mcp test-adr-guard ## Run the no-service lanes marked in docs/dev/testing.md
 
-test-platform: ## Platform fast lane (SQLite; sole coverage publisher)
+.PHONY: test-adapter-sdk
+test-adapter-sdk: ## Independent adapter contract and packaging checks
+	cd shifter/shifter_adapter_sdk && uv sync --frozen --all-extras && uv run --all-extras pytest tests/ && uv build --out-dir dist
+
+test-platform: ## Platform fast local lane (SQLite; CI runs the PostgreSQL lane)
 	cd shifter/shifter_platform && uv sync --group dev && \
 	  $(PLATFORM_ENV) uv run python manage.py collectstatic --noinput && \
-	  $(PLATFORM_ENV) uv run pytest tests/ -m "not redis and not postgres" --cov
+	  $(PLATFORM_ENV) uv run pytest tests/ -m "not redis and not postgres and not apiserver" --cov
 
-test-platform-postgres: ## Platform PostgreSQL semantics lane (needs a Postgres service on :5432)
+# Mirrors the sharded `shifter-platform-tests` CI job, including collectstatic.
+POSTGRES_ENV := TESTING=1 DJANGO_DEBUG=true TEST_DB_BACKEND=postgres DJANGO_SECRET_KEY=$(TEST_DJANGO_SECRET_KEY) \
+  DB_HOST=localhost DB_PORT=5432 DB_NAME=shifter DB_USER=test DB_PASSWORD=test
+
+test-platform-postgres: ## Platform CI lane: PostgreSQL suite and coverage floor (needs Postgres on :5432)
 	cd shifter/shifter_platform && uv sync --group dev && \
-	  TESTING=1 DJANGO_DEBUG=true TEST_DB_BACKEND=postgres DJANGO_SECRET_KEY=$(TEST_DJANGO_SECRET_KEY) \
-	  DB_HOST=localhost DB_PORT=5432 DB_NAME=shifter DB_USER=test DB_PASSWORD=test \
-	  uv run pytest tests/ -m "not redis"
+	  $(POSTGRES_ENV) uv run python manage.py collectstatic --noinput && \
+	  $(POSTGRES_ENV) uv run pytest tests/ -m "not redis and not openfga and not apiserver" --cov
 
 test-platform-redis: ## Platform Redis channel-layer integration lane (needs a Redis service on :6379)
 	cd shifter/shifter_platform && uv sync --group dev && \
@@ -74,8 +82,9 @@ test-platform-redis: ## Platform Redis channel-layer integration lane (needs a R
 test-provisioner: ## Engine provisioner suite
 	cd shifter/engine/provisioner && uv sync --group dev && TESTING=1 uv run pytest tests/ --cov
 
-test-packer: ## Packer helper suite (no coverage: Packer HCL, not owned production Python)
-	cd shifter/packer && uv sync --group dev && uv run pytest tests/
+# Mirrors the `packer-tests` CI job. The package configures its coverage floor.
+test-packer: ## Packer helper suite with coverage
+	cd shifter/packer && uv sync --group dev && uv run --with pytest-cov pytest tests/ --cov
 
 test-installation: ## Installation CLI suite
 	cd shifter/installation && uv sync --group dev && uv run pytest tests/ --cov
@@ -83,74 +92,118 @@ test-installation: ## Installation CLI suite
 test-bootstrap: ## Bootstrap deployment-scripts suite
 	cd scripts/bootstrap && uv sync --group dev && uv run pytest tests/ --cov
 
-test-check-layer-imports: ## Layer-import checker suite
-	cd scripts/check_layer_imports && uv sync --group dev && uv run pytest tests/ --cov
-
 # Mirrors the `chart-tests` CI job. No --cov: the suite validates rendered Helm
 # YAML (schema, ALB edge, GCP byte contract), not owned production Python, so a
-# coverage number would only measure the tests covering themselves (cf. the
-# packer lane). Requires helm on PATH (as the helm-lint pre-commit hook does).
+# coverage number would only measure the tests covering themselves. Requires
+# helm on PATH (as the helm-lint pre-commit hook does).
 test-charts: ## Helm chart contract suite (renders every backend profile)
-	uv run --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
+	uv run --no-project --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
 
-test-js: ## Platform JavaScript (Jest) suite with coverage
-	cd shifter/shifter_platform && npm ci && npm run test:coverage
+test-js: test-spa ## Platform JavaScript and SPA suite with coverage
 
-# Authenticated SPA E2E (#1526). Builds the real Django-hosted SPA, migrates and
-# seeds a hermetic SQLite stack, and drives Playwright journeys through normal
-# session/CSRF. Mirrors the `shifter-platform-e2e` CI job (which uses PostgreSQL).
-# LOCAL_PROVISIONER/ENGINE_TASK_* stay unset, so range launch enqueues nothing
-# and no cloud is contacted. Requires a Chromium build (installed below).
+# Mirrors the `shifter-platform-spa` CI job. The SPA package owns its lint rules,
+# Vitest coverage floors, and build; this target only runs them.
+test-spa: ## Platform JS/CSS lint, React SPA typecheck, Vitest coverage, and production build
+	cd shifter/shifter_platform/frontend && npm ci && npm run lint && npm run lint:css && npm run typecheck && \
+	  npm run test:coverage && npm run build
+
+# Mirrors the `mcp-lint` and `mcp-tests` CI jobs. The MCP packages are one npm
+# workspace; its root lints every member and runs each member's tests.
+test-mcp: ## MCP server packages: zero-warning lint and node:test suites
+	cd mcp && npm ci && npm run lint && npm test
+
+# Authenticated SPA E2E (#1526). Builds the real Django-hosted SPA. The
+# `run_openfga_integration.sh --browser` harness starts a job-local PostgreSQL
+# and OpenFGA server in Docker, migrates, seeds, and runs the Playwright
+# journeys through normal session/CSRF. The seeds need the OpenFGA provider.
+# Mirrors the `shifter-platform-e2e` CI job. LOCAL_PROVISIONER/ENGINE_TASK_* stay
+# unset, so range launch enqueues nothing and no cloud is contacted. Requires
+# Docker and a Chromium build (installed below).
 test-platform-e2e: ## Authenticated SPA E2E (Playwright) against the hermetic Django-hosted SPA
 	cd shifter/shifter_platform && uv sync --group dev && \
 	  (cd frontend && npm ci && npm run build) && \
-	  rm -f db.sqlite3 && \
 	  $(PLATFORM_ENV) uv run python manage.py collectstatic --noinput && \
-	  $(PLATFORM_ENV) uv run python manage.py migrate --noinput && \
-	  $(PLATFORM_ENV) uv run python manage.py seed_e2e && \
-	  cd frontend && npx playwright install chromium && \
-	  ( $(PLATFORM_ENV) npm run test:e2e; status=$$?; rm -f ../db.sqlite3; exit $$status )
+	  (cd frontend && npx playwright install chromium) && \
+	  ./scripts/run_openfga_integration.sh --browser npm run test:e2e
 
 # Browser accessibility scans (#1526, ADR-055). Same hermetic stack as the E2E
 # target; runs the @axe-core/playwright surface matrix. Mirrors the deploy.yml
-# `Accessibility` PR Gate job (which uses PostgreSQL).
+# `Accessibility` PR Gate job.
 test-platform-a11y: ## Browser accessibility (Playwright + axe) against the hermetic Django-hosted SPA
 	cd shifter/shifter_platform && uv sync --group dev && \
 	  (cd frontend && npm ci && npm run build) && \
-	  rm -f db.sqlite3 && \
 	  $(PLATFORM_ENV) uv run python manage.py collectstatic --noinput && \
-	  $(PLATFORM_ENV) uv run python manage.py migrate --noinput && \
-	  $(PLATFORM_ENV) uv run python manage.py seed_e2e && \
-	  cd frontend && npx playwright install chromium && \
-	  ( $(PLATFORM_ENV) npm run test:e2e:a11y; status=$$?; rm -f ../db.sqlite3; exit $$status )
+	  (cd frontend && npx playwright install chromium) && \
+	  ./scripts/run_openfga_integration.sh --browser npm run test:e2e:a11y
 
 # Mirrors the `adr-guard-tests` CI job, including its pinned interpreter and
 # pyyaml, so the guard suite runs from a clean checkout the same way. CI selects
 # that job from the `adr_guard` quality unit, whose paths exclude the Makefile,
 # so this lane is the only route a Makefile-only change has to it.
 test-adr-guard: ## Repository-guard suite (adr_guard checks, quality ownership, workflow gating, make targets)
-	uv run --python 3.11 --with 'pyyaml==6.0.2' --with coverage \
+	uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' --with coverage \
 	  coverage run --source=scripts/adr_guard --omit='scripts/adr_guard/tests/*' \
 	    -m unittest discover -s scripts/adr_guard/tests -p 'test_*.py'
-	uv run --python 3.11 --with coverage coverage xml -o scripts/adr_guard/coverage.xml
+	uv run --no-project --python 3.11 --with coverage coverage xml -o scripts/adr_guard/coverage.xml
+
+DOC_TOOLS_DIR := .tools/doc-tools/0.1.0
+VALE_BIN := .tools/vale/current/vale
+export DOCS_BASE ?= origin/dev
+
+.PHONY: docs-tools docs-changed docs-required docs-report docs-build
+docs-tools: ## Install and verify the pinned documentation tools and styles (Linux x64)
+	bash tools/install-vale.sh --docs
+
+docs-changed docs-required docs-report: SHELL := /bin/bash
+
+docs-changed: ## Check Markdown committed since DOCS_BASE; authoring uses explicit paths
+	@set -euo pipefail; \
+	selected="$$(mktemp)"; trap 'rm -f "$$selected"' EXIT; \
+	git diff --name-only --diff-filter=ACMRT -z "$${DOCS_BASE}...HEAD" -- '*.md' > "$$selected"; \
+	mapfile -d '' -t files < "$$selected"; \
+	if [ "$${#files[@]}" -eq 0 ]; then echo 'No changed Markdown files.'; exit 0; fi; \
+	files=("$${files[@]/#/./}"); \
+	$(VALE_BIN) "$${files[@]}"
+
+docs-required: ## Enforce Vale and STE on the rewritten-page list
+	@set -euo pipefail; \
+	mapfile -t files < .ste-required.txt; \
+	if [ "$${#files[@]}" -eq 0 ]; then echo 'The rewritten-page list is empty.' >&2; exit 2; fi; \
+	for file in "$${files[@]}"; do \
+	  if [[ "$$file" != *.md || ! -f "./$$file" ]]; then echo "Invalid rewritten page: $$file" >&2; exit 2; fi; \
+	done; \
+	files=("$${files[@]/#/./}"); \
+	$(VALE_BIN) "$${files[@]}"; \
+	bash $(DOC_TOOLS_DIR)/tools/ste-lint.sh "$${files[@]}"
+
+docs-report: ## CI migration report; findings are advisory, tool errors still fail
+	@set -euo pipefail; \
+	selected="$$(mktemp)"; trap 'rm -f "$$selected"' EXIT; \
+	git ls-files -z -- '*.md' \
+	  ':!:CHANGELOG.md' ':!:shifter/engine/provisioner/CHANGELOG.md' \
+	  ':!:CODE_OF_CONDUCT.md' > "$$selected"; \
+	mapfile -d '' -t files < "$$selected"; \
+	if [ "$${#files[@]}" -eq 0 ]; then echo 'No maintained Markdown files.' >&2; exit 2; fi; \
+	files=("$${files[@]/#/./}"); \
+	$(VALE_BIN) --no-exit "$${files[@]}" | tail -n 1; \
+	bash $(DOC_TOOLS_DIR)/tools/ste-lint.sh --fail-over -1 --summary "$${files[@]}"
+
+docs-build: ## Build the existing public documentation site without publishing
+	mkdocs build --strict
 
 policy: ## Run repository architecture, import, diff, and changed-doc policy
 	python3 scripts/adr_guard/adr_guard.py --all --level ci
 	cd shifter/shifter_platform && uv run lint-imports --config ../../.importlinter
+	cd shifter/packer && uv run lint-imports
 	git diff --check
-	@if ! command -v vale >/dev/null 2>&1 && [ ! -x .tools/vale/current/vale ]; then \
-	  bash tools/install-vale.sh; \
-	fi
-	@vale_bin="$$(command -v vale 2>/dev/null || true)"; \
-	if [ -z "$$vale_bin" ]; then vale_bin=".tools/vale/current/vale"; fi; \
-	git diff --name-only --diff-filter=d -z origin/dev...HEAD -- '*.md' | \
-	  xargs -0 -r "$$vale_bin"
+	$(MAKE) docs-tools docs-changed
 
 # Not silenced with `@`: this is the one target that mutates the remote, so the
 # operator sees the exact command before it runs. `gh` owns authentication,
 # branch validation, and duplicate-PR rejection; its nonzero exit and stderr
-# propagate unchanged.
+# propagate unchanged. `$(or ...)` expands DEVMAIN_REPO once and stops make
+# before any command runs when no target repository is set.
 devmain: ## Open the dev -> main promotion PR on GitHub (merge it, never squash)
-	gh pr create --repo "$(DEVMAIN_REPO)" --base main --head dev \
+	gh pr create --repo "$(or $(DEVMAIN_REPO),$(error devmain: no target repository. Run gh repo set-default <owner>/<repo> or set DEVMAIN_REPO=<owner>/<repo>))" --base main --head dev \
 	  --title "$(DEVMAIN_TITLE)" \
 	  --body "$(DEVMAIN_BODY)"

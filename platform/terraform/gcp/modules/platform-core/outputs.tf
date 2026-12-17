@@ -63,11 +63,6 @@ output "gke_nodes_cidr" {
   value       = var.gke_subnet_cidr
 }
 
-output "gke_subnetwork_name" {
-  description = "Name of the GKE subnetwork."
-  value       = module.portal_vpc.gke_subnetwork_name
-}
-
 output "gke_cluster_name" {
   description = "Name of the GKE cluster."
   value       = module.portal_gke.gke_cluster_name
@@ -76,6 +71,11 @@ output "gke_cluster_name" {
 output "gke_cluster_location" {
   description = "Location of the GKE cluster."
   value       = module.portal_gke.gke_cluster_location
+}
+
+output "gke_access_node_pool_name" {
+  description = "Name of the access node pool. Input to the event-capacity drift check."
+  value       = module.portal_gke.gke_access_node_pool_name
 }
 
 output "artifact_registry_repositories" {
@@ -93,9 +93,9 @@ output "assets_bucket_name" {
   value       = module.portal_gcs.assets_bucket_name
 }
 
-output "audit_logs_bucket_name" {
-  description = "Terminal GCS access-log sink for deployment-owned buckets."
-  value       = module.portal_gcs.audit_logs_bucket_name
+output "storage_cmek_buckets" {
+  description = "Customer-managed key of each platform bucket (#2564)."
+  value       = module.portal_gcs.storage_cmek_buckets
 }
 
 output "terraform_state_bucket_name" {
@@ -189,24 +189,14 @@ output "workload_service_accounts" {
   value       = module.portal_iam.workload_service_accounts
 }
 
-output "node_service_account_email" {
-  description = "Service account email for GKE nodes."
-  value       = module.portal_iam.node_service_account_email
+output "guacamole_controller_identity" {
+  description = "Public immutable identity of the browser gateway controller."
+  value       = module.portal_iam.guacamole_controller_identity
 }
 
 output "range_host_service_account_email" {
   description = "Email of the GCE range host service account, attached only to hosts that need cloud APIs."
   value       = module.portal_iam.range_host_service_account_email
-}
-
-output "range_vertex_service_account_email" {
-  description = "Email of the GCE range Vertex service account (per-range key minting)."
-  value       = module.portal_iam.range_vertex_service_account_email
-}
-
-output "workload_identity_pool" {
-  description = "GKE Workload Identity pool."
-  value       = module.portal_gke.workload_identity_pool
 }
 
 output "control_plane_database" {
@@ -222,4 +212,34 @@ output "control_plane_cache" {
 output "guacamole_database" {
   description = "Guacamole database connection metadata."
   value       = module.portal_cloud_sql.guacamole_database
+}
+output "shared_service_capacity_profile" {
+  description = "Applied immutable shared-service capacity profile identity."
+  value       = var.shared_service_capacity_profile
+}
+
+output "openvpn_pool" {
+  description = "Shared participant OpenVPN pool wiring (#2480); null when the pool is not deployed."
+  value = var.openvpn_pool_enabled ? {
+    endpoint              = module.vpn_pool[0].endpoint
+    subnet_cidr           = module.vpn_pool[0].subnet_cidr
+    service_account_email = module.vpn_pool[0].service_account_email
+    service_account_id    = module.vpn_pool[0].service_account_id
+    control_audience      = module.vpn_pool[0].control_audience
+    issuer_secret         = module.vpn_pool[0].issuer_secret
+    server_secret         = module.vpn_pool[0].server_secret
+    release_secret        = module.vpn_pool[0].release_secret
+    image_root            = module.vpn_pool[0].image_root
+    instance_group        = module.vpn_pool[0].instance_group
+    backend_service       = module.vpn_pool[0].backend_service
+    region                = var.region
+  } : null
+}
+
+output "range_telemetry_terraform_resources" {
+  description = "#2535: Terraform-owned subnets and NAT routers on the range VPC. The deploy telemetry readback fails on a logging mismatch here; provisioner-owned range resources report drift until reprovisioned."
+  value = {
+    subnetworks = [for pool in module.vpn_pool : pool.subnetwork_name]
+    nat_routers = concat(module.range_vpc.bridge_nat_router_names, [for pool in module.vpn_pool : pool.nat_router_name])
+  }
 }

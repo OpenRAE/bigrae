@@ -9,13 +9,13 @@ import pytest
 import yaml
 
 from executors.base import CommandResult
-from raes_operating_system import observe_operating_systems, validate_operating_systems
-from raes_plan import RaesPlan, RaesPlanNode
+from realization.guest.operating_system import observe_operating_systems, validate_operating_systems
+from realization.plan.reader import RaesPlan, RaesPlanNode
 
 
 def _plan():
     return RaesPlan(
-        raes_version="3.5.0",
+        raes_version="10.6.0",
         nodes=(RaesPlanNode("provision.node.web", "web", "linux", 2, ()),),
         networks=(),
     )
@@ -87,7 +87,7 @@ def test_observed_os_mismatch_cannot_satisfy_the_authored_version():
 def test_windows_identity_requires_agreeing_product_and_release(product, kernel, caption, expected):
     import json
 
-    from raes_operating_system import _windows_identity
+    from realization.guest.operating_system import _windows_identity
 
     output = json.dumps({"family": "windows", "product_type": product, "version": kernel, "caption": caption})
     if expected is None:
@@ -98,7 +98,7 @@ def test_windows_identity_requires_agreeing_product_and_release(product, kernel,
 
 
 def test_standard_linux_versions_and_namespaced_rolling_channel_keep_their_semantics():
-    from raes_operating_system import _linux_identity
+    from realization.guest.operating_system import _linux_identity
 
     assert _linux_identity("ID=ubuntu\nVERSION_ID=22.04\n")["version"] == "22.04"
     assert _linux_identity("ID=kali\nVERSION_ID=2026.3\nVERSION_CODENAME=kali-rolling\n")["version"] == "rolling"
@@ -107,8 +107,8 @@ def test_standard_linux_versions_and_namespaced_rolling_channel_keep_their_seman
 @pytest.mark.parametrize("version, accepted", [("3.19", True), ("3.19.9", True), ("3.20.1", False)])
 def test_shipped_alpine_release_accepts_its_patch_versions_only(version, accepted):
     source = (
-        Path(__file__).resolve().parents[4]
-        / "scenario-dev/shifter-raes-validation/sdl/shifter-raes-validation.sdl.yaml"
+        Path(__file__).resolve().parents[3]
+        / "environment-packs/shifter-raes-validation/sdl/shifter-raes-validation.sdl.yaml"
     )
     declared = yaml.safe_load(source.read_text())["nodes"]["web"]
     plan = _plan()
@@ -135,7 +135,7 @@ def test_shipped_alpine_release_accepts_its_patch_versions_only(version, accepte
 
 @pytest.mark.parametrize("version", ["3", "3.19-rc1", "3.19.9.extra", "03.19.9", "3.019.9"])
 def test_namespaced_alpine_release_rejects_malformed_versions(version):
-    from raes_operating_system import _linux_identity
+    from realization.guest.operating_system import _linux_identity
 
     with pytest.raises(ValueError, match="operating-system"):
         _linux_identity(f"ID=alpine\nVERSION_ID={version}\n")

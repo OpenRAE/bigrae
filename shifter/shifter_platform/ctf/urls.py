@@ -7,12 +7,17 @@ remains reachable below ``/ctf/``.
 
 from django.urls import path, re_path
 
-from ctf import views
+from ctf import public_views, views
 from shared.spa_host import platform_spa_host
 
 app_name = "ctf"
 
 urlpatterns = [
+    path(
+        "public/events/<uuid:event_id>/",
+        public_views.public_event_registration,
+        name="public_event_registration",
+    ),
     path("", platform_spa_host, name="participant_dashboard"),
     path("login/", views.ctf_login, name="ctf_login"),
     path("change-password/", views.ctf_change_password, name="ctf_change_password"),
@@ -22,10 +27,13 @@ urlpatterns = [
     path("range/", platform_spa_host, name="participant_range"),
     path("terminal/", platform_spa_host, name="participant_terminal"),
     path("scoreboard/", platform_spa_host, name="scoreboard"),
+    path("individual-scoreboard/", platform_spa_host, name="individual_scoreboard"),
+    path("team-scoreboard/", platform_spa_host, name="team_scoreboard"),
     path("participants/<uuid:participant_id>/solves/", platform_spa_host, name="participant_solve_history"),
     path("team/", platform_spa_host, name="participant_team"),
     path("team/join/", platform_spa_host, name="team_join"),
     path("help/", platform_spa_host, name="ctf_help"),
+    path("inbox/", platform_spa_host, name="participant_inbox"),
     path("admin/", platform_spa_host, name="admin_dashboard"),
     path("admin/events/", platform_spa_host, name="admin_event_list"),
     path("admin/events/create/", platform_spa_host, name="admin_event_create"),
@@ -51,10 +59,17 @@ urlpatterns = [
     path("admin/brackets/<uuid:bracket_id>/edit/", platform_spa_host, name="admin_bracket_edit"),
     path("admin/brackets/<uuid:bracket_id>/delete/", platform_spa_host, name="admin_bracket_delete"),
     path("admin/events/<uuid:event_id>/ranges/", platform_spa_host, name="admin_range_list"),
+    path("admin/events/<uuid:event_id>/alerts/", platform_spa_host, name="admin_event_alerts"),
     path("admin/events/<uuid:event_id>/notifications/", platform_spa_host, name="admin_notification_list"),
     path("admin/events/<uuid:event_id>/notifications/create/", platform_spa_host, name="admin_notification_create"),
-    path("admin/events/<uuid:event_id>/email-templates/", platform_spa_host, name="admin_event_email_templates"),
     path("admin/events/<uuid:event_id>/analytics/", platform_spa_host, name="admin_analytics"),
+    path("admin/events/<uuid:event_id>/submissions/", platform_spa_host, name="admin_event_submissions"),
+    path("admin/communications/", platform_spa_host, name="admin_communications"),
+    path("admin/communications/<uuid:campaign_id>/", platform_spa_host, name="admin_communication_detail"),
     path("admin/challenges/<uuid:challenge_id>/upload/", platform_spa_host, name="admin_challenge_file_upload"),
-    re_path(r"^(?!api/|login/|change-password/).*$", platform_spa_host),
+    # Server-rendered routes below /ctf/ must never be captured by the SPA
+    # catch-all, with OR without a trailing slash. Excluding the no-slash form
+    # too lets Django's APPEND_SLASH 301-redirect e.g. /ctf/login -> /ctf/login/
+    # instead of silently serving the SPA shell at the unslashed path.
+    re_path(r"^(?!api/|login(?:/|$)|change-password(?:/|$)).*$", platform_spa_host),
 ]

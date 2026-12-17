@@ -12,7 +12,6 @@ unconfigured so dispatch is a no-op needing no boundary mock. The cyberscript
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from raes_contracts.planning import PlannedResource, ProvisioningPlan, RuntimeDomain
 
 from engine.models import RaesContentDeliveryBinding, Range
@@ -41,8 +40,6 @@ def _create_raes_range(**kwargs):
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
 
 def make_compiled_plan() -> dict:
     """Serialize a small real RAES ProvisioningPlan (1 network + 1 node)."""
@@ -67,11 +64,6 @@ def make_compiled_plan() -> dict:
     )
     plan = ProvisioningPlan(resources={network.address: network, node.address: node})
     return serialize_provisioning_plan(plan)
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="raes-range@example.com", email="raes-range@example.com")
 
 
 class TestCreateRaesRange:
@@ -323,3 +315,25 @@ class TestArtifactBindingPersistence:
 # longer exists: dispatch enqueues a launch intent and the drainer owns
 # provider-dispatch failure (DLQ -> FAILED), covered by
 # tests/engine/test_provisioner_launch_outbox.py (ADR-043-R2, #1833).
+
+
+def test_ec2_allowlist_denied_before_engine_request_or_dispatch(user, monkeypatch):
+    from unittest.mock import Mock
+
+    from engine.models import Request
+    from engine.services._common import EngineError
+    from shared.range_instantiation_policy import InstantiationPurpose, evaluate_range_backend_admission
+
+    dispatch = Mock(return_value=None)
+    monkeypatch.setattr("engine.services._raes_range.start_raes_range_provisioning", dispatch)
+    request_id = uuid4()
+    with pytest.raises(EngineError, match="allowlist"):
+        _create_raes_range(
+            request_id=request_id,
+            user_id=user.id,
+            compiled_plan=make_compiled_plan(),
+            backend_admission=evaluate_range_backend_admission("ec2", InstantiationPurpose.LIVE_FIRE),
+            egress_mode="allowlist",
+        )
+    assert not Request.objects.filter(request_id=request_id).exists()
+    dispatch.assert_not_called()

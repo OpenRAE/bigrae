@@ -4,11 +4,119 @@ from __future__ import annotations
 
 from django.urls import path
 
-from ctf.api import organizer, participant_views, team_views, views
+from ctf.api import communication_inbox, organizer, participant_views, principal_participants, team_views, views
+from ctf.api.organizer import communication
 
 app_name = "ctf"
 
 urlpatterns = [
+    path("teams/<uuid:team_id>/captain/", organizer.TeamCaptainView.as_view(), name="api_organizer_team_captain"),
+    path(
+        "events/<uuid:event_id>/principal-participants/",
+        principal_participants.PrincipalParticipantAdmissionView.as_view(),
+        name="api_principal_participant_admission",
+    ),
+    path(
+        "me/events/<uuid:event_id>/participant/",
+        principal_participants.PrincipalParticipantCurrentEventView.as_view(),
+        name="api_principal_participant_current_event",
+    ),
+    path(
+        "me/events/<uuid:event_id>/communications/",
+        communication_inbox.CommunicationInboxView.as_view(),
+        name="api_communication_inbox",
+    ),
+    path(
+        "me/events/<uuid:event_id>/communications/<uuid:snapshot_id>/",
+        communication_inbox.CommunicationInboxDetailView.as_view(),
+        name="api_communication_inbox_detail",
+    ),
+    path(
+        "me/events/<uuid:event_id>/communications/<uuid:snapshot_id>/read/",
+        communication_inbox.CommunicationReadView.as_view(),
+        name="api_communication_read",
+    ),
+    path(
+        "me/events/<uuid:event_id>/communications/<uuid:snapshot_id>/acknowledge/",
+        communication_inbox.CommunicationAcknowledgeView.as_view(),
+        name="api_communication_acknowledge",
+    ),
+    path(
+        "me/events/<uuid:event_id>/communications/<uuid:snapshot_id>/dismiss/",
+        communication_inbox.CommunicationDismissView.as_view(),
+        name="api_communication_dismiss",
+    ),
+    path(
+        "events/<uuid:event_id>/organizer-alerts/",
+        communication_inbox.OrganizerAlertInboxView.as_view(),
+        name="api_organizer_alert_inbox",
+    ),
+    path(
+        "events/<uuid:event_id>/organizer-alerts/<uuid:snapshot_id>/",
+        communication_inbox.OrganizerAlertDetailView.as_view(),
+        name="api_organizer_alert_detail",
+    ),
+    path(
+        "events/<uuid:event_id>/organizer-alerts/<uuid:snapshot_id>/read/",
+        communication_inbox.OrganizerAlertReadView.as_view(),
+        name="api_organizer_alert_read",
+    ),
+    path(
+        "events/<uuid:event_id>/organizer-alerts/<uuid:snapshot_id>/dismiss/",
+        communication_inbox.OrganizerAlertDismissView.as_view(),
+        name="api_organizer_alert_dismiss",
+    ),
+    path("communications/", communication.CommunicationListView.as_view(), name="api_communications"),
+    path(
+        "communications/target-options/",
+        communication.CommunicationTargetOptionsView.as_view(),
+        name="api_communication_target_options",
+    ),
+    path(
+        "communications/targets/",
+        communication.CommunicationTargetsView.as_view(),
+        name="api_communication_targets",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/preview/",
+        communication.CommunicationPreviewView.as_view(),
+        name="api_communication_preview",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/delivery/",
+        communication.CommunicationDeliveryView.as_view(),
+        name="api_communication_delivery",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/recipients/",
+        communication.CommunicationRecipientsView.as_view(),
+        name="api_communication_recipients",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/activity/",
+        communication.CommunicationActivityView.as_view(),
+        name="api_communication_activity",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/",
+        communication.CommunicationDetailView.as_view(),
+        name="api_communication_detail",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/revisions/",
+        communication.CommunicationRevisionView.as_view(),
+        name="api_communication_revision",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/release/",
+        communication.CommunicationReleaseView.as_view(),
+        name="api_communication_release",
+    ),
+    path(
+        "communications/<uuid:campaign_id>/cancel/",
+        communication.CommunicationCancelView.as_view(),
+        name="api_communication_cancel",
+    ),
     # Participant self-reads (typed DRF projections for the SPA workspace).
     path("me/event/", participant_views.ParticipantCurrentEventView.as_view(), name="api_participant_current_event"),
     path("me/challenges/", participant_views.ParticipantChallengeListView.as_view(), name="api_participant_challenges"),
@@ -23,8 +131,12 @@ urlpatterns = [
     path("me/team/leave/", team_views.TeamLeaveView.as_view(), name="api_team_leave"),
     path("me/team/rename/", team_views.TeamRenameView.as_view(), name="api_team_rename"),
     path("me/team/regenerate-code/", team_views.TeamRegenerateCodeView.as_view(), name="api_team_regenerate_code"),
-    path("me/announcements/", participant_views.ParticipantAnnouncementsView.as_view(), name="api_me_announcements"),
     path("me/pages/", participant_views.ParticipantPagesView.as_view(), name="api_me_pages"),
+    path(
+        "me/content-images/",
+        participant_views.ParticipantContentImagesView.as_view(),
+        name="api_me_content_images",
+    ),
     path("me/briefing/", participant_views.ParticipantBriefingView.as_view(), name="api_me_briefing"),
     path("me/profile/", participant_views.ParticipantProfileView.as_view(), name="api_me_profile"),
     path("me/username/", participant_views.ParticipantUsernameSelfView.as_view(), name="api_me_username"),
@@ -47,7 +159,7 @@ urlpatterns = [
         organizer.EventContentRefreshView.as_view(),
         name="api_event_content_refresh",
     ),
-    path("scenarios/", organizer.ScenarioListView.as_view(), name="api_scenarios"),
+    path("scenario-options/", organizer.ScenarioListView.as_view(), name="api_scenarios"),
     path(
         "events/<uuid:event_id>/challenges/",
         organizer.ChallengeListView.as_view(),
@@ -71,11 +183,26 @@ urlpatterns = [
         organizer.RateChallengeView.as_view(),
         name="api_rate_challenge",
     ),
-    path("submissions/", organizer.SubmissionListView.as_view(), name="api_submissions"),
+    path("submissions/", participant_views.SubmissionListView.as_view(), name="api_submissions"),
+    path(
+        "challenges/<uuid:challenge_id>/submissions/",
+        participant_views.ChallengeSubmissionListView.as_view(),
+        name="api_challenge_submissions",
+    ),
     path(
         "events/<uuid:event_id>/participants/",
         organizer.ParticipantListView.as_view(),
         name="api_participant_list",
+    ),
+    path(
+        "events/<uuid:event_id>/registration-requests/",
+        organizer.PublicRegistrationRequestListView.as_view(),
+        name="api_public_registration_request_list",
+    ),
+    path(
+        "registration-requests/<uuid:request_id>/disposition/",
+        organizer.PublicRegistrationDispositionView.as_view(),
+        name="api_public_registration_request_disposition",
     ),
     path(
         "events/<uuid:event_id>/participants/import/",
@@ -96,11 +223,6 @@ urlpatterns = [
         "awards/<uuid:award_id>/delete/",
         organizer.AwardRevokeView.as_view(),
         name="api_award_delete",
-    ),
-    path(
-        "participants/<uuid:participant_id>/resend-invite/",
-        organizer.ParticipantResendLoginInfoView.as_view(),
-        name="api_participant_resend_invite",
     ),
     path(
         "participants/<uuid:participant_id>/password/",
@@ -163,6 +285,11 @@ urlpatterns = [
         name="api_event_analytics",
     ),
     path(
+        "events/<uuid:event_id>/submissions/search/",
+        organizer.EventSubmissionSearchView.as_view(),
+        name="api_event_submission_search",
+    ),
+    path(
         "events/<uuid:event_id>/pages/",
         organizer.EventPagesView.as_view(),
         name="api_event_pages",
@@ -203,22 +330,21 @@ urlpatterns = [
         name="api_event_cleanup",
     ),
     path(
-        "events/<uuid:event_id>/staff/",
+        "events/<uuid:event_id>/staff-members/",
         organizer.EventStaffView.as_view(),
         name="api_event_staff",
     ),
     path(
-        "events/<uuid:event_id>/staff/<int:user_id>/",
+        "events/<uuid:event_id>/staff-members/<uuid:principal_uuid>/",
         organizer.EventStaffMemberView.as_view(),
         name="api_event_staff_member",
     ),
     path(
-        "events/<uuid:event_id>/transfer-ownership/",
+        "events/<uuid:event_id>/ownership/transfer/",
         organizer.EventOwnershipTransferView.as_view(),
         name="api_event_transfer_ownership",
     ),
     path("range/status/", organizer.ParticipantRangeStatusView.as_view(), name="api_range_status"),
-    path("range/access/", organizer.ParticipantRangeAccessView.as_view(), name="api_range_access"),
     path(
         "range/vpn-profile/",
         organizer.ParticipantVpnProfileView.as_view(),
@@ -282,31 +408,6 @@ urlpatterns = [
         name="api_score_timeline",
     ),
     path(
-        "events/<uuid:event_id>/notifications/",
-        organizer.NotificationListView.as_view(),
-        name="api_notification_list",
-    ),
-    path(
-        "notifications/<uuid:notification_id>/send/",
-        organizer.NotificationSendView.as_view(),
-        name="api_notification_send",
-    ),
-    path(
-        "notifications/<uuid:notification_id>/cancel-schedule/",
-        organizer.NotificationCancelScheduleView.as_view(),
-        name="api_notification_cancel_schedule",
-    ),
-    path(
-        "events/<uuid:event_id>/email-templates/<str:notification_type>/",
-        organizer.EventEmailTemplateView.as_view(),
-        name="api_event_email_template",
-    ),
-    path(
-        "events/<uuid:event_id>/invitations/send/",
-        organizer.SendLoginInfoView.as_view(),
-        name="api_send_invitations",
-    ),
-    path(
         "challenges/<uuid:challenge_id>/flags/add/",
         organizer.AddFlagView.as_view(),
         name="api_add_flag",
@@ -323,6 +424,16 @@ urlpatterns = [
         name="api_challenge_file_delete",
     ),
     path("files/<uuid:file_id>/download/", organizer.FileDownloadView.as_view(), name="api_file_download"),
+    path(
+        "events/<uuid:event_id>/content-images/",
+        organizer.EventContentImagesView.as_view(),
+        name="api_event_content_images",
+    ),
+    path(
+        "content-images/<uuid:image_id>/",
+        organizer.ContentImageView.as_view(),
+        name="api_content_image",
+    ),
     path(
         "challenges/<uuid:challenge_id>/prerequisites/",
         organizer.ChallengePrerequisitesView.as_view(),

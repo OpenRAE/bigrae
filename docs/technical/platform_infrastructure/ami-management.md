@@ -2,7 +2,9 @@
 
 ## AWS (AMIs)
 
-AMI IDs stored in SSM Parameter Store, built via Packer workflows.
+An operator builds the AMIs with the Packer templates and records their IDs in
+the deployment input bundle's `range-images.json` (ADR-073). The range root
+writes them to SSM Parameter Store.
 
 ## SSM Parameters
 
@@ -12,37 +14,32 @@ AMI IDs stored in SSM Parameter Store, built via Packer workflows.
 | `/shifter/ami/ubuntu` | Ubuntu victim instance |
 | `/shifter/ami/windows` | Windows victim instance |
 | `/shifter/ami/dc` | Domain Controller instance |
-| `/shifter/ami/brokenbk` | Broken Bank vulnerable training application |
-| `/shifter/ami/polaris-dc` | Polaris scenario Domain Controller |
-| `/shifter/ami/polaris-vm` | Polaris scenario host |
 
-The build workflow publishes each type to `/shifter/ami/<type>`; the provisioner resolves both the legacy known types and any custom key from that path.
+The range root writes each type in `range-images.json` to `/shifter/ami/<type>`;
+the provisioner resolves both the legacy known types and any custom key from
+that path.
 
-Provisioner fetches AMI IDs at runtime via `shifter/engine/provisioner/provisioner_ami.py:get_ami_id()`.
+Provisioner fetches AMI IDs at runtime via `shifter/engine/provisioner/range_terraform/ami.py:get_ami_id()`.
 
 ## AMI Types
 
 ### Packer-Built AMIs
 
-The kali, ubuntu, windows, brokenbk, and polaris-dc AMIs are built from base images using Packer (the `build` job in `packer.yml`).
+The kali, ubuntu, and windows AMIs are built from base images using Packer.
 
 | AMI | Base Image | Build Scripts |
 |-----|------------|---------------|
 | **kali** | Official Kali AMI | `shifter/packer/scripts/kali/` |
 | **ubuntu** | Ubuntu 22.04 | `shifter/packer/scripts/ubuntu/` |
 | **windows** | Windows Server 2022 | `shifter/packer/scripts/windows/` |
-| **brokenbk** | Ubuntu 22.04 | `shifter/packer/scripts/brokenbk/` |
-| **polaris-dc** | Windows Server 2022 | `shifter/packer/scripts/windows/` (shared, plus a scenario content script) |
 
 Build configuration: `shifter/packer/*.pkr.hcl` (one file per type).
 
-### Scenario-Baked AMIs
+### External image recipes
 
-The polaris-vm scenario AMI is baked by the separate `bake-scenario` job in `packer.yml`, which drives the guest over the no-inbound AWS Session Manager communicator rather than inbound SSH or WinRM.
-
-| AMI | Base Image | Build Config |
-|-----|------------|--------------|
-| **polaris-vm** | Ubuntu 24.04 | `shifter/packer/polaris-vm.pkr.hcl` (`shifter/packer/scripts/polaris/`) |
+Pack-specific images and their build pipelines belong to pack authors. Register
+immutable image artifacts through the supported preparation contract; core image
+workflows build only platform base images.
 
 ### Prebaked DC AMI
 
@@ -57,84 +54,41 @@ Domain Controller uses a manually created AMI with AD DS already promoted.
 
 **Critical:** The prebaked DC's Administrator password must match the
 environment's domain password in AWS Secrets Manager (`shifter-{env}-portal-dc-domain`).
-That secret is Terraform-managed—`terraform apply` for the portal stack
-generates the value (`random_password.dc_domain_password` in the
-engine-provisioner module) and seeds it—so the AMI build reads the value
-from Secrets Manager rather than choosing one. Victims use the same password
+The portal Terraform root generates and seeds `random_password.dc_domain_password`. The AMI build reads that managed value from Secrets Manager instead of selecting another password. Victims use the same password
 for domain join. The value must never be committed to `terraform.tfvars`,
 workflow YAML, or any other tracked file.
 
 DC AMI is prebaked because runtime promotion adds 15-20 minutes to provisioning. Tradeoffs:
 - Fixed domain name across all ranges
 - Fixed hostname (no per-range DC naming)
-- Password rotation must be coordinated between the AMI and the runtime secret
+- The provisioner resets the domain Administrator password to the current
+  secret value on each new DC (`set_admin_password`), so a rotated secret
+  needs no new AMI
 
-## Workflows
+## Build and Update AMIs
 
-### Build (Dev)
+No GitHub workflow builds AWS AMIs. To build or update one:
 
-Workflow: `.github/workflows/packer.yml`
+1. Modify the scripts in `shifter/packer/scripts/` if needed.
+2. Run `packer build` for the type in the target account, with the template in
+   `shifter/packer/`. The Kali build requires the free AWS Marketplace terms for
+   product code `7lgvy7mt78lgoi4lant0znp5h`.
+3. Validate each kali, ubuntu, and windows candidate with
+   `shifter/packer/scripts/bake/base-image-verify.sh`. It boots the exact AMI
+   in a range-equivalent subnet. It requires SSM registration and DNS
+   resolution on first boot and after a reboot. Set `AMI_ID`, `AMI_TYPE`, `INSTANCE_TYPE`, `SUBNET_ID`,
+   `SECURITY_GROUP_ID`, and `INSTANCE_PROFILE`.
+4. Record the new AMI ID in the bundle's `range-images.json`.
+5. Publish the bundle with `deploy.py aws-config` and run `deploy.py aws-deploy`.
 
-| AMI Type | Action |
-|----------|--------|
-| kali, ubuntu, windows | Packer build, fresh-boot SSM/DNS validation gate, then update dev SSM |
-| brokenbk, polaris-dc | Packer build, then update dev SSM (no fresh-boot validation gate) |
-| polaris-vm | Scenario bake over the no-inbound SSM communicator (`bake-scenario` job), then update dev SSM |
-| dc | Read the id from `dc-amis.json` (trusted `dev` provenance, validated), update dev SSM |
-
-The `kali`, `ubuntu`, and `windows` builds bake a deterministic AmazonProvidedDNS
-upstream into the guest (issue #1633) so DNS is race-free from first boot. Before
-the build overwrites `/shifter/ami/<type>`, a validation gate boots the exact
-candidate AMI in a range-equivalent subnet and requires it to register with SSM
-and resolve the regional SSM endpoint on a fresh boot and after a reboot. A
-failed candidate leaves the previous known-good id in place. The gate reads its
-subnet, security group, and instance profile from trusted repository Actions
-variables (`PACKER_VERIFY_*_<ENV>`), not dispatch inputs; they are described in
-the [AWS AMI seeding runbook](../../dev/aws-ami-seeding-runbook.md).
-
-The base `build` job assumes a dedicated least-privilege image-pipeline IAM role
-(`github_actions_image` in `platform/terraform/global/iam`, issue #1656), not the
-broad deploy role. Its OIDC trust is pinned to the `dev`/`main` protected-branch
-subjects, and its `iam:PassRole` is scoped to exactly the
-`shifter-<env>-range-range-instance` role passed to EC2, so the verification
-instance can receive only the range role. The role ARN is wired to the
-`AWS_IMAGE_ROLE_ARN_<ENV>` secret (see the runbook cutover); the
-`check_tf_iam_role_naming` guardrail (ADR-004-R22) pins the exact-subject and
-exact-range-role invariants. `bake-scenario` keeps its own separate role.
-
-### Promote (Prod)
-
-Workflow: `.github/workflows/packer-promote.yml`
-
-| AMI Type | Action |
-|----------|--------|
-| kali, ubuntu, windows, brokenbk | Copy AMI to prod account, update prod SSM |
-| dc | Read the id from `dc-amis.json` (trusted `dev` provenance, validated), update prod SSM |
-
-`packer-promote.yml` handles only kali, ubuntu, windows, dc, and brokenbk. The polaris-dc and polaris-vm AMIs are built per environment (`dev` or `proof`) directly and are not promoted through this workflow.
-
-Both DC publishers read `dc-amis.json` from a dedicated checkout of the protected
-`dev` ref (never the dispatched/build ref or a runner leftover) and resolve it
-through one shared validator, `shifter/packer/scripts/bake/resolve-dc-ami.sh`,
-which fails closed unless the id exists, matches the AMI shape, and names an
-image EC2 reports as `available` and owned by the target account. The prod
-promote job also runs only from a protected ref (`dev`/`main`). See issue #1656.
-
-## Updating AMIs
-
-### Packer-Built and Scenario-Baked (kali, ubuntu, windows, brokenbk, polaris-dc, polaris-vm)
-
-1. Modify scripts in `shifter/packer/scripts/`
-2. Run "Packer AMI Build" workflow for the type
-3. Test in dev
-4. For promotable types (kali, ubuntu, windows, brokenbk), run "Packer AMI Promote to Prod"; polaris-dc and polaris-vm are built per environment instead
+The `kali`, `ubuntu`, and `windows` builds bake a deterministic
+AmazonProvidedDNS upstream into the guest (issue #1633) so DNS is race-free
+from first boot.
 
 ### Domain Controller
 
-1. Edit `shifter/packer/dc-amis.json` with new AMI ID
-2. Run "Packer AMI Build (Dev)" workflow with `dc` type
-3. Test in dev
-4. Run "Packer AMI Promote to Prod" workflow with `dc` type
+1. Record the new DC AMI ID in the bundle's `range-images.json` under `dc`.
+2. Publish the bundle and deploy, as above.
 
 To create a new DC AMI:
 
@@ -144,15 +98,13 @@ To create a new DC AMI:
 4. Set the domain Administrator password to the value already seeded in
    `shifter-{env}-portal-dc-domain` (Terraform-managed; read it from Secrets
    Manager, do not invent one), see `dev/secrets.md`
-5. Set the DC's DNS forwarders to the link-local AmazonProvidedDNS so external
-   names such as the regional SSM endpoint resolve deterministically (issue
-   #1633): `Set-DnsServerForwarder -IPAddress 169.254.169.253 -PassThru`. This is
+5. Set DC DNS forwarders to link-local AmazonProvidedDNS. This makes external names, including the regional SSM endpoint, resolve deterministically (issue #1633): `Set-DnsServerForwarder -IPAddress 169.254.169.253 -PassThru`. This is
    the DC-role equivalent of the `FallbackDNS` baked into the Linux guests. Do
    not reset the DC's adapter to DHCP DNS: a promoted DC points its client at
    itself and forwards outbound queries, so a DHCP reset would break domain
    resolution.
 6. Sysprep and create AMI
-7. Update `dc-amis.json`
+7. Record the AMI ID in the bundle
 
 **Important:** The Administrator password set during promotion must match the
 runtime secret referenced by the portal/engine Terraform stack for domain join
@@ -163,9 +115,9 @@ store the password value in environment tfvars.
 
 | File | Purpose |
 |------|---------|
-| `shifter/packer/dc-amis.json` | DC AMI IDs (version controlled) |
-| `shifter/engine/provisioner/provisioner_ami.py` | `get_ami_id()` function |
-| `shifter/engine/provisioner/catalog/instances.py` | Instance type definitions |
+| `shifter/packer/dc-amis.json` | Historical DC AMI IDs |
+| `shifter/engine/provisioner/range_terraform/ami.py` | `get_ami_id()` function |
+| `shifter/engine/provisioner/catalog/instances.py` | Environment-based AWS instance type getters |
 | `shifter/engine/provisioner/plans/dc_setup.py` | DC verification (no promotion step) |
 
 ## GCP
@@ -182,22 +134,19 @@ stored in AWS SSM `/shifter/ami/*`.
 - Templates: `shifter/packer/gcp/*.pkr.hcl` (`googlecompute` builders), a
   separate Packer configuration from the AWS `amazon-ebs` templates one
   directory up—`packer` invoked in either directory never sees the other.
-- **Version pointer = image family.** Each build publishes image
-  `shifter-<type>-<timestamp>` into image family `shifter-<type>`; consumers
-  resolve the newest non-deprecated image in the family (the GCP-native analog
-  of the AWS SSM parameter—there is no SSM equivalent).
+- **Version pointer = the release manifest.** Each build creates image
+  `shifter-<type>-<timestamp>` in the developer build project. Each release
+  names the newest verified publication of each role, and the deploy imports
+  those images into the range project (the GCP analog of the AWS
+  `range-images.json`).
 - Build: `.github/workflows/packer-gcp.yml` (`workflow_dispatch`,
-  `ubuntu-latest` + purpose-scoped Workload Identity Federation). Validate the
-  exact candidate with `.github/workflows/packer-gcp-validate.yml`. Promote
-  dev→prod with `.github/workflows/packer-gcp-promote.yml`, which verifies the
-  candidate's numeric image ID and exact protected run-attempt/artifact before
-  copying; it attaches the prod family only after READY/source-ID verification.
-- Image types: `ubuntu`, `brokenbk`, `kali`, `windows`, `dc`. **Kali** has no
-  public GCP image and the official genericcloud disk is not GCE-bootable, so
-  its builder converts Google's `debian-12` base into Kali Rolling in its first
-  provisioning script; see `shifter/packer/gcp/README.md`.
-- Agent triggers: the `build_gce_image` / `promote_gce_image` MCP ops tools
-  (`infra_mutation`), parallel to `build_ami` / `promote_ami`.
+  `ubuntu-latest` + purpose-scoped Workload Identity Federation into the
+  developer build project). It calls `.github/workflows/packer-gcp-validate.yml`
+  for the exact candidate. Only after validation passes, it publishes the image
+  to the release registry with signed build provenance (#2668). No promotion
+  step exists.
+- Image types: `ubuntu`, `kali`, `dc-prebaked` (published as `dc`). **Kali** uses a GCE-native `debian-12` base converted to Kali Rolling by the first provisioning script. The official genericcloud disk lacks required GCE guest integration. See `shifter/packer/gcp/README.md`.
+- Agent trigger: the `build_gce_image` MCP ops tool (`infra_mutation`).
 
 > Guest specialization that is AWS-specific in the shared provisioning scripts
 > (the SSM agent; Claude Code's Bedrock binding) is a guest-runtime / range
@@ -208,6 +157,6 @@ stored in AWS SSM `/shifter/ami/*`.
 - **GDC VM Runtime** - OS images stored in GCS, imported as `VirtualMachineDisk` CRDs. Image URLs configured in `GDCVMRuntimeConfig` (`GDC_*_IMAGE_URL`).
 - **Scenario Pods** - Standard container images from Artifact Registry.
 - **VM-Series NGFW** - OVA image stored in GCS, bootstrapped via GCS bucket.
-- **Control-plane containers** - Built and pushed to Artifact Registry by `_gcp-dev.yml`.
+- **Control-plane containers** - Built once for each release by `release-gcp.yml` and pushed to the release registry; `gcp-deploy` copies them into the deployment Artifact Registry.
 
-See [GDC Provisioning](gdc-provisioning) for details.
+See [GDC Provisioning](gdc-provisioning.md) for details.

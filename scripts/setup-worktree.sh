@@ -85,17 +85,11 @@ ensure_symlink \
     "$WORKTREE_ROOT/shifter/shifter_platform/.env" \
     "shifter/shifter_platform/.env"
 
-# Engine provisioner venv (if it exists in main repo)
-ensure_symlink \
-    "$MAIN_REPO/shifter/engine/provisioner/.venv" \
-    "$WORKTREE_ROOT/shifter/engine/provisioner/.venv" \
-    "shifter/engine/provisioner/.venv"
-
 # Gitignored Terraform deployment overlays. Keep per-account values in the
 # main checkout and symlink every local.auto.tfvars it has into this worktree
 # at the same relative path, so local plans remain usable without committing
 # deployment-specific tfvars. Discovered rather than hardcoded so new envs/
-# stacks (e.g. core, proof, gcp) are picked up automatically.
+# stacks (e.g. core, range, gcp) are picked up automatically.
 if [[ -d "$MAIN_REPO/platform/terraform" ]]; then
     while IFS= read -r -d '' tfvars_overlay; do
         rel="${tfvars_overlay#"$MAIN_REPO/"}"

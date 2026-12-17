@@ -4,6 +4,7 @@ Split out of ``quality_ownership.py`` to keep each module under the file-length
 limit; every public name here is re-imported by that module so the package
 surface is unchanged.
 """
+
 from __future__ import annotations
 
 import sys
@@ -15,7 +16,6 @@ from typing import Protocol
 from .._common import Violation
 from .._workflow_model import _DwShapeError
 
-
 _QUALITY_CONTRACT_REL = ".github/quality-path-filters.yaml"
 _QUALITY_WORKFLOW_REL = ".github/workflows/_quality.yml"
 
@@ -23,10 +23,9 @@ _QUALITY_WORKFLOW_REL = ".github/workflows/_quality.yml"
 # The contract objects come from scripts/quality_ownership/contract.py, which is
 # loaded by path (not imported), so its dataclasses are described structurally.
 class _QualityJobRef(Protocol):
-    """A contract job reference: a job id plus an optional matrix selector."""
+    """A contract job reference: the id of one workflow job."""
 
     job: str
-    matrix: tuple[tuple[str, str], ...]
 
 
 class _QualityUnit(Protocol):

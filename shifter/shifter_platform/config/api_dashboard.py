@@ -26,6 +26,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from cms.services import get_active_range
+from ctf.services import active_event_summary
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api_tokens.authentication import ApiTokenAuthentication
 from shared.api_tokens.models import ApiToken
@@ -62,8 +64,6 @@ def _range_summary(user: User | None) -> dict[str, object]:
     range_context = None
     if user is not None:
         try:
-            from cms.services import get_active_range
-
             range_context = get_active_range(user)
         except Exception:
             logger.exception("dashboard summary: active-range lookup failed")
@@ -82,8 +82,6 @@ def _event_summary(user: User | None) -> dict[str, object]:
     if user is None:
         return {"present": False, "name": None}
     try:
-        from ctf.services import active_event_summary
-
         return active_event_summary(user)
     except Exception:
         logger.exception("dashboard summary: active-event lookup failed")

@@ -1,30 +1,25 @@
-<!-- BEGIN PANW SECURITY.MD V0.0.1 BLOCK -->
+# Security
 
-## Security
+Use this how-to guide to report a suspected BigRAE vulnerability privately.
+Choose one of these channels:
 
-Palo Alto Networks takes the security of our software products and services seriously, which includes all source code repositories managed through our GitHub organizations.
+- GitHub private vulnerability reporting: open the
+  [vulnerability report form](https://github.com/OpenRAE/bigrae/security/advisories/new).
+- Email to the repository maintainer, Brad Edwards, at
+  [brad@autarchy.ai](mailto:brad@autarchy.ai).
 
-If you believe you have found a security vulnerability in any Palo Alto Networks-owned repository, please report it to us as described below.
+Do not report vulnerability details through public issues or pull requests.
+The maintainer manages the BigRAE security response on a best-effort basis.
+There is no guaranteed response or remediation deadline.
 
-## Reporting Security Issues
+1. Include the affected release or commit and a concise impact summary.
+2. Include a synthetic reproduction when possible.
+3. Omit credentials, customer or private scenario data, signed URLs, and operational logs.
+4. Arrange an appropriate private channel with the maintainer before sending sensitive supporting material.
 
-**Please do not report security vulnerabilities through public GitHub issues.**
-
-Instead, please report them to Palo Alto Networks PSIRT at [https://security.paloaltonetworks.com/report](https://security.paloaltonetworks.com/report).
-
-If you prefer to submit via email, send your report to [psirt@paloaltonetworks.com](mailto:psirt@paloaltonetworks.com). If possible, encrypt your message with our PGP key; please download it from the [security.paloaltonetworks.com](https://security.paloaltonetworks.com/psirt-pgp-key.txt).
-
-Please include the requested information listed below (as much as you can provide) to help us better understand the nature and scope of the possible issue:
-
- * Description: Provide a detailed description of the vulnerability, including the affected repository or package and its version, if applicable.
- * Reproduction Steps: Clearly outline the steps required to reproduce the vulnerability. This will assist us in understanding and validating the issue effectively.
- * Impact: Explain the potential impact and risks associated with the vulnerability, including any potential data exposure, system compromise, or other adverse consequences.
- * Supporting Material: Whenever possible, please provide any additional material that helps demonstrate or clarify the vulnerability. This can include proof-of-concept code, network captures, screenshots, or any other relevant information.
-
-This information will help us triage your report more quickly.
-
-## Policy
-
-Palo Alto Networks follows the principle of [Responsible Vulnerability Disclosure](https://www.paloaltonetworks.com/product-security-assurance).
-
-<!-- END PANW SECURITY.MD BLOCK -->
+Use the current integration branch and review release-specific limitations in
+[the handbook](docs/technical/architecture.md). No supported-version matrix or
+independent security certification is claimed.
+Coordinate disclosure with the maintainer after triage.
+Vulnerabilities in third-party products should also
+follow the affected vendor's reporting policy.

@@ -1,16 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 
 import type { CtfEventDetail } from "@/api/types";
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventContentCard } from "./EventContentCard";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const DIGEST = `sha256:${"a".repeat(64)}`;
 
 function managedEvent(overrides: Record<string, unknown> = {}): CtfEventDetail {
@@ -26,7 +25,9 @@ function managedEvent(overrides: Record<string, unknown> = {}): CtfEventDetail {
   } as unknown as CtfEventDetail;
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("EventContentCard", () => {
   it("renders nothing for an unmanaged event", () => {

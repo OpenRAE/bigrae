@@ -70,8 +70,8 @@ mcp_ops:
       return_mode: handle           # never return raw value to client
     ssm_named: {}
     ssm_arbitrary:
-      execute_default: false        # dry-run unless execute=true
-      two_phase: true               # plan_<name> -> execute_<name>
+      execute_default: false        # preview enforced by the two-phase wrapper
+      two_phase: true               # plan_<name> -> execute_<name>(plan_id)
     db_arbitrary:
       execute_default: false
       two_phase: true
@@ -116,15 +116,6 @@ mcp_ops:
   # apex'es on `execute` but not on read-only `query`/`list_tables`).
   apex_operations:
     - tool: terminate_ec2_instance
-      env: prod
-      operation_kind: execute
-    - tool: restart_ecs_service
-      env: prod
-      operation_kind: execute
-    - tool: promote_ami
-      env: prod
-      operation_kind: execute
-    - tool: promote_gce_image
       env: prod
       operation_kind: execute
     - class: db_arbitrary

@@ -9,7 +9,6 @@ the integration behavior (``get_ssh_key``/``get_rdp_password`` collapsing repeat
 reads) is proven at the boto3 Secrets Manager boundary.
 """
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -155,10 +154,8 @@ class TestSecretHelperCaching:
         provider_detail = "permission denied: projects/range-secrets/secrets/private-ref"
         client = MagicMock()
         client.access_secret_version.side_effect = RuntimeError(provider_detail)
-        module = SimpleNamespace(SecretManagerServiceClient=lambda: client)
-
         with (
-            patch.dict("sys.modules", {"google.cloud.secretmanager": module}),
+            patch("google.cloud.secretmanager.SecretManagerServiceClient", return_value=client),
             pytest.raises(SecretsError) as excinfo,
         ):
             get_ssh_key("projects/range-secrets/secrets/private-ref")

@@ -1,4 +1,7 @@
-"""Running Terraform commands, and the ``apply`` / ``destroy`` / ``cleanup_state`` entry points."""
+"""Terraform commands and the ``apply`` / ``destroy`` / ``cleanup_state`` entry points.
+
+This module also runs ``terraform init`` in a staged workspace.
+"""
 
 import contextlib
 import json
@@ -8,11 +11,13 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from cloud import get_object_storage
+
 from ._backend import _AWS_BACKEND, get_backend_config
 from ._workspace import (
     _TF_INPUT_FALSE,
+    _build_init_args,
     _finalize_workspace,
-    _run_init_in_staged_workspace,
     _stage_workspace,
     _write_tfvars,
 )
@@ -20,11 +25,19 @@ from ._workspace import (
 logger = logging.getLogger(__name__)
 
 
+class TerraformCommandError(RuntimeError):
+    """A Terraform command exited with a non-zero status.
+
+    The message is authored: it names the subcommand and the exit code only.
+    Provider output stays out of logs and the message, which can go into range
+    error text and operation results (ADR-043-R5).
+    """
+
+
 def run_terraform(
     args: list[str],
     working_dir: Path,
     env: dict[str, str] | None = None,
-    capture_output: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     """Run a Terraform command.
 
@@ -32,13 +45,12 @@ def run_terraform(
         args: Terraform command arguments (without 'terraform' prefix)
         working_dir: Directory to run command in
         env: Environment variables (merged with current env)
-        capture_output: Whether to capture stdout/stderr
 
     Returns:
         Completed process result
 
     Raises:
-        RuntimeError: If command fails
+        TerraformCommandError: If command fails
     """
     cmd = ["terraform", *args]
     run_env = {**os.environ, **(env or {})}
@@ -49,15 +61,40 @@ def run_terraform(
         cmd,
         cwd=working_dir,
         env=run_env,
-        capture_output=capture_output,
+        capture_output=True,
         text=True,
     )
 
     if result.returncode != 0:
-        logger.error("Terraform command failed: %s", result.stderr)
-        raise RuntimeError(f"Terraform command failed: {result.stderr}")
+        subcommand = args[0] if args else "command"
+        logger.error(
+            "Terraform %s failed exit_code=%d",
+            subcommand,
+            result.returncode,
+        )
+        # Terraform diagnostics can echo credentials, including values that its
+        # provider did not mark sensitive. Escaping/truncation cannot redact them.
+        raise TerraformCommandError(f"Terraform {subcommand} failed (exit_code={result.returncode})")
 
     return result
+
+
+def _run_init_in_staged_workspace(
+    state_key_prefix: str,
+    request_uuid: str,
+    staged: Path,
+    label: str,
+) -> None:
+    """Run ``terraform init`` inside an already-staged workspace.
+
+    Internal helper for ``apply()`` / ``destroy()``. There is intentionally no
+    public ``init_workspace`` entrypoint: the staged workspace is per-call and
+    must be torn down before the call returns, so initialization on its own has
+    no usable post-condition for an external caller.
+    """
+    init_args = _build_init_args(state_key_prefix, request_uuid, label)
+    run_terraform(init_args, staged)
+    logger.info("%s Terraform workspace initialized successfully", label)
 
 
 def apply(
@@ -79,14 +116,8 @@ def apply(
 
         tfvars_path = _write_tfvars(staged, variables)
 
-        # Late-bound call to ``terraform_base.run_terraform`` so a test patch
-        # applied at the package level (``@patch("terraform_base.run_terraform")``)
-        # takes effect here — ``apply()`` shares this module with ``run_terraform``'s
-        # definition, so a bare call would bypass a patch applied at the package.
-        import terraform_base as _tb
-
         logger.info("Running terraform apply for %s...", label)
-        result = _tb.run_terraform(
+        result = run_terraform(
             [
                 "apply",
                 "-auto-approve",
@@ -96,10 +127,12 @@ def apply(
             ],
             staged,
         )
-        logger.info("Terraform apply stdout:\n%s", result.stdout)
+        # Apply stdout echoes the plan and every non-sensitive output (for
+        # example presigned agent URLs), so only its size is logged.
+        logger.info("Terraform apply for %s completed (%d bytes of output)", label, len(result.stdout or ""))
 
         logger.info("Retrieving Terraform outputs...")
-        output_result = _tb.run_terraform(
+        output_result = run_terraform(
             ["output", "-json", "-no-color"],
             staged,
         )
@@ -107,17 +140,18 @@ def apply(
         try:
             raw_outputs = json.loads(output_result.stdout)
         except json.JSONDecodeError as e:
-            logger.exception("Failed to parse Terraform output: %s", output_result.stdout[:500])
+            # Raw output values can be secrets; the caller logs the translated error.
             raise RuntimeError(f"Failed to parse Terraform output as JSON: {e}") from e
 
         outputs: dict[str, Any] = {}
         for key, val in raw_outputs.items():
             if not isinstance(val, dict) or "value" not in val:
-                logger.warning("Unexpected output format for %s: %s", key, val)
+                logger.warning("Unexpected Terraform output format for key=%s", key)
                 continue
             outputs[key] = val["value"]
 
-        logger.info("Terraform outputs: %s", json.dumps(outputs, indent=2))
+        # Output values can carry secrets (secret ARNs, presigned URLs): log the keys only.
+        logger.info("Retrieved %d Terraform outputs for %s: keys=%s", len(outputs), label, sorted(outputs))
         return outputs
     finally:
         _finalize_workspace(staged)
@@ -152,13 +186,9 @@ def destroy(
             tfvars_path = _write_tfvars(staged, variables)
             destroy_args.append(f"-var-file={tfvars_path}")
 
-        # Late-bound call to ``terraform_base.run_terraform`` so a test patch
-        # applied at the package level takes effect here too.
-        import terraform_base as _tb
-
-        result = _tb.run_terraform(destroy_args, staged)
-        logger.info("Terraform destroy stdout:\n%s", result.stdout)
-        logger.info("%s Terraform destroy completed successfully", label)
+        result = run_terraform(destroy_args, staged)
+        # Destroy stdout echoes the plan, including prior output values, so only its size is logged.
+        logger.info("%s Terraform destroy completed successfully (%d bytes of output)", label, len(result.stdout or ""))
     finally:
         _finalize_workspace(staged)
 
@@ -184,20 +214,18 @@ def cleanup_state(state_key_prefix: str, request_uuid: str, label: str) -> None:
         backend.state_object_key,
     )
 
-    # Late-bound call to ``terraform_base.get_object_storage`` so a test patch
-    # applied at the package level (``@patch("terraform_base.get_object_storage")``)
-    # takes effect here.
-    import terraform_base as _tb
-
-    storage = _tb.get_object_storage()
+    storage = get_object_storage()
 
     try:
         storage.delete_object(bucket=backend.bucket, key=backend.state_object_key)
-    except Exception as e:
+    # best-effort state cleanup after a confirmed destroy; adapter logs traceback
+    except Exception as e:  # noqa: BLE001
         logger.warning("Failed to delete state file: %s", e)
 
     if backend.backend_type == _AWS_BACKEND:
         lock_key = f"{backend.state_object_key}.tflock"
+        # Best-effort: the lock object is usually absent, and the storage adapter
+        # logs any provider failure with its traceback before raising.
         with contextlib.suppress(Exception):
             storage.delete_object(bucket=backend.bucket, key=lock_key)
 

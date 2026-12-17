@@ -7,6 +7,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.db import models
 
+from shared.schemas.raes_package_source import PackageSourceRecord, validate_package_source
+
 
 class ScenarioMetadata(models.Model):
     """Staff-configurable overlay for a RAES catalog scenario.
@@ -42,15 +44,20 @@ class ScenarioMetadata(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="+",
+        null=True,
+        blank=True,
     )
+    updated_by_principal_uuid = models.UUIDField(null=True, blank=True, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        """Model options: ordering and human-readable names."""
+
         ordering = ["scenario_id"]
         verbose_name = "Scenario Metadata"
         verbose_name_plural = "Scenario Metadata"
 
-    def __str__(self):
+    def __str__(self) -> str:
         status = "enabled" if self.enabled else "disabled"
         access = "staff-only" if self.staff_only else "all users"
         return f"{self.scenario_id}: {status}, {access}"
@@ -85,6 +92,14 @@ class RaesPackageSource(models.Model):
         FAILED = "failed", "Failed"
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    owner_principal_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    scope_kind = models.CharField(max_length=16, blank=True, default="", editable=False)
+    account_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    organization_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    workspace_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
+    scope_generation = models.PositiveBigIntegerField(default=0, editable=False)
+    is_operator_published = models.BooleanField(default=False, editable=False)
+    package_name = models.SlugField(max_length=100, blank=True, default="", editable=False)
     scenario_id = models.SlugField(
         max_length=100,
         unique=True,
@@ -148,6 +163,8 @@ class RaesPackageSource(models.Model):
     registered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="+",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -159,6 +176,13 @@ class RaesPackageSource(models.Model):
         ordering = ["scenario_id"]
         verbose_name = "RAES Package Source"
         verbose_name_plural = "RAES Package Sources"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization_uuid", "package_name"],
+                condition=models.Q(organization_uuid__isnull=False),
+                name="tenant_pack_name_unique",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.scenario_id} ({self.contract_kind}/{self.contract_profile})"
@@ -170,7 +194,6 @@ class RaesPackageSource(models.Model):
             shared.schemas.raes_package_source.RaesPackageSourceError: if any
                 field or the provenance JSON violates the provenance-only shape.
         """
-        from shared.schemas.raes_package_source import PackageSourceRecord, validate_package_source
 
         self.provenance = validate_package_source(
             PackageSourceRecord(
@@ -190,13 +213,6 @@ class RaesPackageSource(models.Model):
         super().save(*args, **kwargs)
 
     @property
-    def is_conformance_passed(self) -> bool:
-        """Whether this package source has passed conformance for its profile.
-
-        This is only ONE input to launchability. The authoritative launchability
-        decision (supported source/contract/profile, valid refs/digests,
-        no-shadow, and conformance) lives in
-        :func:`cms.scenarios.registry._raes_launchable`; do not treat this
-        conformance signal as launchability on its own.
-        """
-        return self.conformance_status == self.ConformanceStatus.PASSED
+    def package_identity(self) -> str:
+        """Portable pack identity, distinct from the tenant's catalog identifier."""
+        return self.package_name or self.scenario_id

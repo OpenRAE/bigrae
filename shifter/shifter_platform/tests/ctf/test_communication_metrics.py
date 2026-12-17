@@ -14,7 +14,7 @@ from ctf.services.communication.delivery import DeliveryRunStats
 
 
 class _RaisingClient:
-    def put_metric_data(self, **kwargs: object) -> object:
+    def publish(self, **kwargs: object) -> object:
         raise RuntimeError("cloudwatch unavailable")
 
 
@@ -22,7 +22,7 @@ class _CapturingClient:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    def put_metric_data(self, **kwargs: object) -> object:
+    def publish(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
         return None
 
@@ -34,11 +34,12 @@ def test_admission_denied_drops_an_unknown_scope_class():
     assert client.calls == []  # dropped entirely, never published under a bogus label
 
 
-def test_admission_denied_emits_a_closed_scope():
+@pytest.mark.parametrize("scope", ["workspace", "account"])
+def test_admission_denied_emits_a_closed_scope(scope):
     client = _CapturingClient()
-    assert metrics.emit_admission_denied(scope_class="workspace", client=client) is True
-    dims = client.calls[0]["MetricData"][0]["Dimensions"]
-    assert {"Name": "ScopeClass", "Value": "workspace"} in dims
+    assert metrics.emit_admission_denied(scope_class=scope, client=client) is True
+    dims = client.calls[0]["metric_data"][0]["Dimensions"]
+    assert {"Name": "ScopeClass", "Value": scope} in dims
 
 
 def test_worker_metrics_are_fail_soft(db):
@@ -50,17 +51,18 @@ def test_worker_metrics_are_fail_soft(db):
 def test_backlog_gauges_emit_oldest_due_age(db):
     client = _CapturingClient()
     assert metrics.emit_backlog_gauges(now_func=timezone.now, client=client) is True
-    names = {entry["MetricName"] for call in client.calls for entry in call["MetricData"]}
+    names = {entry["MetricName"] for call in client.calls for entry in call["metric_data"]}
     assert "OldestDueAgeSeconds" in names
 
 
 def test_backlog_gauges_report_per_channel_depth(organizer_user, ctf_event):
     # A real QUEUED command exercises the per-channel BacklogDepth loop (not just
     # the always-emitted oldest-due gauge on an empty table).
-    import workspaces.services as workspace_services
     from ctf.enums import ParticipantStatus
     from ctf.models import CTFParticipant
-    from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+    from ctf.services.communication.release import release_campaign
+    from tests.ctf._account_scope import individual_account_uuid
 
     CTFParticipant.objects.create(
         event=ctf_event,
@@ -69,7 +71,6 @@ def test_backlog_gauges_report_per_channel_depth(organizer_user, ctf_event):
         status=ParticipantStatus.ACTIVE.value,
         registered_at=timezone.now(),
     )
-    workspace_uuid = str(workspace_services.resolve_personal_workspace(organizer_user).workspace_uuid)
     draft = CampaignDraft(
         title="Kickoff",
         origin="organizer_staff",
@@ -80,37 +81,61 @@ def test_backlog_gauges_report_per_channel_depth(organizer_user, ctf_event):
         subject="Welcome",
         body="See the [rules](/rules).",
     )
-    campaign = create_campaign(organizer_user, workspace_uuid, draft)
+    campaign = create_campaign(organizer_user, individual_account_uuid(organizer_user), draft, parent_type="account")
     release_campaign(campaign, occurrence_key="occ", actor_user_id=organizer_user.id)
 
     client = _CapturingClient()
     assert metrics.emit_backlog_gauges(now_func=timezone.now, client=client) is True
-    backlog = [entry for call in client.calls for entry in call["MetricData"] if entry["MetricName"] == "BacklogDepth"]
+    backlog = [entry for call in client.calls for entry in call["metric_data"] if entry["MetricName"] == "BacklogDepth"]
     assert any(
         {"Name": "Channel", "Value": "in_app"} in entry["Dimensions"] and entry["Value"] >= 1.0 for entry in backlog
     )
 
 
-def test_resolve_client_selects_aws(settings, monkeypatch):
-    settings.CLOUD_PROVIDER = "aws"
-    import boto3
+def test_worker_outcomes_carry_outcome_and_channel_dimensions(db):
+    stats = DeliveryRunStats()
+    stats.count("claimed", "email")
+    stats.count("accepted", "email")
+    stats.count("retried", "in_app")
+    stats.count("released", "email")
+    client = _CapturingClient()
 
-    monkeypatch.setattr(boto3, "client", lambda name: f"boto-{name}")
-    assert metrics._resolve_client() == "boto-cloudwatch"
+    metrics.emit_worker_run(stats, now_func=timezone.now, client=client)
+
+    outcomes = {
+        tuple((d["Name"], d["Value"]) for d in entry["Dimensions"]): entry["Value"]
+        for call in client.calls
+        for entry in call["metric_data"]
+        if entry["MetricName"] == "WorkerOutcome"
+    }
+    assert outcomes == {
+        (("Outcome", "accepted"), ("Channel", "email")): 1.0,
+        (("Outcome", "claimed"), ("Channel", "email")): 1.0,
+        (("Outcome", "released"), ("Channel", "email")): 1.0,
+        (("Outcome", "retried"), ("Channel", "in_app")): 1.0,
+    }
 
 
-def test_resolve_client_selects_gcp(settings):
-    settings.CLOUD_PROVIDER = "gcp"
-    assert isinstance(metrics._resolve_client(), metrics._GcpMonitoringPublisher)
+def test_drained_channels_report_zero_backlog(db):
+    client = _CapturingClient()
+
+    metrics.emit_backlog_gauges(now_func=timezone.now, client=client)
+
+    depth = {
+        entry["Dimensions"][0]["Value"]: entry["Value"]
+        for call in client.calls
+        for entry in call["metric_data"]
+        if entry["MetricName"] == "BacklogDepth"
+    }
+    assert depth == {"email": 0.0, "in_app": 0.0}
 
 
-def test_resolve_client_rejects_unknown_provider(settings):
+def test_unknown_provider_is_fail_soft(settings):
     settings.CLOUD_PROVIDER = "azure"
-    with pytest.raises(RuntimeError):
-        metrics._resolve_client()
+    assert metrics.emit_admission_denied(scope_class="event") is False
 
 
-def test_gcp_publisher_writes_a_time_series(monkeypatch):
+def test_gcp_publication_keeps_the_communication_series(settings, monkeypatch):
     captured: dict[str, object] = {}
 
     class _FakeClient:
@@ -120,20 +145,13 @@ def test_gcp_publisher_writes_a_time_series(monkeypatch):
 
     from google.cloud import monitoring_v3
 
+    settings.CLOUD_PROVIDER = "gcp"
+    settings.GCP_PROJECT_ID = "proj-1"
     monkeypatch.setattr(monitoring_v3, "MetricServiceClient", lambda: _FakeClient())
-    monkeypatch.setattr("shared.cloud.gcp.base.get_project_id", lambda: "proj-1")
 
-    metrics._GcpMonitoringPublisher().put_metric_data(
-        Namespace="Shifter/CtfCommunication",
-        MetricData=[
-            {
-                "MetricName": "BacklogDepth",
-                "Dimensions": [{"Name": "Channel", "Value": "in_app"}],
-                "Value": 3.0,
-                "Unit": "Count",
-            }
-        ],
-    )
+    assert metrics.emit_admission_denied(scope_class="event") is True
 
     assert captured["name"] == "projects/proj-1"
-    assert len(captured["series"]) == 1
+    (series,) = captured["series"]
+    assert series.metric.type == "custom.googleapis.com/shifter.ctfcommunication/admissiondenied"
+    assert dict(series.metric.labels) == {"ScopeClass": "event"}

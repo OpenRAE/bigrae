@@ -9,22 +9,13 @@ patching ``RangeInstance.objects`` / the engine call / the scenario loader.
 from datetime import timedelta
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from cms import services
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
-from tests.conftest import INVALID_RANGE_IDS, INVALID_USERS
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-range@example.com", email="cms-range@example.com")
 
 
 def _range_instance(user, *, range_id=None, scenario_id="basic", status="provisioning", agent=None, range_source=None):
@@ -43,89 +34,6 @@ def _range_instance(user, *, range_id=None, scenario_id="basic", status="provisi
     return RangeInstance.objects.create(**kwargs)
 
 
-class TestListRanges:
-    def test_returns_empty_when_user_has_no_ranges(self, user):
-        assert services.list_ranges(user) == []
-
-    def test_returns_the_users_ranges(self, user):
-        from shared.enums import RangeSource
-
-        # One active range per source is the invariant (#307); a user may still
-        # hold one Mission Control and one CTF range at once (#450), so list_ranges
-        # returns both.
-        _range_instance(user, range_id=1)
-        _range_instance(user, range_id=2, scenario_id="ad_attack_lab", range_source=RangeSource.CTF.value)
-        result = services.list_ranges(user)
-        assert {r.range_id for r in result} == {1, 2}
-
-    def test_excludes_other_users_ranges(self, user, django_user_model):
-        other = django_user_model.objects.create_user(username="cms-other@e.com", email="cms-other@e.com")
-        _range_instance(user, range_id=1)
-        _range_instance(other, range_id=2)
-        result = services.list_ranges(user)
-        assert [r.range_id for r in result] == [1]
-
-    def test_returns_a_list(self, user):
-        _range_instance(user, range_id=1)
-        assert type(services.list_ranges(user)) is list
-
-    def test_membership_removal_revokes_range_reads(self, user):
-        from workspaces.models import WorkspaceMembership
-
-        _range_instance(user, range_id=1)
-        WorkspaceMembership.objects.filter(user=user).delete()
-
-        assert services.list_ranges(user) == []
-        with pytest.raises(CMSError, match="not found"):
-            services.get_range(user, 1)
-
-    def test_requires_user_argument(self):
-        with pytest.raises(TypeError):
-            services.list_ranges()
-
-    @pytest.mark.parametrize("invalid_user", INVALID_USERS)
-    def test_raises_on_invalid_user(self, invalid_user):
-        with pytest.raises((TypeError, ValueError, AttributeError)):
-            services.list_ranges(invalid_user)
-
-
-class TestGetRange:
-    def test_returns_range_when_found_and_owned(self, user):
-        ri = _range_instance(user, range_id=42, scenario_id="basic")
-        result = services.get_range(user, 42)
-        assert result.range_id == 42
-        assert result.scenario_id == "basic"
-        assert result.pk == ri.pk
-
-    def test_raises_cms_error_when_range_not_found(self, user):
-        with pytest.raises(CMSError, match=r"not found|does not exist"):
-            services.get_range(user, 999)
-
-    def test_raises_cms_error_when_range_owned_by_other_user(self, user, django_user_model):
-        other = django_user_model.objects.create_user(username="cms-other2@e.com", email="cms-other2@e.com")
-        _range_instance(other, range_id=77)
-        with pytest.raises(CMSError, match=r"not found|access denied|permission"):
-            services.get_range(user, 77)
-
-    def test_requires_user_argument(self):
-        with pytest.raises(TypeError):
-            services.get_range(range_id=42)
-
-    @pytest.mark.parametrize("invalid_user", INVALID_USERS)
-    def test_raises_on_invalid_user(self, invalid_user):
-        with pytest.raises((TypeError, ValueError, AttributeError)):
-            services.get_range(invalid_user, 42)
-
-    def test_requires_range_id_argument(self, user):
-        with pytest.raises(TypeError):
-            services.get_range(user)
-
-    @pytest.mark.parametrize("invalid_range_id", INVALID_RANGE_IDS)
-    def test_raises_on_invalid_range_id(self, user, invalid_range_id):
-        with pytest.raises((TypeError, ValueError)):
-            services.get_range(user, invalid_range_id)
-
-
 class TestCreateRangeValidation:
     def test_raises_for_unknown_scenario(self, user, make_agent):
         agent = make_agent(user)
@@ -136,28 +44,22 @@ class TestCreateRangeValidation:
         result = services.create_range(user, hydratable_scenario.scenario_id, {"windows": 999999})
         assert result.scenario_id == hydratable_scenario.scenario_id
 
-    def test_raises_when_user_already_has_active_range(self, user, make_agent, hydratable_scenario):
-        agent = make_agent(user)
-        services.create_range(user, hydratable_scenario.scenario_id, {"windows": agent.id})
-        with pytest.raises(CMSError, match="already have an active range"):
-            services.create_range(user, hydratable_scenario.scenario_id, {"windows": agent.id})
-
     def test_raises_for_non_launchable_raes_scenario(self, user, make_agent):
         from cms.models import RaesPackageSource
 
         agent = make_agent(user)
         RaesPackageSource.objects.create(
-            scenario_id="polaris-pending",
+            scenario_id="example-pending",
             contract_kind="raes",
             contract_profile="shifter",
-            package_ref="scenario-dev/polaris/content-packages/polaris",
+            package_ref="scenario-dev/example/content-packages/example",
             package_version="1.0.0",
             package_digest="sha256:" + "a" * 64,
             conformance_status="pending",
             registered_by=user,
         )
         with pytest.raises(CMSError, match="not available for launch"):
-            services.create_range(user, "polaris-pending", {"windows": agent.id})
+            services.create_range(user, "example-pending", {"windows": agent.id})
 
 
 class TestCreateRangeBehavior:
@@ -226,66 +128,6 @@ class TestCreateRangeReturn:
     def test_range_context_has_no_legacy_topology_projection(self, created):
         ctx, _ = created
         assert ctx.instances == []
-
-
-class TestHasReadyActiveRange:
-    """The cheap sidebar indicator used by the `nav` context tier (#898).
-
-    It must mirror ``get_active_range``'s ``has_active_range`` semantics
-    (latest non-DESTROYING range is READY) without building the full payload.
-    """
-
-    def test_false_when_user_has_no_range(self, user):
-        assert services.has_ready_active_range(user) is False
-
-    def test_true_when_latest_range_is_ready(self, user):
-        _range_instance(user, range_id=1, status="ready")
-        assert services.has_ready_active_range(user) is True
-
-    def test_false_when_latest_range_not_ready(self, user):
-        _range_instance(user, range_id=1, status="provisioning")
-        assert services.has_ready_active_range(user) is False
-
-    def test_excludes_destroying_range(self, user):
-        _range_instance(user, range_id=1, status="destroying")
-        assert services.has_ready_active_range(user) is False
-
-    def test_uses_most_recent_range(self, user):
-        # The one-active-range-per-source constraint (#307) makes two active
-        # same-source rows impossible, so the older range must be terminal
-        # (DESTROYED soft-deletes it) before a new one exists. The indicator then
-        # reflects the sole active (provisioning, not-ready) range -> False.
-        _range_instance(user, range_id=1, status="destroyed")
-        _range_instance(user, range_id=2, status="provisioning")
-        assert services.has_ready_active_range(user) is False
-
-    def test_excludes_other_users_range(self, user, django_user_model):
-        other = django_user_model.objects.create_user(username="hr-other@e.com", email="hr-other@e.com")
-        _range_instance(other, range_id=1, status="ready")
-        assert services.has_ready_active_range(user) is False
-
-    def test_requires_user_argument(self):
-        with pytest.raises(TypeError):
-            services.has_ready_active_range()
-
-    @pytest.mark.parametrize("invalid_user", INVALID_USERS)
-    def test_raises_on_invalid_user(self, invalid_user):
-        with pytest.raises((TypeError, ValueError, AttributeError)):
-            services.has_ready_active_range(invalid_user)
-
-    def test_is_cheaper_than_full_projection(self, user):
-        """The indicator issues a single lightweight query and never resolves
-        runtime IPs, FK joins, or instance contexts the way get_active_range does."""
-        from django.db import connection
-        from django.test.utils import CaptureQueriesContext
-
-        _range_instance(user, range_id=1, status="ready")
-        with CaptureQueriesContext(connection) as ctx:
-            services.has_ready_active_range(user)
-        # One workspace-grant query plus one status-only range query. The
-        # authorization service returns immutable scalar IDs rather than
-        # leaking a lazy cross-domain QuerySet.
-        assert len(ctx.captured_queries) == 2
 
 
 class TestRangeSourceAdmission:

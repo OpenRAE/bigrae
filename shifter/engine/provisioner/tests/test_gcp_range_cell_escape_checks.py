@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from shared.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
-from shared.range_escape import BoundaryCode
+from shared.contracts.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
+from shared.contracts.range_escape import BoundaryCode
 
 from config import GCERangeCellConfig, GCERangeImageProfile
-from gcp_range_cell_escape_checks import find_cross_range_leaks
-from gcp_range_cells import render_range_cell_plan
+from gcp.range_cell.backend import render_range_cell_plan
+from gcp.range_cell.escape_checks import find_cross_range_leaks
 
 # The shared range VPC base CIDR that per-range /28 subnets are carved from.
 RANGE_NETWORK_CIDR = "10.50.0.0/16"
@@ -50,7 +50,7 @@ def _variables() -> dict:
         "user_id": 7,
         "subnets": [
             {
-                "name": "polaris",
+                "name": "example",
                 "uuid": "subnet-uuid",
                 "instances": [
                     {"uuid": "linux-uuid", "name": "kali", "role": "attacker", "os_type": "kali"},

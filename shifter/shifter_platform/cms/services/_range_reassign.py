@@ -3,31 +3,43 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from django.db import IntegrityError, transaction
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
-from engine.services import RangeOwnershipTransferBlocked, RangeWorkspaceRebindOutcome
+from cms.services._range_workspace import (
+    reauthorize_ctf_policy_workspace_locked,
+    resolve_effective_egress_mode_locked,
+    resolve_scope_egress_mode,
+)
+from engine.services import (
+    RangeOwnershipTransferBlocked,
+    RangeWorkspaceRebindOutcome,
+    get_pinned_range_egress_mode_by_request,
+)
+from engine.services import range_owner_reassignment_available_by_request as engine_range_owner_reassignment_available
+from engine.services import reassign_range_owner_by_request as engine_reassign_range_owner
+from engine.services import rebind_range_workspace_by_request as engine_rebind_range_workspace
+from shared.credentials import CredentialContext
+from shared.identity_scope import PrincipalRef, ResourceScope
+from workspaces.services import (
+    WorkspaceAuthorizationError,
+    WorkspaceOperation,
+    authorize_bound_workspace,
+    resolve_personal_workspace,
+    resolve_resource_scope,
+)
 
 from ._common import _validate_caller_user
 from ._range_launch_common import _is_active_range_conflict
+from ._scoped_range_owner import reassign_scoped_range_owner
 
 if TYPE_CHECKING:
-    import uuid
-
     from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
-
-
-def _engine_reassign_range_owner_call(request_id: Any, new_user: User) -> bool:  # NOSONAR
-    """Late-bound call so test patches of cms.services.engine_reassign_range_owner apply."""
-    from cms import services as _cs
-
-    result: bool = _cs.engine_reassign_range_owner(request_id, new_user)
-    return result
 
 
 def range_owner_reassignment_available(range_instance_pk: int) -> bool:
@@ -37,23 +49,44 @@ def range_owner_reassignment_available(range_instance_pk: int) -> bool:
     instance = RangeInstance.objects.select_related("request").filter(pk=range_instance_pk).first()
     if instance is None or instance.request is None:
         return False
-    from cms import services as _cs
 
-    return _cs.engine_range_owner_reassignment_available(instance.request.request_id)
+    return engine_range_owner_reassignment_available(instance.request.request_id)
 
 
-def _engine_rebind_range_workspace_call(
-    request_id: uuid.UUID, *, expected_workspace_id: int, new_workspace_id: int
-) -> RangeWorkspaceRebindOutcome:  # NOSONAR
-    """Late-bound call so test patches of cms.services.engine_rebind_range_workspace apply."""
-    from cms import services as _cs
+def range_egress_compatible_with_event(
+    range_instance_pk: int, event_owner: User, event_workspace_id: int | None
+) -> bool:
+    """Compare a spare's pinned posture with the current authorized event policy."""
 
-    result: RangeWorkspaceRebindOutcome = _cs.engine_rebind_range_workspace(
-        request_id,
-        expected_workspace_id=expected_workspace_id,
-        new_workspace_id=new_workspace_id,
-    )
-    return result
+    instance = RangeInstance.objects.select_related("request").filter(pk=range_instance_pk).first()
+    if instance is None or instance.request is None:
+        return False
+    if event_workspace_id is None:
+        # Personal-scope events have no separate event policy source.
+        return True
+    reauthorize_ctf_policy_workspace_locked(event_owner, event_workspace_id)
+    current_mode = resolve_effective_egress_mode_locked(event_workspace_id)
+    pinned_mode = get_pinned_range_egress_mode_by_request(instance.request.request_id)
+    return pinned_mode is not None and pinned_mode == current_mode
+
+
+def range_egress_compatible_with_scope(range_instance_pk: int, scope: ResourceScope) -> bool:
+    """Compare an event range's pinned posture with its immutable SQL scope."""
+
+    instance = RangeInstance.objects.select_related("request").filter(pk=range_instance_pk).first()
+    if instance is None or instance.request is None:
+        return False
+    resolved = resolve_resource_scope(scope)
+    if (instance.scope_kind, instance.account_id, instance.organization_id, instance.workspace_id) != (
+        resolved.kind,
+        resolved.account_id,
+        resolved.organization_id,
+        resolved.workspace_id,
+    ):
+        return False
+
+    current_mode = resolve_scope_egress_mode(resolved.workspace_id)
+    return get_pinned_range_egress_mode_by_request(instance.request.request_id) == current_mode
 
 
 def _assert_new_owner_in_workspace(instance: RangeInstance, new_user: User, range_instance_pk: int) -> None:
@@ -65,11 +98,6 @@ def _assert_new_owner_in_workspace(instance: RangeInstance, new_user: User, rang
     exactly the silent rehoming the ADR forbids. Moving a range to a different
     workspace is the separate, explicitly requested ``rehome`` operation below.
     """
-    from workspaces.services import (
-        WorkspaceAuthorizationError,
-        WorkspaceOperation,
-        authorize_bound_workspace,
-    )
 
     try:
         authorize_bound_workspace(new_user, instance.workspace_id, WorkspaceOperation.REASSIGN_RANGE)
@@ -98,7 +126,6 @@ def _rehome_to_new_owner_workspace(instance: RangeInstance, new_user: User) -> N
     as a pre-provisioned CTF spare range being given to a participant. It is
     never implicit: a caller must ask for it.
     """
-    from workspaces.services import resolve_personal_workspace
 
     request = instance.request
     if request is None:
@@ -108,6 +135,8 @@ def _rehome_to_new_owner_workspace(instance: RangeInstance, new_user: User) -> N
 
     target = resolve_personal_workspace(new_user).workspace_id
     source = instance.workspace_id
+    if source is None:
+        raise CMSError(f"Range {instance.pk} is not available for workspace rehoming")
     if source == target:
         return
 
@@ -115,9 +144,7 @@ def _rehome_to_new_owner_workspace(instance: RangeInstance, new_user: User) -> N
     instance.save(update_fields=["workspace_id"])
     request.workspace_id = target
     request.save(update_fields=["workspace_id"])
-    outcome = _engine_rebind_range_workspace_call(
-        request.request_id, expected_workspace_id=source, new_workspace_id=target
-    )
+    outcome = engine_rebind_range_workspace(request.request_id, expected_workspace_id=source, new_workspace_id=target)
     if outcome not in (RangeWorkspaceRebindOutcome.UPDATED, RangeWorkspaceRebindOutcome.UNCHANGED):
         # The engine range is missing or already carries a different scope than
         # the CMS projection we just moved; refuse to leave the three bindings
@@ -132,7 +159,44 @@ def _rehome_to_new_owner_workspace(instance: RangeInstance, new_user: User) -> N
     )
 
 
-def reassign_range_owner(range_instance_pk: int, new_user: User, *, rehome: bool = False) -> None:
+def _reassignment_instance(range_instance_pk: int) -> RangeInstance:
+    """Validate the existing public identifier and load its ownership hint."""
+    if range_instance_pk is None:
+        logger.error("reassign_range_owner called with None range_instance_pk")
+        raise TypeError("range_instance_pk cannot be None")
+
+    if not isinstance(range_instance_pk, int):
+        logger.error(
+            "reassign_range_owner called with invalid range_instance_pk type: %s",
+            type(range_instance_pk).__name__,
+        )
+        msg = f"range_instance_pk must be an int, got {type(range_instance_pk).__name__}"
+        raise TypeError(msg)
+
+    if range_instance_pk < 0:
+        logger.error("reassign_range_owner called with negative range_instance_pk=%s", range_instance_pk)
+        raise ValueError("range_instance_pk must be non-negative")
+
+    try:
+        instance = RangeInstance.objects.get(pk=range_instance_pk)
+    except RangeInstance.DoesNotExist:
+        logger.warning("reassign_range_owner: range not found for range_instance_pk=%s", range_instance_pk)
+        raise CMSError(f"Range {range_instance_pk} not found") from None
+
+    if instance.request is None:
+        raise CMSError(f"Range {range_instance_pk} has no associated request")
+
+    return instance
+
+
+def reassign_range_owner(
+    range_instance_pk: int,
+    new_user: User | PrincipalRef,
+    *,
+    rehome: bool = False,
+    credential: CredentialContext | None = None,
+    expected_owner_id: int | None = None,
+) -> None:
     """Reassign an existing ``RangeInstance``'s ownership to ``new_user``.
 
     Updates the CMS ``RangeInstance.user_id`` and the owning CMS ``Request.user``,
@@ -174,32 +238,19 @@ def reassign_range_owner(range_instance_pk: int, new_user: User, *, rehome: bool
         CMSError: If the range is not found, has no associated request, or
             the engine has no corresponding range for that request.
     """
+    if credential is not None:
+        if not isinstance(new_user, PrincipalRef):
+            raise ValueError("A principal owner is required")
+
+        return reassign_scoped_range_owner(credential, range_instance_pk, new_user, rehome=rehome)
+    if isinstance(new_user, PrincipalRef):
+        raise ValueError("A legacy human owner is required")
     _validate_caller_user(new_user, "reassign_range_owner")
 
-    if range_instance_pk is None:
-        logger.error("reassign_range_owner called with None range_instance_pk")
-        raise TypeError("range_instance_pk cannot be None")
+    instance = _reassignment_instance(range_instance_pk)
 
-    if not isinstance(range_instance_pk, int):
-        logger.error(
-            "reassign_range_owner called with invalid range_instance_pk type: %s",
-            type(range_instance_pk).__name__,
-        )
-        msg = f"range_instance_pk must be an int, got {type(range_instance_pk).__name__}"
-        raise TypeError(msg)
-
-    if range_instance_pk < 0:
-        logger.error("reassign_range_owner called with negative range_instance_pk=%s", range_instance_pk)
-        raise ValueError("range_instance_pk must be non-negative")
-
-    try:
-        instance = RangeInstance.objects.get(pk=range_instance_pk)
-    except RangeInstance.DoesNotExist:
-        logger.warning("reassign_range_owner: range not found for range_instance_pk=%s", range_instance_pk)
-        raise CMSError(f"Range {range_instance_pk} not found") from None
-
-    if instance.request is None:
-        raise CMSError(f"Range {range_instance_pk} has no associated request")
+    if expected_owner_id is not None and instance.user_id != expected_owner_id:
+        raise CMSError("Range ownership changed")
 
     if instance.user_id == new_user.id:
         logger.info(
@@ -212,32 +263,11 @@ def reassign_range_owner(range_instance_pk: int, new_user: User, *, rehome: bool
     if not rehome:
         _assert_new_owner_in_workspace(instance, new_user, range_instance_pk)
 
-    request_id = instance.request.request_id
-
     try:
         with transaction.atomic():
-            instance.user_id = new_user.id
-            instance.save(update_fields=["user_id"])
-
-            instance.request.user = new_user
-            instance.request.save(update_fields=["user"])
-
-            if rehome:
-                _rehome_to_new_owner_workspace(instance, new_user)
-
-            try:
-                accepted = _engine_reassign_range_owner_call(request_id, new_user)
-            except RangeOwnershipTransferBlocked as exc:
-                raise CMSError(
-                    f"Cannot reassign range {range_instance_pk}: destroy its participant VPN generation first."
-                ) from exc
-            if not accepted:
-                logger.warning(
-                    "reassign_range_owner: no engine range for request_id=%s (range_instance_pk=%s)",
-                    request_id,
-                    range_instance_pk,
-                )
-                raise CMSError(f"Range {range_instance_pk} has no engine range for request {request_id}")
+            expected = instance.user_id if expected_owner_id is None else expected_owner_id
+            current = _lock_source_owner(instance.pk, expected)
+            _reassign_range_owner_locked(current, new_user, rehome=rehome, expected_owner_id=expected)
     except IntegrityError as exc:
         # The new owner already holds an active range for this source (#307).
         # The CMS UPDATE fails before the engine call, so the whole transaction
@@ -261,3 +291,56 @@ def reassign_range_owner(range_instance_pk: int, new_user: User, *, rehome: bool
         range_instance_pk,
         new_user.id,
     )
+
+
+def _reassign_range_owner_locked(
+    instance: RangeInstance,
+    new_user: User,
+    *,
+    rehome: bool = False,
+    expected_owner_id: int | None = None,
+    expected_scope: tuple[str, int | None, int | None, int | None] | None = None,
+) -> None:
+    """Canonical CMS/Engine ownership writer; caller owns admission and row locks."""
+    range_instance_pk = instance.pk
+    request = instance.request
+    if request is None:
+        raise CMSError("Range ownership projection unavailable")
+    request_id = request.request_id
+    instance.user_id = new_user.id
+    instance.save(update_fields=["user_id"])
+
+    request.user = new_user
+    request.save(update_fields=["user"])
+
+    if rehome:
+        _rehome_to_new_owner_workspace(instance, new_user)
+
+    try:
+        accepted = engine_reassign_range_owner(
+            request_id, new_user, expected_owner_id=expected_owner_id, expected_scope=expected_scope
+        )
+    except RangeOwnershipTransferBlocked as exc:
+        raise CMSError(
+            f"Cannot reassign range {range_instance_pk}: destroy its participant VPN generation first."
+        ) from exc
+    if not accepted:
+        logger.warning(
+            "reassign_range_owner: no engine range for request_id=%s (range_instance_pk=%s)",
+            request_id,
+            range_instance_pk,
+        )
+        raise CMSError(f"Range {range_instance_pk} has no engine range for request {request_id}")
+
+
+def _lock_source_owner(instance_pk: int, expected: int | None) -> RangeInstance:
+    """Refresh both CMS owner projections under the caller's atomic boundary."""
+    current = RangeInstance.objects.select_for_update().get(pk=instance_pk)
+    request = current.request
+    if request is None:
+        raise CMSError("Range ownership unavailable")
+    request = type(request).objects.select_for_update().get(pk=request.pk)
+    if current.user_id != expected or request.user_id != expected:
+        raise CMSError("Range ownership changed")
+    current.request = request
+    return current

@@ -1,4 +1,4 @@
-"""Tests for the gdc_vmseries_common naming/label helpers.
+"""Tests for the gdc.vmseries.common naming/label helpers.
 
 These pure helpers produce the deterministic Kubernetes / Secret-Manager
 resource names for VM-Series instances. The apply_ngfw path mocks the secret
@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from gdc_vmseries_common import (
+from gdc.vmseries.common import (
     _boot_disk_name,
     _bootstrap_disk_name,
     _labels,

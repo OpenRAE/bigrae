@@ -27,7 +27,7 @@ PINNED_IMAGE_TAG = "abc1234"
 # =============================================================================
 
 
-def _sample_gcp_control_plane_outputs(project_id: str = "prod-rwctxzl6shxk") -> dict[str, dict[str, object]]:
+def _sample_gcp_control_plane_outputs(project_id: str = "example-gcp-project") -> dict[str, dict[str, object]]:
     """Return representative Terraform outputs for the GCP control-plane path."""
     return {
         "gke_cluster_name": {"value": "shifter-gcp-dev-platform"},
@@ -156,12 +156,6 @@ def prevent_real_subprocess_calls():
 
     with patch("subprocess.run", side_effect=safe_run):
         yield
-
-
-@pytest.fixture
-def bootstrap_config():
-    """Return a valid BootstrapConfig for testing."""
-    return deploy.BootstrapConfig(env="dev")
 
 
 @pytest.fixture
@@ -297,7 +291,7 @@ class TestCheckDependencies:
             )
 
             with pytest.raises(SystemExit) as exc_info:
-                deploy.check_dependencies()
+                deploy.check_dependencies("aws-deploy")
             assert exc_info.value.code == 1
 
     def test_exits_when_terraform_missing(self):
@@ -314,7 +308,7 @@ class TestCheckDependencies:
             )
 
             with pytest.raises(SystemExit) as exc_info:
-                deploy.check_dependencies()
+                deploy.check_dependencies("aws-deploy")
             assert exc_info.value.code == 1
 
     def test_exits_when_git_missing(self):
@@ -341,13 +335,13 @@ class TestCheckDependencies:
         """Function provides installation URLs for missing dependencies."""
         with patch("shutil.which", return_value=None):
             with pytest.raises(SystemExit):
-                deploy.check_dependencies()
+                deploy.check_dependencies("aws-deploy")
 
             captured = capsys.readouterr()
-            urls = set(re.findall(r"https://[^\s)]+", captured.out))
+            urls = set(re.findall(r"https://[^\s)]+", captured.err))
             assert "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html" in urls
             assert "https://developer.hashicorp.com/terraform/downloads" in urls
-            assert "https://git-scm.com/downloads" in urls
+            assert "https://trivy.dev/latest/getting-started/installation/" in urls
 
     def test_gdc_bootstrap_checks_gcp_platform_toolchain(self):
         """The GDC bootstrap path should require the full GCP deploy toolchain."""
@@ -626,6 +620,20 @@ class TestRunCmd:
             captured = capsys.readouterr()
             assert "Permission denied" in captured.out
 
+    def test_failure_report_keeps_secret_argv_tokens_redacted(self, capsys):
+        """A failed command is reported with the redacted argv, never the raw one."""
+        secret_body = '{"commands":["synthetic-registration-token"]}'
+        argv = ["aws", "ssm", "send-command", "--parameters", secret_body, "--password", "synthetic-password"]
+        with patch("subprocess.run") as mock_run:
+            mock_run.side_effect = subprocess.CalledProcessError(returncode=254, cmd=argv)
+
+            deploy.run_cmd(argv, check=False)
+
+            captured = capsys.readouterr()
+            assert "Command failed (exit 254): aws ssm send-command --parameters *** --password ***" in captured.err
+            assert "synthetic-registration-token" not in captured.out + captured.err
+            assert "synthetic-password" not in captured.out + captured.err
+
 
 class TestGetAwsAccountId:
     """Tests for deploy.get_aws_account_id."""
@@ -696,100 +704,3 @@ class TestGetRepoRoot:
         # Test file is in scripts/bootstrap/tests/, so we need 4 parents
         expected = Path(__file__).parent.parent.parent.parent
         assert result == expected
-
-
-class TestBootstrapConfig:
-    """Tests for deploy.BootstrapConfig dataclass."""
-
-    # ---------------------------------------------------------------------
-    # Happy path - initialization and properties
-    # ---------------------------------------------------------------------
-
-    def test_creates_config_with_required_env(self):
-        """Config initializes with only env parameter."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.env == "dev"
-
-    def test_has_default_region(self):
-        """Config defaults to us-east-2 region."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.region == "us-east-2"
-
-    def test_has_default_github_org(self):
-        """Config has default GitHub organization."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.github_org == "Brad-Edwards"
-
-    def test_has_default_github_repo(self):
-        """Config has default GitHub repository."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.github_repo == "shifter"
-
-    def test_bucket_prefix_for_prod_env(self):
-        """Config generates correct bucket prefix for prod."""
-        config = deploy.BootstrapConfig(env="prod")
-        assert config.bucket_prefix == "shifter-infra"
-
-    def test_bucket_prefix_for_dev_env(self):
-        """Config generates correct bucket prefix for dev."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.bucket_prefix == "shifter-dev-infra"
-
-    def test_table_prefix_for_prod_env(self):
-        """Config generates correct DynamoDB table prefix for prod."""
-        config = deploy.BootstrapConfig(env="prod")
-        assert config.table_prefix == "shifter-terraform"
-
-    def test_table_prefix_for_dev_env(self):
-        """Config generates correct DynamoDB table prefix for dev."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.table_prefix == "shifter-dev-terraform"
-
-    def test_role_name_includes_env(self):
-        """Config generates IAM role name with environment."""
-        config = deploy.BootstrapConfig(env="staging")
-        assert config.role_name == "github-actions-shifter-staging"
-
-    def test_secret_name_for_prod_env(self):
-        """Config generates GitHub secret name for prod."""
-        config = deploy.BootstrapConfig(env="prod")
-        assert config.secret_name == "AWS_ROLE_ARN"
-
-    def test_secret_name_for_dev_env(self):
-        """Config generates GitHub secret name for dev."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.secret_name == "AWS_ROLE_ARN_DEV"
-
-    def test_state_bucket_secret_name_for_prod_env(self):
-        """Prod uses the unsuffixed state-bucket secret name the prod deploy reads."""
-        config = deploy.BootstrapConfig(env="prod")
-        assert config.state_bucket_secret_name == "TF_INFRA_STATE_BUCKET"
-
-    def test_state_bucket_secret_name_for_dev_env(self):
-        """Dev uses the suffixed state-bucket secret name the dev deploy reads."""
-        config = deploy.BootstrapConfig(env="dev")
-        assert config.state_bucket_secret_name == "TF_INFRA_STATE_BUCKET_DEV"
-
-    def test_state_bucket_secret_name_for_proof_env(self):
-        """Proof uses the suffixed state-bucket secret name the proof deploy reads."""
-        config = deploy.BootstrapConfig(env="proof")
-        assert config.state_bucket_secret_name == "TF_INFRA_STATE_BUCKET_PROOF"
-
-    # ---------------------------------------------------------------------
-    # Input validation
-    # ---------------------------------------------------------------------
-
-    def test_accepts_custom_region(self):
-        """Config accepts custom AWS region."""
-        config = deploy.BootstrapConfig(env="dev", region="us-west-2")
-        assert config.region == "us-west-2"
-
-    def test_accepts_custom_github_org(self):
-        """Config accepts custom GitHub organization."""
-        config = deploy.BootstrapConfig(env="dev", github_org="my-org")
-        assert config.github_org == "my-org"
-
-    def test_accepts_custom_github_repo(self):
-        """Config accepts custom GitHub repository."""
-        config = deploy.BootstrapConfig(env="dev", github_repo="my-repo")
-        assert config.github_repo == "my-repo"

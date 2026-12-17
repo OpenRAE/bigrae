@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
 from shared.log_sanitize import safe_log_value
 from shared.raes.package_loader import RaesPackageError
 
@@ -43,8 +44,6 @@ _EXTRACT_DIRNAME = "pack"
 
 def _download_archive(storage: ObjectStorage, bucket: str, key: str, staging: Path, max_archive_bytes: int) -> Path:
     """Handle download archive."""
-    from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
-
     try:
         identity = storage.head_object(bucket, key)
     except CloudStorageError as exc:
@@ -164,6 +163,28 @@ def _safe_extract(
         raise
     except tarfile.TarError as exc:
         raise RaesPackageError(f"object package archive could not be extracted: {safe_log_value(exc)}") from exc
+
+
+@contextmanager
+def stage_uploaded_pack(
+    archive_path: Path,
+    *,
+    expected_pack_name: str,
+    max_archive_bytes: int,
+    max_uncompressed_bytes: int,
+    max_entries: int,
+) -> Iterator[Path]:
+    """Apply the same containment and size contract to a tenant-uploaded archive."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", expected_pack_name):
+        raise RaesPackageError("Invalid pack name")
+    if archive_path.stat().st_size > max_archive_bytes:
+        raise RaesPackageError("Uploaded archive exceeds its size bound")
+    with tempfile.TemporaryDirectory(prefix="raes-upload-") as directory:
+        staging = Path(directory)
+        extract_dir = staging / _EXTRACT_DIRNAME
+        extract_dir.mkdir()
+        _safe_extract(archive_path, extract_dir, max_uncompressed_bytes=max_uncompressed_bytes, max_entries=max_entries)
+        yield _staged_pack_root(staging, extract_dir, expected_pack_name)
 
 
 def _scan_members(

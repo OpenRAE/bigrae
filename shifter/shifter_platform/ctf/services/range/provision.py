@@ -1,7 +1,7 @@
 """Single-participant range provisioning.
 
-Provisions a CTF range for one participant under the assignment lock, with an
-exponential-backoff retry wrapper. The keep-alive sleep primitive and the
+Provisions a CTF range for one participant after durably claiming its
+assignment, with an exponential-backoff retry wrapper. The keep-alive sleep primitive and the
 benign race-loser discriminator live here because both the single-participant
 retry and the event-level throttled loop (:mod:`ctf.services.range.batch`)
 depend on them.
@@ -13,15 +13,25 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.db import transaction
 
+import ctf.services.range.capacity as range_capacity
 from ctf.exceptions import CTFNotFoundError, CTFRangeError
-from ctf.models import CTFParticipant
+from ctf.models import CTFEvent, CTFParticipant, CTFRangeLaunch
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.launch_intents import assert_launch_replay, execute_launch, launch_parameters, reserve_launch
+from management.services import resolve_principal_uuid
 from shared.log_sanitize import safe_log_value
 from shared.range_instantiation_policy import POLICY_DENIAL_CODE
+
+if TYPE_CHECKING:
+    from ctf.services.actors import EventActionAdmission
+    from shared.credentials import CredentialContext
+    from shared.identity_scope import PrincipalRef
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +107,7 @@ def _is_permanent_provisioning_error(exc: Exception) -> bool:
     return getattr(exc, "code", "") == POLICY_DENIAL_CODE
 
 
-def provision_participant_range(participant_id: UUID) -> dict[str, Any]:
+def provision_participant_range(participant_id: UUID, *, actor: object | None = None) -> dict[str, Any]:
     """Provision a range for a participant.
 
     Uses the event's scenario_id to create a range via CMS.
@@ -114,104 +124,72 @@ def provision_participant_range(participant_id: UUID) -> dict[str, Any]:
     """
     logger.info("Provisioning range for participant %s", safe_log_value(participant_id))
 
-    # Lock the participant row for the whole assignment (#942 CTF-7): the
-    # already-assigned check, CMS create call, instance-id lookup, and write must
-    # be atomic so concurrent manual + scheduled provisioning cannot double-assign
-    # a range. No select_related: `user` is nullable (FOR UPDATE rejects the
-    # nullable side of an outer join on PostgreSQL) and joining `event` would
-    # widen the lock to an event-wide row lock; both load lazily under the lock.
+    if actor is None:
+        raise CTFRangeError("Range provisioning authority unavailable")
+
+    # Resolve the exact initiating credential before claiming capacity or
+    # changing participant state.  An authority-free request must be a pure
+    # denial, not a participant left behind in ``provisioning``.
+    credential = event_actor_credential(actor)
+    event_id = CTFParticipant.objects.filter(pk=participant_id).values_list("event_id", flat=True).first()
+    if event_id is None:
+        raise CTFNotFoundError(
+            f"Participant {participant_id} not found",
+            details={"participant_id": str(participant_id)},
+        )
+    event = CTFEvent.objects.get(pk=event_id)
+    event_admission = admit_event_actions(credential, event, "event.manage_ranges")
+    credential = event_actor_credential(event_admission)
+    intent = _claim_for_provisioning(participant_id, event, credential, event_admission)
+
+    try:
+        instance_id = execute_launch(intent)
+    except Exception as exc:
+        # Intent and capacity remain reserved. An exception cannot establish
+        # whether CMS/native creation committed; a retry uses the same UUID.
+        raise CTFRangeError(
+            f"Range provisioning failed: {exc}",
+            code=_underlying_policy_code(exc),
+            details={"participant_id": str(participant_id)},
+        ) from exc
+    return {
+        "participant_id": str(participant_id),
+        "range_instance_id": instance_id,
+        "status": "provisioning",
+    }
+
+
+def _claim_for_provisioning(
+    participant_id: UUID, event: CTFEvent, credential: CredentialContext, event_admission: EventActionAdmission
+) -> CTFRangeLaunch:
+    """Commit capacity, subject claim and immutable request in one transaction."""
+    participant = CTFParticipant.objects.get(pk=participant_id)
+    existing, principal_uuid = _participant_launch_snapshot(participant)
+    owner = resolve_principal_uuid(principal_uuid)
+    parameters = _participant_launch_parameters(event, owner, existing)
     with transaction.atomic():
-        try:
-            participant = CTFParticipant.objects.select_for_update().get(pk=participant_id)
-        except CTFParticipant.DoesNotExist:
-            raise CTFNotFoundError(
-                f"Participant {participant_id} not found",
-                details={"participant_id": str(participant_id)},
-            ) from None
-
-        if participant.user is None:
-            raise CTFRangeError(
-                "Participant must be registered before provisioning a range",
-                details={"participant_id": str(participant_id)},
-            )
-
-        # An assignment is "claimed" the moment provisioning starts, not only
-        # once a range_instance_id resolves (#942). cms_create_range can succeed
-        # while cms_find_range_instance_id still returns None (the RangeInstance
-        # row is not yet resolvable from the request id), in which case this
-        # function persists range_status="provisioning" with a null
-        # range_instance_id. Keying the guard solely on range_instance_id would
-        # let the next caller re-provision that participant once the lock
-        # releases, creating a second CMS range. Treat an in-progress
-        # provisioning state as already-claimed so the benign race-loser path
-        # skips it instead.
-        if participant.range_instance_id or participant.range_status == "provisioning":
-            raise CTFRangeError(
-                "Participant already has a range assigned",
-                details={
-                    "participant_id": str(participant_id),
-                    "range_instance_id": participant.range_instance_id,
-                    "range_status": participant.range_status,
-                },
-            )
-
-        event = participant.event
-        agents_by_os = event.range_config.get("agents_by_os", {}) if event.range_config else {}
-        ngfw_enabled = event.range_config.get("ngfw_enabled", False) if event.range_config else False
-
-        # PLAT-201: draw this range's share of the event budget before creating
-        # it. Pure DB work in the engine -- no provider call on this path -- and
-        # idempotent on the participant id, so a retried provision does not draw
-        # twice. An enforcing over-budget draw refuses here rather than letting
-        # the range fail later in spinup.
-        from ctf.services.range.capacity import admit_range
-
-        admission = admit_range(event.pk, participant.pk)
+        locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk)
+        assert_event_action(event_admission, locked_event, "event.manage_ranges")
+        participant = CTFParticipant.objects.select_for_update().get(pk=participant_id)
+        _validate_participant_claim(participant, event, owner)
+        replay = _locked_participant_replay(participant, existing, credential, parameters)
+        if replay is not None:
+            return replay
+        # A completed old generation may have reached verified terminal cleanup.
+        # The next claim gets a fresh immutable intent, never reuses that UUID.
+        if launch_parameters(locked_event, owner) != parameters:
+            raise CTFRangeError("Event changed during range authorization")
+        admission = range_capacity.admit_range(event.pk, participant.pk)
         if admission is not None and admission["blocking"]:
             raise CTFRangeError(
                 "Range refused: event capacity budget exhausted",
-                details={
-                    "participant_id": str(participant_id),
-                    "capacity_reason_codes": admission["reason_codes"],
-                },
+                details={"capacity_reason_codes": admission["reason_codes"]},
             )
-
-        try:
-            from ctf.bridges import cms_create_range, cms_find_range_instance_id
-
-            result = cms_create_range(
-                user=participant.user,
-                scenario=event.scenario_id,
-                agents_by_os=agents_by_os,
-                ngfw_enabled=ngfw_enabled,
-                remote_access_teardown_at=event.get_cleanup_time(),
-            )
-        except Exception as e:
-            logger.exception("Range provisioning failed for participant %s", safe_log_value(participant_id))
-            # The range never came up, so return its draw rather than leaving
-            # the budget short by a range that does not exist.
-            from ctf.services.range.capacity import release_range
-
-            release_range(participant.pk)
-            raise CTFRangeError(
-                f"Range provisioning failed: {e}",
-                code=_underlying_policy_code(e),
-                details={"participant_id": str(participant_id)},
-            ) from e
-
-        # Store the RangeInstance reference
-        range_instance_id = cms_find_range_instance_id(result.request_id)
-
-        if range_instance_id:
-            participant.range_instance_id = range_instance_id
+        intent = reserve_launch(locked_event, "participant", participant.pk, event_admission, parameters)
+        participant.range_request_id = intent.pk
         participant.range_status = "provisioning"
-        participant.save(update_fields=["range_instance_id", "range_status", "updated_at"])
-
-    return {
-        "participant_id": str(participant_id),
-        "range_instance_id": participant.range_instance_id,
-        "status": "provisioning",
-    }
+        participant.save(update_fields=["range_request_id", "range_status", "updated_at"])
+        return intent
 
 
 def provision_participant_range_with_retry(
@@ -219,6 +197,7 @@ def provision_participant_range_with_retry(
     max_retries: int = 3,
     base_delay: int = 30,
     heartbeat: Callable[[], None] | None = None,
+    actor: object | None = None,
 ) -> dict[str, Any]:
     """Provision a range with exponential backoff retry.
 
@@ -236,7 +215,7 @@ def provision_participant_range_with_retry(
 
     for attempt in range(1 + max_retries):
         try:
-            result = provision_participant_range(participant_id)
+            result = provision_participant_range(participant_id, actor=actor)
             if attempt > 0:
                 logger.info(
                     "Provisioning succeeded on attempt %d for participant %s",
@@ -258,11 +237,11 @@ def provision_participant_range_with_retry(
                     attempt + 1,
                     participant_id,
                     delay,
-                    e,
+                    safe_log_value(str(e)),
                 )
                 _interruptible_sleep(delay, heartbeat=heartbeat)
 
-    # All retries exhausted — mark as error
+    # All retries exhausted — mark as error. The caller logs the raised error with its traceback.
     try:
         participant = CTFParticipant.objects.get(pk=participant_id)
         participant.range_status = "error"
@@ -270,13 +249,59 @@ def provision_participant_range_with_retry(
     except CTFParticipant.DoesNotExist:
         pass
 
-    logger.error(
-        "Provisioning failed after %d attempts for participant %s: %s",
-        1 + max_retries,
-        participant_id,
-        last_error,
-    )
     raise CTFRangeError(
         f"Provisioning failed after {1 + max_retries} attempts: {last_error}",
         details={"participant_id": str(participant_id), "retries": max_retries},
     ) from last_error
+
+
+def _participant_launch_snapshot(participant: CTFParticipant) -> tuple[CTFRangeLaunch | None, UUID]:
+    """Require native registration and distinguish a resumable intent from an active generation."""
+    if participant.user_id is None:
+        raise CTFRangeError("Participant must be registered before provisioning a range")
+    existing = (
+        CTFRangeLaunch.objects.filter(pk=participant.range_request_id).first() if participant.range_request_id else None
+    )
+    if (existing is None or existing.dispatched_at is not None) and (
+        participant.range_instance_id or participant.range_status == "provisioning"
+    ):
+        raise CTFRangeError("Participant already has a range assigned")
+    if participant.principal_uuid is None:
+        raise CTFRangeError("Participant must have a native principal before provisioning a range")
+    return existing, participant.principal_uuid
+
+
+def _participant_launch_parameters(
+    event: CTFEvent,
+    owner: PrincipalRef,
+    existing: CTFRangeLaunch | None,
+) -> dict[str, object]:
+    """Retained undispatched intent keeps its exact plan; a new generation freezes current facts."""
+    if existing is not None and existing.dispatched_at is None:
+        return existing.parameters
+    return launch_parameters(event, owner)
+
+
+def _validate_participant_claim(participant: CTFParticipant, event: CTFEvent, owner: PrincipalRef) -> None:
+    """Recheck the registered subject and event after acquiring the event and participant locks."""
+    if participant.event_id != event.pk or participant.principal_uuid != owner.uuid:
+        raise CTFRangeError("Participant changed during range authorization")
+    if participant.user_id is None:
+        raise CTFRangeError("Participant must be registered before provisioning a range")
+
+
+def _locked_participant_replay(
+    participant: CTFParticipant,
+    existing: CTFRangeLaunch | None,
+    credential: CredentialContext,
+    parameters: dict[str, object],
+) -> CTFRangeLaunch | None:
+    """Resume only an exact locked intent before claiming another participant generation."""
+    if participant.range_request_id:
+        existing = CTFRangeLaunch.objects.select_for_update().filter(pk=participant.range_request_id).first()
+    if existing is not None and existing.dispatched_at is None:
+        assert_launch_replay(existing, credential, parameters)
+        return existing
+    if participant.range_instance_id or participant.range_status == "provisioning":
+        raise CTFRangeError("Participant already has a range assigned")
+    return None

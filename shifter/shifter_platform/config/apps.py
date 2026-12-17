@@ -4,6 +4,23 @@ from __future__ import annotations
 
 from django.apps import AppConfig
 
+from config.health_checks import (
+    register_audit_log_degraded_health_check,
+    register_channel_layer_redis_health_check,
+)
+from config.openfga_authorization import configured_authorization_provider
+from config.workspace_invitation_auth import register_workspace_invitation_login_signal
+from shared.audit import bind_audit_writer
+from shared.authorization import bind_authorization_provider_factory
+from shared.credentials import (
+    bind_credential_reference_resolver,
+    bind_credential_scope_resolver,
+    bind_service_credential_verifier,
+    bind_temporary_credential_resolver,
+)
+from shared.runtime_file_inputs import bind_file_input_provider
+from shared.service_proof import bind_service_proof_profile
+
 
 class PortalConfig(AppConfig):
     """Register config-level startup hooks for the portal runtime."""
@@ -11,19 +28,32 @@ class PortalConfig(AppConfig):
     name = "config"
 
     def ready(self) -> None:
-        from config.health_checks import (
-            register_audit_log_degraded_health_check,
-            register_channel_layer_redis_health_check,
-        )
+        # Django imports this module before the model registry is ready. Each
+        # import below loads Django models, so it stays inside ready().
+        from cms.services import load_runtime_file_inputs
+        from config.credential_reference import resolve_credential_reference, resolve_local_credential_reference
+        from config.credential_scope import credential_target_scope, temporary_participant_credential
         from config.organizer_authority import register_organizer_authority_signals
-        from config.workspace_invitation_auth import register_workspace_invitation_login_signal
-        from shared.audit import bind_audit_writer
+        from config.service_identity import service_proof_profile, verify_service_credential
+        from config.session_credentials import register_session_assurance_signal
+        from ctf.services.startup import register_ctf_runtime
         from shared.audit_adapter import audit_log_writer
 
         # Bind the one concrete audit writer to the neutral port. A missing or
         # conflicting binding is a startup configuration error (#1523).
         bind_audit_writer(audit_log_writer)
+        bind_file_input_provider(load_runtime_file_inputs)
+        bind_authorization_provider_factory(configured_authorization_provider)
+        bind_service_credential_verifier(verify_service_credential)
+        bind_service_proof_profile(service_proof_profile)
+        bind_credential_scope_resolver(credential_target_scope)
+        bind_credential_reference_resolver(
+            resolve_credential_reference, local_resolver=resolve_local_credential_reference
+        )
+        bind_temporary_credential_resolver(temporary_participant_credential)
         register_audit_log_degraded_health_check()
         register_channel_layer_redis_health_check()
         register_organizer_authority_signals()
         register_workspace_invitation_login_signal()
+        register_session_assurance_signal()
+        register_ctf_runtime()

@@ -7,18 +7,24 @@ from typing import TYPE_CHECKING, cast
 
 from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.conf import settings
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import redirect
 
 from config.capacity_metrics import inflight_requests
+from ctf.services.participant.queries import live_participant_for_user
+from management.services import is_ctf_password_change_required, is_temporary_ctf_account
+from shared.api.errors import api_error_response
+from shared.audit import accepted_request_id
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from django.http import HttpRequest, HttpResponse
+    from django.http import HttpRequest
 
 # Paths that bypass ``ALLOWED_HOSTS`` enforcement so AWS ALB / GCP ingress
 # health probes (which arrive with the load balancer's internal IP as the
-# ``Host`` header) admit to the real ``CoarseHealthCheckView``. See issue
-# #477 and ``docs/architecture/portal-health-readiness-preflight-477.md``.
+# ``Host`` header) admit to the real ``CoarseHealthCheckView``. See the issue
+# #477 architecture preflight.
 _HEALTH_PATHS = frozenset({"/health", "/health/"})
 
 # Host substituted for the request's ``HTTP_HOST`` on health-probe paths.
@@ -72,17 +78,19 @@ def _is_ctf_participant_surface(path: str) -> bool:
 class RequestIDMiddleware:
     """Add request ID to all requests for trace correlation.
 
-    Preserves incoming X-Request-ID header if present, otherwise generates
-    a new UUID. The request ID is available on the request object and
-    included in the response header.
+    Preserves an incoming X-Request-ID header when it is a bounded correlation
+    token (``shared.audit.accepted_request_id``), otherwise generates a new
+    UUID. An over-long or malformed client value is replaced, because the audit
+    writer rejects it and the request's audit row would be lost. The request ID
+    is available on the request object and included in the response header.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        # Get existing request ID or generate new one
-        request_id = request.META.get("HTTP_X_REQUEST_ID")
+        # Get an acceptable existing request ID or generate a new one
+        request_id = accepted_request_id(request.META.get("HTTP_X_REQUEST_ID"))
         if not request_id:
             request_id = str(uuid.uuid4())[:8]
 
@@ -106,24 +114,24 @@ class CTFAccountBoundaryMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        from django.http import HttpResponse
-        from django.shortcuts import redirect
-
-        from management.services import is_ctf_password_change_required, is_temporary_ctf_account
-
         user = request.user
         if not is_temporary_ctf_account(user):
             response = self.get_response(request)
         else:
             path = request.path
-            from ctf.services.participant.accounts import live_participant_for_user
 
             participant_surface = _is_ctf_participant_surface(path)
             forbidden = (path != "/logout/" and live_participant_for_user(user) is None) or (
                 path not in _CTF_ACCOUNT_ALWAYS_ALLOWED and not participant_surface
             )
             if forbidden:
-                response = HttpResponse("Forbidden", status=403, content_type="text/plain")
+                if path.startswith("/api/"):
+                    error = api_error_response(
+                        code="permission_denied", message="Permission denied", status_code=403, request=request
+                    )
+                    response = JsonResponse(error.data, status=403)
+                else:
+                    response = HttpResponse("Forbidden", status=403, content_type="text/plain")
             elif is_ctf_password_change_required(user) and path not in _CTF_ACCOUNT_ALWAYS_ALLOWED:
                 response = redirect("ctf:ctf_change_password")
             else:
@@ -148,8 +156,7 @@ class HealthCheckMiddleware:
     actual readiness state. The middleware never creates the response,
     status code, or body.
 
-    Per the issue #477 preflight at
-    ``docs/architecture/portal-health-readiness-preflight-477.md``, this
+    Per the issue #477 architecture preflight, this
     bypass stays path-scoped and admission-only. Non-health paths are
     unaffected.
     """

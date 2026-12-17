@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from shared.api_tokens import scopes
 from shared.api_tokens.models import ApiToken
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("personal_token_use_grant")]
 
 EVENT_LIST_URL = "/api/v1/ctf/events/"
 SUBMISSIONS_URL = "/api/v1/ctf/submissions/"
@@ -113,13 +113,16 @@ class TestCTFPlayTokenAccess:
         assert response.status_code == 200
         assert response.json() == {"submissions": [], "total": 0}
 
-    def test_play_read_scope_can_request_range_access(self, api_client: APIClient, participant_user, ctf_participant):
-        raw = _token(participant_user, scopes.CTF_PLAY_READ)
+    def test_retired_range_access_route_is_unmounted(self, api_client: APIClient, participant_user, ctf_participant):
+        from django.urls import Resolver404, resolve
 
+        with pytest.raises(Resolver404):
+            resolve("/api/v1/ctf/range/access/")
+
+        raw = _token(participant_user, scopes.CTF_PLAY_READ)
         response = _bearer(api_client, raw).post("/api/v1/ctf/range/access/")
 
-        assert response.status_code == 200
-        assert response.json()["redirect"]
+        assert response.status_code == 404
 
 
 class TestCTFPublicScoreboard:
@@ -140,7 +143,16 @@ class TestCTFPublicScoreboard:
         response = api_client.get(f"/api/v1/ctf/events/{ctf_event.id}/scoreboard/")
 
         assert response.status_code == 200
-        assert response.json() == {"scoreboard_hidden": True}
+        assert response.json() == {
+            "scoreboard_hidden": True,
+            "event_id": str(ctf_event.id),
+            "team_mode": ctf_event.team_mode,
+            "frozen": ctf_event.is_scoreboard_frozen,
+            "rankings": [],
+            "bracket_rankings": None,
+            "brackets": [],
+            "progression": None,
+        }
 
     def test_participants_mode_serves_registered_participant(
         self, api_client: APIClient, ctf_event, ctf_participant, participant_user
@@ -164,7 +176,16 @@ class TestCTFPublicScoreboard:
         response = api_client.get(f"/api/v1/ctf/events/{ctf_event.id}/scoreboard/")
 
         assert response.status_code == 200
-        assert response.json() == {"scoreboard_hidden": True}
+        assert response.json() == {
+            "scoreboard_hidden": True,
+            "event_id": str(ctf_event.id),
+            "team_mode": ctf_event.team_mode,
+            "frozen": ctf_event.is_scoreboard_frozen,
+            "rankings": [],
+            "bracket_rankings": None,
+            "brackets": [],
+            "progression": None,
+        }
 
     def test_public_exception_does_not_apply_to_score_timeline(self, api_client: APIClient, ctf_participant):
         response = api_client.get(f"/api/v1/ctf/participants/{ctf_participant.id}/score-timeline/")

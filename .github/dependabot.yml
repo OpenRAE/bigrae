@@ -1,11 +1,12 @@
 # Dependabot configuration for Shifter.
 #
 # Each `updates` entry maps to one package root in the repo. Adding a
-# new root means appending a new entry here — there is no shared workspace.
+# new root means appending a new entry here. A new member of the root uv
+# workspace needs no entry: the `/` uv entry owns the workspace uv.lock.
 #
 # Ecosystems used:
-#   - `uv`             — Python (each package root has its own pyproject.toml + uv.lock)
-#   - `npm`            — Node (mcp/*, shifter_platform's asset bundle, and the SPA)
+#   - `uv`             — Python (the root workspace, and each package outside it)
+#   - `npm`            — Node (the mcp workspace, shifter_platform's asset bundle, and the SPA)
 #   - `github-actions` — pinned third-party GitHub Actions at repo root
 #   - `pre-commit`     — guardrail toolchain pinned in .pre-commit-config.yaml
 #
@@ -40,6 +41,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # ------------------------------------------------------------------
   # Pre-commit guardrail toolchain
@@ -58,10 +61,70 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # ------------------------------------------------------------------
-  # Python (uv) — one entry per pyproject root
+  # Python (uv) — the root workspace and each package outside it
   # ------------------------------------------------------------------
+  - package-ecosystem: "pip"
+    directory: "/shifter/shifter_adapter_sdk/legacy"
+    target-branch: "dev"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: "pip"
+    directory: "/shifter/shifter_client/legacy"
+    target-branch: "dev"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+
+  # The root uv workspace (#3061): one uv.lock for every member package listed
+  # in the root pyproject.toml. The packages outside the workspace keep their
+  # own uv.lock and their own entries below.
+  - package-ecosystem: "uv"
+    directory: "/"
+    target-branch: "dev"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      python-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    cooldown:
+      default-days: 7
+
+  # OpenFGA datastore rotation function (#2313): uv.lock pins the driver with
+  # hashes; the deploy tooling exports it into the Lambda package.
+  - package-ecosystem: "uv"
+    directory: "/platform/terraform/modules/portal/eks/lambda"
+    target-branch: "dev"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: "uv"
     directory: "/shifter/shifter_platform"
     target-branch: "dev"
@@ -76,21 +139,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/shifter/installation"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "uv"
     directory: "/shifter/packer"
@@ -106,164 +156,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/shifter/engine/provisioner"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/bootstrap"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/gcp"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/check_layer_imports"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/check_rds_pending_modifications"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/assert_portal_inspection"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/handle_sd_replacement"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/uat/event-load-harness"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/uat/range-functional-smoke"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
+    cooldown:
+      default-days: 7
 
   # ------------------------------------------------------------------
   # Node (npm) — one entry per package.json root
   # ------------------------------------------------------------------
-  - package-ecosystem: "npm"
-    directory: "/shifter/shifter_platform"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  # The SPA is its own package root, so it needs its own entry — the
-  # `/shifter/shifter_platform` block above does not reach it. This is the
-  # lane that surfaces the `eslint-plugin-jsx-a11y` release which unblocks
-  # the `brace-expansion` advisory tracked in #1880.
   - package-ecosystem: "npm"
     directory: "/shifter/shifter_platform/frontend"
     target-branch: "dev"
@@ -278,9 +176,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
+  # One npm workspace and lock for every MCP package (#3062).
   - package-ecosystem: "npm"
-    directory: "/mcp/shared"
+    directory: "/mcp"
     target-branch: "dev"
     commit-message:
       prefix: "chore"
@@ -293,51 +194,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/mcp/ngfw"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/mcp/ops"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/mcp/planner"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "npm"
     directory: "/platform/terraform/gcp/modules/portal/identity-platform/functions/identity-platform"
@@ -353,6 +211,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # Track the digest-pinned base images across every first-party and scenario
   # Dockerfile (ADR-037-R2). The FROM lines are pinned by @sha256 for
@@ -367,7 +227,8 @@ updates:
       - "/shifter/engine/provisioner"
       - "/shifter/engine/guacd"
       - "/shifter/engine/guacamole"
-      - "/scenario-dev/polaris/containers/*"
+      - "/shifter/engine/openvpn"
+      - "/platform/deployer/gcp"
     target-branch: "dev"
     commit-message:
       prefix: "chore"
@@ -375,3 +236,5 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7

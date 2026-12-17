@@ -10,7 +10,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
-from agent_attribution import find_agent_attribution_matches
+from agent_attribution import find_agent_attribution_matches  # noqa: E402 - needs the sys.path entry above
 
 
 class AgentAttributionTests(unittest.TestCase):
@@ -36,6 +36,12 @@ class AgentAttributionTests(unittest.TestCase):
     def test_allows_cursor_docs_reference(self):
         text = "See https://cursor.com/docs/settings/aws-bedrock for setup.\n"
         self.assertEqual(find_agent_attribution_matches(text), [])
+
+    def test_allows_canonical_review_attestation_without_allowing_authorship(self):
+        attestation = "- [x] Pre-push Codex review completed; all findings fixed or dispositioned\n"
+        self.assertEqual(find_agent_attribution_matches(attestation), [])
+        matches = find_agent_attribution_matches(attestation + "Co-authored-by: Codex <reviewer@example.invalid>\n")
+        self.assertEqual([match.rule for match in matches], ["co-authored-by-codex"])
 
 
 if __name__ == "__main__":

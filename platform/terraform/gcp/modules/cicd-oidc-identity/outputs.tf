@@ -1,30 +1,30 @@
 output "workload_identity_provider" {
-  description = "Active profile's GitHub OIDC provider resource name (GCP_WORKLOAD_IDENTITY_PROVIDER)."
-  value       = google_iam_workload_identity_pool_provider.github.name
+  description = "Deployment's GitHub OIDC provider resource name (GCP_WORKLOAD_IDENTITY_PROVIDER); null when GitHub federation is disabled."
+  value       = try(google_iam_workload_identity_pool_provider.github[0].name, null)
 }
 
 output "packer_build_service_account_email" {
-  description = "Packer build identity (GCP_PACKER_BUILD_SERVICE_ACCOUNT); federated only in dev/proof."
-  value       = google_service_account.packer_build.email
+  description = "Packer build identity (GCP_PACKER_BUILD_SERVICE_ACCOUNT); null when no build purpose or image-build network exists."
+  value       = try(google_service_account.packer_build[0].email, null)
+}
+
+output "packer_builder_vm_service_account_email" {
+  description = "Role-less identity of the builder VMs (GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT); null when no build purpose or image-build network exists."
+  value       = try(google_service_account.packer_builder_vm[0].email, null)
 }
 
 output "packer_validate_service_account_email" {
-  description = "Packer validation identity (GCP_PACKER_VALIDATE_SERVICE_ACCOUNT); null outside dev/proof."
+  description = "Packer validation identity (GCP_PACKER_VALIDATE_SERVICE_ACCOUNT); null when validation is disabled."
   value       = try(google_service_account.validate[0].email, null)
 }
 
-output "packer_promote_service_account_email" {
-  description = "Packer promotion identity (GCP_PACKER_PROMOTE_SERVICE_ACCOUNT); null outside prod."
-  value       = try(google_service_account.promote[0].email, null)
-}
-
 output "deploy_service_account_email" {
-  description = "Platform deploy identity (GCP_DEPLOY_SERVICE_ACCOUNT); null outside gcp-dev."
+  description = "Platform deploy identity (GCP_DEPLOY_SERVICE_ACCOUNT); null when this purpose is disabled."
   value       = try(google_service_account.deploy[0].email, null)
 }
 
 output "release_scan_service_account_email" {
-  description = "Exact-release scanner identity (GCP_RELEASE_SCAN_SERVICE_ACCOUNT); null outside gcp-dev."
+  description = "Exact-release scanner identity (GCP_RELEASE_SCAN_SERVICE_ACCOUNT); null when this purpose is disabled."
   value       = try(google_service_account.release_scan[0].email, null)
 }
 
@@ -34,6 +34,20 @@ output "release_evidence_bucket_name" {
 }
 
 output "destroy_service_account_email" {
-  description = "Platform destroy identity (GCP_DESTROY_SERVICE_ACCOUNT); null outside gcp-dev."
+  description = "Platform destroy identity (GCP_DESTROY_SERVICE_ACCOUNT); null when this purpose is disabled."
   value       = try(google_service_account.destroy[0].email, null)
+}
+
+
+output "deployment_config_bucket_name" {
+  description = "Deployment config bucket for the GitHub-less input bundle; null when it is disabled."
+  value       = try(google_storage_bucket.deployment_config[0].name, null)
+}
+
+output "storage_cmek_buckets" {
+  description = "Customer-managed key of each foundation bucket; gcp-foundation rewrites the live objects that do not use it (#2564)."
+  value = merge(
+    { (google_storage_bucket.release_evidence.name) = module.storage_cmek.key_ids["release-evidence"] },
+    local.deployment_config_enabled ? { (google_storage_bucket.deployment_config[0].name) = module.storage_cmek.key_ids["deployment-config"] } : {},
+  )
 }

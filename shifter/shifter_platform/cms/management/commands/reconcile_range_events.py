@@ -30,12 +30,18 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from cms import services as cms_services
+from cms.handlers.ctf_bridge import ctf_status_delivery_backlog, drain_ctf_status_deliveries
 from cms.handlers.range_events import apply_range_status
 from cms.models import RangeInstance
-from engine.services import get_authoritative_range_status
+from engine.services import (
+    lock_range_status_projection,
+    reconcile_disposable_workers,
+    reconcile_range_cleanup_verification,
+)
 from shared.enums import TERMINAL_STATUSES, ResourceStatus
 from shared.log_sanitize import safe_log_id
 
@@ -149,55 +155,44 @@ def _is_allowed_recovery(from_status: str, to_status: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _apply_locked_range_instance(
-    instance: RangeInstance,
-    authoritative_status: str,
-) -> str:
-    """Acquire a row lock, re-check, and apply a status transition for one stale RangeInstance.
-
-    Handles the inner savepoint, re-lock under ``skip_locked=False``, idempotency
-    re-check after acquiring the lock, and the ``apply_range_status`` call.
-
-    Returns:
-        One of ``"reconciled"``, ``"converged"``, ``"skipped"``, or ``"failed"``.
-    """
+def _apply_locked_range_instance(instance: RangeInstance) -> str:
+    """Hold the CMS and Engine locks while reconciling one range."""
     try:
         with transaction.atomic():
-            # Re-fetch under lock so concurrent workers don't double-apply.
-            try:
-                locked_instance = RangeInstance.all_objects.select_for_update(skip_locked=False).get(pk=instance.pk)
-            except RangeInstance.DoesNotExist:
-                return "skipped"
-
-            # Re-check after acquiring the lock — another worker may have
-            # already converged this row — then guard the recovery transition.
-            if locked_instance.status == authoritative_status:
-                outcome = "converged"
-            elif not _is_allowed_recovery(locked_instance.status, authoritative_status):
-                outcome = "skipped"
-            else:
-                applied = apply_range_status(
-                    locked_instance,
-                    authoritative_status,
-                )
-                outcome = "reconciled" if applied else "converged"
+            current = (
+                RangeInstance.all_objects.select_for_update(of=("self",))
+                .select_related("request")
+                .filter(pk=instance.pk, updated_at=instance.updated_at)
+                .first()
+            )
+            return "skipped" if current is None else _reconcile_locked_projection(current)
     except Exception:
-        # apply_range_status raised (transient DB/broker failure).  The
-        # savepoint is rolled back by the atomic() context manager before
-        # re-raising.  Log and count the failure so the batch continues;
-        # the next reconciler pass or the SQS retry will handle this row.
-        logger.exception(
-            "reconcile_range_instances: apply_range_status raised for "
-            "RangeInstance pk=%s — row skipped, batch continues",
-            safe_log_id(instance.pk),
-        )
+        logger.exception("Range reconciliation failed for pk=%s", safe_log_id(instance.pk))
         return "failed"
 
-    return outcome
+
+def _reconcile_locked_projection(current: RangeInstance) -> str:
+    """Read Engine state after CMS is locked and apply an allowed recovery."""
+    request_id = current.request.request_id if current.request else None
+    projection = lock_range_status_projection(request_id=request_id, range_id=current.range_id)
+    if projection is None:
+        logger.warning("No matching Engine range for CMS range pk=%s", safe_log_id(current.pk))
+        return "no_engine_range"
+    range_id, status = projection
+    if (current.is_deleted and status not in _TERMINAL_STATUS_VALUES) or (
+        current.status != status and not _is_allowed_recovery(current.status, status)
+    ):
+        return "skipped"
+    fields = None
+    if current.range_id is None:
+        current.range_id = range_id
+        fields = ["range_id"]
+    changed = apply_range_status(current, status, extra_update_fields=fields)
+    return "reconciled" if changed or fields else "converged"
 
 
 def stale_range_instances_queryset(cutoff: datetime, batch_size: int) -> QuerySet[RangeInstance]:
-    """Locked queryset of stale, non-terminal, live RangeInstance rows.
+    """Locked batch of stale range rows, including cleanup in progress.
 
     ``of=("self",)`` scopes ``FOR UPDATE`` to the ``RangeInstance`` base table:
     ``select_related("request")`` LEFT-joins a nullable FK, and Postgres rejects
@@ -206,7 +201,7 @@ def stale_range_instances_queryset(cutoff: datetime, batch_size: int) -> QuerySe
     """
     return (
         RangeInstance.all_objects.filter(
-            deleted_at__isnull=True,
+            Q(deleted_at__isnull=True) | Q(status=ResourceStatus.DESTROYING.value),
             status__in=[s.value for s in ResourceStatus if s.value not in _TERMINAL_STATUS_VALUES],
             updated_at__lt=cutoff,
         )
@@ -243,43 +238,7 @@ def reconcile_range_instances(
         stale_instances = list(stale_range_instances_queryset(cutoff, batch_size))
 
     for instance in stale_instances:
-        request_id = instance.request.request_id if instance.request else None
-        authoritative_status = get_authoritative_range_status(
-            request_id=request_id,
-            range_id=instance.range_id,
-        )
-
-        if authoritative_status is None:
-            logger.warning(
-                "reconcile_range_instances: no engine.Range found for RangeInstance pk=%s (skipping)",
-                safe_log_id(instance.pk),
-            )
-            counts["no_engine_range"] += 1
-            continue
-
-        if instance.status == authoritative_status:
-            counts["converged"] += 1
-            continue
-
-        if not _is_allowed_recovery(instance.status, authoritative_status):
-            logger.debug(
-                "reconcile_range_instances: status %s->%s is not a forward move for RangeInstance pk=%s (skipping)",
-                instance.status,
-                authoritative_status,
-                safe_log_id(instance.pk),
-            )
-            counts["skipped"] += 1
-            continue
-
-        logger.warning(
-            "reconcile_range_instances: drift detected — RangeInstance pk=%s "
-            "status=%s but engine.Range status=%s; re-driving projection",
-            safe_log_id(instance.pk),
-            instance.status,
-            authoritative_status,
-        )
-        outcome = _apply_locked_range_instance(instance, authoritative_status)
-        counts[outcome] += 1
+        counts[_apply_locked_range_instance(instance)] += 1
 
     return counts
 
@@ -365,26 +324,53 @@ class Command(BaseCommand):
 
     def _run_once(self, stale_seconds: int, batch_size: int) -> None:
         """Execute one reconciliation pass and log the summary."""
+        ctf_delivered = drain_ctf_status_deliveries(limit=batch_size)
+        ctf_backlog = ctf_status_delivery_backlog()
         ri_counts = reconcile_range_instances(stale_seconds, batch_size)
-        from cms import services as cms_services
 
         lease_counts = cms_services.expire_due_ranges(batch_size=batch_size)
+
+        self._reconcile_workers(batch_size)
+        self._reconcile_range_cleanup(batch_size)
 
         total_reconciled = ri_counts["reconciled"]
         total_converged = ri_counts["converged"]
         total_skipped = ri_counts["skipped"]
         total_no_engine = ri_counts["no_engine_range"]
 
-        log_fn = logger.warning if total_reconciled > 0 else logger.info
+        log_fn = logger.warning if total_reconciled > 0 or ctf_backlog["retrying"] > 0 else logger.info
         log_fn(
             "reconcile_range_events: pass complete — "
             "reconciled=%d converged=%d skipped=%d no_engine_range=%d "
-            "expired=%d expiry_failed=%d (range_instances: %r)",
+            "expired=%d expiry_failed=%d ctf_delivered=%d ctf_pending=%d ctf_retrying=%d "
+            "ctf_oldest_pending_seconds=%d (range_instances: %r)",
             total_reconciled,
             total_converged,
             total_skipped,
             total_no_engine,
             lease_counts["expired"],
             lease_counts["failed"],
+            ctf_delivered,
+            ctf_backlog["pending"],
+            ctf_backlog["retrying"],
+            ctf_backlog["oldest_age_seconds"],
             ri_counts,
         )
+
+    def _reconcile_workers(self, batch_size: int) -> None:
+        """Retire only due, unheld native workers through their owning service."""
+
+        try:
+            reconcile_disposable_workers(limit=min(batch_size, 100))
+        except Exception:  # noqa: BLE001  # isolate bounded cleanup without exposing provider diagnostics
+            logger.warning("reconcile_range_events: worker recovery pass failed")
+
+    def _reconcile_range_cleanup(self, batch_size: int) -> None:
+        """Retry ordinary unknown cleanup through the same native Engine service."""
+
+        try:
+            queued = reconcile_range_cleanup_verification(limit=min(batch_size, 100))
+            if queued:
+                logger.info("reconcile_range_events: queued %d cleanup verification retries", queued)
+        except Exception:  # noqa: BLE001  # isolate recovery without exposing provider diagnostics
+            logger.warning("reconcile_range_events: range cleanup recovery pass failed")

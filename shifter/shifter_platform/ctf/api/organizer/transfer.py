@@ -19,13 +19,14 @@ from ctf.api.organizer._audit import (
 from ctf.api.organizer._base import (
     _EVENT_READ,
     _EVENT_WRITE,
-    _actor,
+    _credential,
     _raise_bad_request,
     _raise_forbidden,
     _raise_not_found,
     _resolve_owned_event,
 )
 from ctf.api.serializers import (
+    ChallengeExportQuerySerializer,
     ChallengeImportRequestSerializer,
     ChallengeImportResultSerializer,
     ParticipantDeleteResultSerializer,
@@ -34,12 +35,14 @@ from ctf.api.serializers import (
     WebhookWriteSerializer,
 )
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
+from ctf.models import CTFWebhook
+from ctf.services.transfer import export_challenges, export_event_results, import_challenges, results_csv
+from ctf.services.webhook import WEBHOOK_EVENT_TYPES, create_event_webhook, delete_event_webhook
 from shared.audit import AuditAction
 
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from ctf.models import CTFWebhook
 
 logger = logging.getLogger(__name__)
 
@@ -50,15 +53,13 @@ class ChallengeExportView(APIView):
     permission_classes = CTF_ORGANIZER_PERMISSIONS
     required_read_scopes = _EVENT_READ
 
-    @extend_schema(responses={200: dict})
+    @extend_schema(parameters=[ChallengeExportQuerySerializer], responses={200: dict})
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the export document; ``?fmt=ctfd`` selects CTFd shape."""
-        from ctf.services.transfer import export_challenges
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.CHALLENGES)
             fmt = request.query_params.get("fmt", "shifter")
-            if fmt not in {"shifter", "ctfd"}:
+            if fmt not in {"bigrae", "shifter", "ctfd"}:
                 _raise_bad_request("Unknown export format")
             return Response(export_challenges(event_id, fmt=fmt))
         except _CtfApiError as exc:
@@ -75,15 +76,14 @@ class ChallengeImportView(APIView):
     @audit_admin_event_mutation("challenge.import", action=AuditAction.CREATE)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Run a partial-success import of the posted document."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services.transfer import import_challenges
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.CHALLENGES)
             serializer = ChallengeImportRequestSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             try:
-                result = import_challenges(event_id, serializer.validated_data["payload"], actor_id=_actor(request).pk)
+                result = import_challenges(
+                    event_id, serializer.validated_data["payload"], actor_id=_credential(request)
+                )
             except CTFValidationError:
                 _raise_bad_request("Import payload has no challenges list.")
             return Response(result)
@@ -100,8 +100,6 @@ class EventResultsExportView(APIView):
     @extend_schema(responses={200: dict})
     def get(self, request: Request, event_id: UUID) -> Response | HttpResponse:
         """Return results as JSON, or CSV with ``?fmt=csv``."""
-        from ctf.services.transfer import export_event_results, results_csv
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.SUBMISSIONS)
         except _CtfApiError as exc:
@@ -137,37 +135,36 @@ class EventWebhooksView(APIView):
     @extend_schema(responses=WebhookListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the event's webhooks."""
-        from ctf.models import CTFWebhook
-
         try:
-            _resolve_owned_event(request, event_id, capability=EventCapability.CONFIG)
+            _resolve_owned_event(request, event_id, action="event.manage_communications")
         except _CtfApiError as exc:
             return exc.to_response(request)
         hooks = CTFWebhook.objects.filter(event_id=event_id, deleted_at__isnull=True).order_by("created_at")
         return Response({"webhooks": [_webhook_payload(h) for h in hooks]})
 
-    @extend_schema(request=WebhookWriteSerializer, responses=WebhookSerializer)
+    @extend_schema(request=WebhookWriteSerializer, responses={200: WebhookSerializer})
     @audit_admin_event_mutation("webhook.create", action=AuditAction.CREATE)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Register a webhook endpoint."""
-        from ctf.services.webhook import WEBHOOK_EVENT_TYPES, create_event_webhook
-
         try:
-            event = _resolve_owned_event(request, event_id, capability=EventCapability.CONFIG)
+            event = _resolve_owned_event(request, event_id, action="event.manage_communications")
             serializer = WebhookWriteSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             subscribed = serializer.validated_data.get("subscribed_events", [])
             unknown = [e for e in subscribed if e not in WEBHOOK_EVENT_TYPES]
             if unknown:
                 _raise_bad_request(f"Unknown webhook event types: {', '.join(sorted(unknown))}")
-            webhook = create_event_webhook(
-                event,
-                url=serializer.validated_data["url"],
-                secret=serializer.validated_data.get("secret", ""),
-                subscribed_events=subscribed,
-                actor_id=_actor(request).pk,
-            )
-            return Response(_webhook_payload(webhook), status=status.HTTP_201_CREATED)
+            try:
+                webhook = create_event_webhook(
+                    event,
+                    url=serializer.validated_data["url"],
+                    secret=serializer.validated_data.get("secret", ""),
+                    subscribed_events=subscribed,
+                    actor_id=_credential(request),
+                )
+            except CTFValidationError:
+                _raise_bad_request("Webhook destination is unavailable.")
+            return Response(_webhook_payload(webhook), status=status.HTTP_200_OK)
         except _CtfApiError as exc:
             return exc.to_response(request)
 
@@ -182,16 +179,13 @@ class WebhookDetailView(APIView):
     @audit_admin_event_mutation("webhook.delete", action=AuditAction.DELETE)
     def delete(self, request: Request, webhook_id: UUID) -> Response:
         """Soft-delete the webhook; the service asserts the config capability on its event."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError
-        from ctf.services.webhook import delete_event_webhook
-
         try:
             try:
-                delete_event_webhook(webhook_id, actor_id=_actor(request).pk)
+                delete_event_webhook(webhook_id, actor_id=_credential(request))
             except CTFNotFoundError:
                 _raise_not_found("Webhook not found")
             except CTFPermissionError:
                 _raise_forbidden()
-            return Response({"deleted": True, "id": str(webhook_id)})
+            return Response(status=204)
         except _CtfApiError as exc:
             return exc.to_response(request)

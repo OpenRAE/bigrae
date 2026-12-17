@@ -3,7 +3,7 @@
 The durable domain for scoped communications: an authoring ``CommunicationCampaign``
 confined to one workspace, immutable ``MessageRevision`` content, normalized
 ``CommunicationIntent`` occurrences, server-resolved ``RecipientSnapshot`` rows,
-per-transport ``DeliveryAttempt`` commands, and per-recipient ``ParticipantReceipt``
+per-transport ``DeliveryAttempt`` commands, and per-recipient ``RecipientReceipt``
 read/acknowledgement state.
 
 This is the model slice of the umbrella capability (issue #2047). It is NOT a
@@ -32,13 +32,17 @@ from ctf.communication_contracts import (
 from ctf.enums_communication import (
     AcknowledgementPolicy,
     CampaignStatus,
-    CommunicationChannel,
     CommunicationOrigin,
-    DeliveryStatus,
+    IntentDeliveryState,
     IntentStatus,
+    NoticeKind,
+    RecipientKind,
     TriggerKind,
 )
+from ctf.exceptions import CTFCommunicationError
+from shared.db.operation_authority import RecordedAuthorityFields
 from shared.field_encryption import EncryptedStringField
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel, ImmutableFieldsMixin
 from .event import CTFEvent
@@ -49,7 +53,7 @@ from .team import CTFParticipant
 _REF_MAX = 255
 
 
-class CommunicationCampaign(CTFBaseModel):
+class CommunicationCampaign(ImmutableFieldsMixin, CTFBaseModel):
     """Authoring aggregate for one scoped communication campaign (ADR-051).
 
     A campaign is bound to exactly one immutable workspace and may target one or
@@ -59,21 +63,38 @@ class CommunicationCampaign(CTFBaseModel):
     """
 
     workspace_id = models.IntegerField(
+        null=True,
+        blank=True,
         db_index=True,
         help_text="Immutable workspace scope; every target event must share it (ADR-046/ADR-051).",
     )
+    scope_kind = models.CharField(
+        max_length=16, blank=True, default="", choices=(("installation", "Installation"), ("account", "Account"))
+    )
+    account_id = models.PositiveBigIntegerField(null=True, blank=True, db_index=True)
+    organization_id = models.PositiveBigIntegerField(null=True, blank=True)
     title = models.CharField(max_length=200, help_text="Organizer-facing campaign title")
     origin = models.CharField(
         max_length=32,
         choices=CommunicationOrigin.choices(),
         help_text="Source kind for provenance/audit; never an authorization grant",
     )
+    notice_kind = models.CharField(
+        max_length=16,
+        choices=NoticeKind.choices(),
+        default=NoticeKind.ANNOUNCEMENT.value,
+        editable=False,
+        help_text="Selects the trusted email template pair; set once at creation, never authority (#580)",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="ctf_communication_campaigns",
-        help_text="Session actor who authored the campaign",
+        help_text="Optional legacy human author projection; never application authority",
     )
+    creator_principal_uuid = models.UUIDField(db_index=True, editable=False)
     actor_token_id = models.IntegerField(
         null=True,
         blank=True,
@@ -94,6 +115,14 @@ class CommunicationCampaign(CTFBaseModel):
         choices=AcknowledgementPolicy.choices(),
         default=AcknowledgementPolicy.NONE.value,
         help_text="none | read | explicit",
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True, help_text="First cancellation time (#2052)")
+    cancelled_by_user_id = models.IntegerField(
+        null=True, blank=True, help_text="Non-secret user identity that cancelled the campaign"
+    )
+    cancelled_by_principal_uuid = models.UUIDField(null=True, blank=True, editable=False)
+    cancelled_by_token_id = models.IntegerField(
+        null=True, blank=True, help_text="Non-secret API-token row identity that cancelled the campaign"
     )
     # Annotated explicitly because django-stubs cannot infer the descriptor type
     # when ``through`` is a forward-reference string; ``from __future__ import
@@ -118,6 +147,24 @@ class CommunicationCampaign(CTFBaseModel):
         ]
         constraints = [
             models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        scope_kind="", account_id__isnull=True, organization_id__isnull=True, workspace_id__isnull=False
+                    )
+                    | models.Q(
+                        scope_kind="installation",
+                        account_id__isnull=True,
+                        organization_id__isnull=True,
+                        workspace_id__isnull=True,
+                    )
+                    | (
+                        models.Q(scope_kind="account", account_id__isnull=False)
+                        & (models.Q(workspace_id__isnull=True) | models.Q(organization_id__isnull=False))
+                    )
+                ),
+                name="ctf_campaign_resource_scope_shape",
+            ),
+            models.CheckConstraint(
                 condition=models.Q(status__in=[s.value for s in CampaignStatus]),
                 name="ctf_comm_campaign_status_valid",
             ),
@@ -125,25 +172,45 @@ class CommunicationCampaign(CTFBaseModel):
                 condition=models.Q(origin__in=[o.value for o in CommunicationOrigin]),
                 name="ctf_comm_campaign_origin_valid",
             ),
+            models.CheckConstraint(
+                condition=models.Q(notice_kind__in=[k.value for k in NoticeKind]),
+                name="ctf_comm_campaign_notice_kind_valid",
+            ),
         ]
+
+    def save(self, *args: object, **kwargs: object) -> None:
+        """Project retained human attribution to its stable principal on create."""
+        if self._state.adding and self.created_by_id is not None and not self.creator_principal_uuid:
+            creator = self.created_by
+            if creator is None:
+                raise ValueError("Human attribution unavailable")
+
+            self.creator_principal_uuid = principal_for_user(creator).uuid
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         """Return the campaign title."""
         return self.title
 
+    # The notice kind selects the email template for every retry (#580).
+    IMMUTABLE_FIELDS = ("notice_kind",)
+
     def clean(self) -> None:
-        """Validate the closed audience/trigger/channel/ack shapes (defense in depth)."""
+        """Validate the closed shapes (defense in depth) and the immutable notice kind."""
         errors: dict[str, list[str]] = {}
+        self.validate_immutable(errors)
+        # Organizer recipients are reachable only from trusted system notices.
+        allow_organizer = self.origin == CommunicationOrigin.SYSTEM_MILESTONE.value
         for field, validator in (
-            ("audience_spec", validate_audience_spec),
+            ("audience_spec", lambda spec: validate_audience_spec(spec, allow_organizer=allow_organizer)),
             ("trigger_spec", validate_trigger_spec),
             ("channels", validate_channels),
             ("acknowledgement_policy", validate_acknowledgement_policy),
         ):
             try:
                 validator(getattr(self, field))
-            except Exception as exc:
-                errors.setdefault(field, []).append(str(exc))
+            except CTFCommunicationError as exc:
+                errors.setdefault(field, []).append(exc.message)
         if errors:
             raise ValidationError(errors)
 
@@ -197,6 +264,9 @@ class MessageRevision(ImmutableFieldsMixin, CTFBaseModel):
     subject = models.CharField(max_length=200)
     body = models.TextField(help_text="Safe-profile Markdown source (bounded, validated at creation)")
     content_digest = models.CharField(max_length=71, help_text="sha256: digest of the normalized content")
+    actor_user_id = models.IntegerField(null=True, blank=True, help_text="Non-secret authoring user identity")
+    actor_token_id = models.IntegerField(null=True, blank=True, help_text="Non-secret authoring token-row identity")
+    actor_principal_uuid = models.UUIDField(null=True, blank=True, editable=False)
 
     class Meta:
         """Django model metadata."""
@@ -221,6 +291,9 @@ class MessageRevision(ImmutableFieldsMixin, CTFBaseModel):
         "content_profile",
         "default_locale",
         "revision_number",
+        "actor_user_id",
+        "actor_token_id",
+        "actor_principal_uuid",
     )
 
     def clean(self) -> None:
@@ -231,7 +304,7 @@ class MessageRevision(ImmutableFieldsMixin, CTFBaseModel):
             raise ValidationError(errors)
 
 
-class CommunicationIntent(CTFBaseModel):
+class CommunicationIntent(RecordedAuthorityFields, CTFBaseModel):
     """Immutable normalized occurrence produced at release (ADR-051).
 
     Static, manual, timed, and RAES/range sources converge here. It pins campaign,
@@ -283,6 +356,15 @@ class CommunicationIntent(CTFBaseModel):
     audit_correlation_id = models.CharField(max_length=_REF_MAX, blank=True, default="")
     due_at = models.DateTimeField(null=True, blank=True, help_text="UTC due time for a timed intent")
     released_at = models.DateTimeField(null=True, blank=True)
+    delivery_state = models.CharField(
+        max_length=16,
+        choices=IntentDeliveryState.choices(),
+        default=IntentDeliveryState.NOT_RELEASED.value,
+        help_text="Persisted aggregate delivery outcome, written only by disposition.refresh_delivery_state",
+    )
+    delivery_state_changed_at = models.DateTimeField(
+        null=True, blank=True, help_text="When delivery_state last changed"
+    )
 
     class Meta:
         """Django model metadata."""
@@ -297,11 +379,16 @@ class CommunicationIntent(CTFBaseModel):
                 condition=models.Q(status__in=[s.value for s in IntentStatus]),
                 name="ctf_comm_intent_status_valid",
             ),
+            models.CheckConstraint(
+                condition=models.Q(delivery_state__in=[s.value for s in IntentDeliveryState]),
+                name="ctf_comm_intent_delivery_state_valid",
+            ),
         ]
         indexes = [
             models.Index(fields=["status", "due_at"]),
             models.Index(fields=["campaign", "status"]),
             models.Index(fields=["status", "created_at"]),
+            models.Index(fields=["delivery_state"]),
         ]
 
     def __str__(self) -> str:
@@ -312,11 +399,20 @@ class CommunicationIntent(CTFBaseModel):
 class RecipientSnapshot(CTFBaseModel):
     """Immutable, event-qualified recipient captured at intent release (ADR-051).
 
-    One row identifies an internal CTF participant and its event/team/user
-    projection. The delivery coordinate is encrypted sensitive data, never
-    authority, and is erased at retention or participant removal; the immutable
-    snapshot identity remains bounded historical evidence and is never retargeted.
+    A participant row identifies an internal CTF participant and its
+    event/team/user projection. An organizer row (ADR-065-R4) identifies the
+    principal of a current owner or co-organizer and never a participant. The
+    delivery coordinate is encrypted sensitive data, never authority, and is
+    erased at retention or recipient removal; the immutable snapshot identity
+    remains bounded historical evidence and is never retargeted.
     """
+
+    recipient_kind = models.CharField(
+        max_length=16,
+        choices=RecipientKind.choices(),
+        default=RecipientKind.PARTICIPANT.value,
+        help_text="participant | organizer; fixes which identity column is populated",
+    )
 
     intent = models.ForeignKey(
         CommunicationIntent,
@@ -337,7 +433,12 @@ class RecipientSnapshot(CTFBaseModel):
         related_name="communication_recipient_snapshots",
         help_text="Live participant link; cleared on hard delete while the scalar identity persists as evidence",
     )
-    participant_public_id = models.UUIDField(help_text="Immutable participant identity captured at release")
+    participant_public_id = models.UUIDField(
+        null=True, blank=True, help_text="Immutable participant identity captured at release (participant rows only)"
+    )
+    principal_uuid = models.UUIDField(
+        null=True, blank=True, help_text="Organizer principal identity captured at release (organizer rows only)"
+    )
     team_id = models.UUIDField(null=True, blank=True, help_text="Team projection at release")
     user_id = models.IntegerField(null=True, blank=True, db_index=True, help_text="Account projection for inbox reads")
     delivery_coordinate = EncryptedStringField(
@@ -355,143 +456,38 @@ class RecipientSnapshot(CTFBaseModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["intent", "participant_public_id"],
+                condition=models.Q(recipient_kind=RecipientKind.PARTICIPANT.value),
                 name="ctf_comm_unique_intent_recipient",
+            ),
+            models.UniqueConstraint(
+                fields=["intent", "event", "principal_uuid"],
+                condition=models.Q(recipient_kind=RecipientKind.ORGANIZER.value),
+                name="ctf_comm_unique_intent_organizer",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        recipient_kind=RecipientKind.PARTICIPANT.value,
+                        participant_public_id__isnull=False,
+                        principal_uuid__isnull=True,
+                    )
+                    | models.Q(
+                        recipient_kind=RecipientKind.ORGANIZER.value,
+                        participant_public_id__isnull=True,
+                        participant__isnull=True,
+                        team_id__isnull=True,
+                        principal_uuid__isnull=False,
+                    )
+                ),
+                name="ctf_comm_recipient_kind_shape",
             ),
         ]
         indexes = [
             models.Index(fields=["intent"]),
             models.Index(fields=["participant_public_id"]),
+            models.Index(fields=["recipient_kind", "event", "principal_uuid"]),
         ]
 
     def __str__(self) -> str:
-        """Return the (intent, participant) identity."""
-        return f"{self.intent_id}:{self.participant_public_id}"
-
-
-class DeliveryAttempt(CTFBaseModel):
-    """One durable per-transport delivery command for one recipient snapshot (ADR-051).
-
-    Created transactionally at release; the transport worker (#2098) claims and
-    sends it. Delivery is at-least-once: a stable ``(intent, snapshot, channel)``
-    identity plus the unique ``(snapshot, channel)`` command row collapse enqueue
-    and replay, and ``attempt_number`` distinguishes retries. Status is truthful:
-    ``accepted`` means the backend accepted the message, never that it was read.
-
-    The delivery engine (#2098) claims a command with a short lock, stamps
-    ``lease_token`` and ``lease_expires_at``, then does the transport call with no
-    lock held. Only a worker whose ``lease_token`` still matches may record the
-    outcome, so a reclaimed stale worker cannot overwrite a newer lease. ``due_at``
-    is when a ``QUEUED``/``RETRY_DUE`` command is next claimable; ``lease_expires_at``
-    is when a ``CLAIMED`` command may be reclaimed. ``attempted_at`` marks the
-    transport boundary (never proof of acceptance) and ``observed_at`` when the
-    outcome was persisted.
-    """
-
-    intent = models.ForeignKey(
-        CommunicationIntent,
-        on_delete=models.CASCADE,
-        related_name="delivery_attempts",
-    )
-    snapshot = models.ForeignKey(
-        RecipientSnapshot,
-        on_delete=models.CASCADE,
-        related_name="delivery_attempts",
-    )
-    channel = models.CharField(max_length=16, choices=CommunicationChannel.choices())
-    status = models.CharField(
-        max_length=24,
-        choices=DeliveryStatus.choices(),
-        default=DeliveryStatus.QUEUED.value,
-        help_text="queued | claimed | retry_due | accepted | permanent_failure | cancelled | suppressed | expired",
-    )
-    attempt_number = models.PositiveIntegerField(default=0, help_text="Incremented per transport retry")
-    idempotency_key = models.CharField(max_length=_REF_MAX, help_text="Stable per (intent, snapshot, channel)")
-    due_at = models.DateTimeField(null=True, blank=True, help_text="When the command is next due to be claimed")
-    result_reason = models.CharField(max_length=64, blank=True, default="", help_text="Bounded terminal reason class")
-    provider_receipt = models.CharField(
-        max_length=_REF_MAX,
-        blank=True,
-        default="",
-        help_text="Optional stable backend message identity for at-least-once de-duplication; never provider text",
-    )
-    lease_token = models.CharField(
-        max_length=64,
-        blank=True,
-        default="",
-        help_text="Opaque per-claim fence; a stale worker whose token no longer matches cannot record an outcome",
-    )
-    lease_expires_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="When a CLAIMED lease may be reclaimed by another worker (stale-lease recovery)",
-    )
-    first_attempt_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="First transport-attempt time; the stable baseline for the elapsed-time ceiling across retries",
-    )
-    attempted_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Latest transport-attempt boundary: set just before the call, never proof of acceptance",
-    )
-    observed_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="When the worker persisted the observed transport outcome",
-    )
-
-    class Meta:
-        """Django model metadata."""
-
-        db_table = "ctf_communication_delivery_attempt"
-        verbose_name = "CTF Delivery Attempt"
-        verbose_name_plural = "CTF Delivery Attempts"
-        constraints = [
-            models.UniqueConstraint(fields=["snapshot", "channel"], name="ctf_comm_unique_snapshot_channel"),
-            models.CheckConstraint(
-                condition=models.Q(status__in=[s.value for s in DeliveryStatus]),
-                name="ctf_comm_delivery_status_valid",
-            ),
-        ]
-        indexes = [
-            models.Index(fields=["status", "due_at"]),
-            models.Index(fields=["intent", "status"]),
-            # Worker claim query: due commands for a channel with a registered adapter.
-            models.Index(fields=["channel", "status", "due_at"]),
-            # Stale-lease recovery sweep: CLAIMED commands past their lease expiry.
-            models.Index(fields=["status", "lease_expires_at"]),
-        ]
-
-    def __str__(self) -> str:
-        """Return the delivery command identity."""
-        return f"{self.snapshot_id}:{self.channel}:{self.status}"
-
-
-class ParticipantReceipt(CTFBaseModel):
-    """Per-recipient in-app read/acknowledgement state (ADR-051).
-
-    Kept separate from the immutable ``RecipientSnapshot`` so read/ack can change
-    without touching the snapshot. ``read_at`` may be set by an authenticated
-    inbox-body read; ``acknowledged_at`` only by an explicit participant action.
-    Email acceptance and WebSocket publication satisfy neither.
-    """
-
-    snapshot = models.OneToOneField(
-        RecipientSnapshot,
-        on_delete=models.CASCADE,
-        related_name="receipt",
-    )
-    read_at = models.DateTimeField(null=True, blank=True)
-    acknowledged_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        """Django model metadata."""
-
-        db_table = "ctf_communication_participant_receipt"
-        verbose_name = "CTF Participant Receipt"
-        verbose_name_plural = "CTF Participant Receipts"
-
-    def __str__(self) -> str:
-        """Return the receipt's snapshot identity."""
-        return f"receipt:{self.snapshot_id}"
+        """Return the (intent, recipient) identity."""
+        return f"{self.intent_id}:{self.participant_public_id or self.principal_uuid}"

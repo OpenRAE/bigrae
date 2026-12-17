@@ -1,23 +1,35 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { useMemo, useState } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 
 import { useMutation } from "@tanstack/react-query";
-import { CheckCircle2, Download, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 
-import { fetchCtfFileDownload, useCtfChallenge, useRateChallenge, useSubmitFlag, useUseHint } from "@/api/ctf";
-import { ApiError } from "@/api/errors";
-import type { CtfChallengeDetail, CtfChallengeFile, CtfHint } from "@/api/types";
+import {
+  fetchCtfFileDownload,
+  useCtfChallenge,
+  useCtfChallenges,
+  useRateChallenge,
+  useSubmitFlag,
+  useUseHint,
+} from "@/api/ctf";
+import { ApiError, describeMutationError } from "@/api/errors";
+import type { CtfChallengeDetail, CtfChallengeFile, CtfChallengeListItem, CtfHint } from "@/api/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { cn } from "@/lib/utils";
+
+import { ChallengeAttempts } from "./ChallengeAttempts";
+import { adjacentChallenges, readListView } from "./challenge-list";
 import { titleCase } from "./format";
 import { MarkdownContent } from "./MarkdownContent";
+import { SolvedBadge } from "./SolvedBadge";
 import { ctfChallengeDetailPath, ctfChallengesPath } from "./routes";
 
 function ChallengeMeta({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
@@ -27,17 +39,13 @@ function ChallengeMeta({ challenge }: Readonly<{ challenge: CtfChallengeDetail }
       {challenge.difficulty ? <span>{titleCase(challenge.difficulty)}</span> : null}
       <span>· {challenge.points} pts</span>
       {challenge.attempts_remaining === null ? null : <span>· {challenge.attempts_remaining} attempts left</span>}
-      {challenge.solved ? (
-        <Badge variant="secondary" className="gap-1">
-          <CheckCircle2 className="size-3" aria-hidden="true" />
-          Solved
-        </Badge>
-      ) : null}
+      <SolvedBadge challenge={challenge} />
     </div>
   );
 }
 
 function PrereqAlert({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
+  const { search } = useLocation();
   if (challenge.prerequisites_met) return null;
   return (
     <Alert className="mb-4">
@@ -47,7 +55,7 @@ function PrereqAlert({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>)
         {challenge.unmet_prerequisites.map((required, index) => (
           <span key={required.id}>
             {index > 0 ? ", " : ""}
-            <Link className="underline" to={ctfChallengeDetailPath(required.id)}>
+            <Link className="underline" to={{ pathname: ctfChallengeDetailPath(required.id), search }}>
               {required.name}
             </Link>
           </span>
@@ -101,6 +109,11 @@ function AttachmentRow({ file }: Readonly<{ file: CtfChallengeFile }>) {
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium">{file.display_name || file.filename}</span>
         <span className="text-xs text-muted-foreground">{file.filename}</span>
+        {download.isError ? (
+          <span className="block text-xs text-destructive">
+            {describeMutationError(download.error, "Could not download the file. Try again.")}
+          </span>
+        ) : null}
       </span>
       <Button variant="outline" size="sm" onClick={() => download.mutate()} disabled={download.isPending}>
         {download.isPending ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
@@ -131,7 +144,7 @@ function HintRow({ hint }: Readonly<{ hint: CtfHint }>) {
     <li className="rounded-md border border-border/60 p-3">
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="font-medium">Hint {hint.order + 1}</span>
-        <span className="text-xs text-muted-foreground">−{hint.penalty} pts</span>
+        <span className="text-xs text-muted-foreground">−{hint.cost_points} pts</span>
       </div>
       {hint.unlocked ? <p className="mt-2 text-sm whitespace-pre-wrap">{hint.text}</p> : null}
     </li>
@@ -150,7 +163,7 @@ function HintsSection({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Hints</h2>
           {challenge.total_hint_penalty > 0 ? (
-            <span className="text-xs text-muted-foreground">−{challenge.total_hint_penalty} pts used</span>
+            <span className="text-xs text-muted-foreground">−{challenge.total_hint_penalty_points} pts used</span>
           ) : null}
         </div>
         <ul className="flex flex-col gap-2">
@@ -208,13 +221,15 @@ function submissionFeedback(submit: ReturnType<typeof useSubmitFlag>) {
       </Alert>
     );
   }
-  if (submit.error instanceof ApiError) {
-    const throttled = submit.error.status === 429;
+  if (submit.error) {
+    const throttled = submit.error instanceof ApiError && submit.error.status === 429;
     return (
       <Alert variant="destructive" className="mt-3">
         <AlertTitle>{throttled ? "Too many attempts" : "Could not submit"}</AlertTitle>
         <AlertDescription>
-          {throttled ? "Rate limit exceeded. Please wait a moment before trying again." : submit.error.message}
+          {throttled
+            ? "Rate limit exceeded. Please wait a moment before trying again."
+            : describeMutationError(submit.error, "The flag could not be submitted. Please try again.")}
         </AlertDescription>
       </Alert>
     );
@@ -262,6 +277,31 @@ function RatingCard({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) 
   );
 }
 
+function StatisticsCard({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
+  const stats = challenge.statistics;
+  // The server returns null when the event does not publish statistics to
+  // participants, so the card renders only when sharing is on (CTF-407).
+  if (!stats) return null;
+  const solvePercent = Math.round(stats.solve_rate * 100);
+  return (
+    <Card className="mt-6">
+      <CardContent>
+        <h2 className="text-sm font-semibold">Challenge statistics</h2>
+        <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">Solves</dt>
+          <dd>{stats.solve_count}</dd>
+          <dt className="text-muted-foreground">Solve rate</dt>
+          <dd>{solvePercent}%</dd>
+          <dt className="text-muted-foreground">Attempts</dt>
+          <dd>{stats.total_attempts}</dd>
+          <dt className="text-muted-foreground">First blood</dt>
+          <dd>{stats.first_blood ? stats.first_blood.participant_name : "—"}</dd>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
 function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
   const submit = useSubmitFlag(challenge.id);
   const [flag, setFlag] = useState("");
@@ -289,6 +329,45 @@ function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail 
   const disabled = submit.isPending || !flag.trim();
 
   return (
+    <>
+      {challenge.team_solved ? <TeamSolvedNotice solver={challenge.team_solved_by} /> : null}
+      <FlagForm
+        flag={flag}
+        setFlag={setFlag}
+        submit={submit}
+        disabled={disabled}
+        flagFormat={challenge.flag_format}
+      />
+    </>
+  );
+}
+
+function TeamSolvedNotice({ solver }: Readonly<{ solver?: string | null }>) {
+  return (
+    <Alert className="mt-6">
+      <AlertTitle>{solver ? `Solved by ${solver}` : "Solved by your team"}</AlertTitle>
+      <AlertDescription>
+        {solver ? `${solver}, a member of your team,` : "A member of your team"} captured this flag. You can still
+        submit it for your individual score.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function FlagForm({
+  flag,
+  setFlag,
+  submit,
+  disabled,
+  flagFormat,
+}: Readonly<{
+  flag: string;
+  setFlag: (value: string) => void;
+  submit: ReturnType<typeof useSubmitFlag>;
+  disabled: boolean;
+  flagFormat?: string;
+}>) {
+  return (
     <Card className="mt-6">
       <CardContent>
         <form
@@ -299,12 +378,18 @@ function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail 
           }}
         >
           <Label htmlFor="ctf-flag">Submit flag</Label>
+          {flagFormat ? (
+            <p id="ctf-flag-format" className="mt-1 text-sm text-muted-foreground">
+              Flag format: <span className="font-mono">{flagFormat}</span>
+            </p>
+          ) : null}
           <div className="mt-2 flex gap-2">
             <Input
               id="ctf-flag"
               value={flag}
               onChange={(event) => setFlag(event.target.value)}
-              placeholder="FLAG{...}"
+              placeholder={flagFormat || "FLAG{...}"}
+              aria-describedby={flagFormat ? "ctf-flag-format" : undefined}
               autoComplete="off"
             />
             <Button type="submit" disabled={disabled}>
@@ -319,44 +404,67 @@ function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail 
   );
 }
 
-export function ChallengeDetailPage() {
-  const params = useParams();
-  const challengeId = params.id ?? "";
-  const query = useCtfChallenge(challengeId);
+const DIRECTION_LABELS = { previous: "Previous", next: "Next" } as const;
 
-  if (query.isLoading) {
+function SequenceButton({
+  direction,
+  target,
+  search,
+}: Readonly<{ direction: keyof typeof DIRECTION_LABELS; target: CtfChallengeListItem | null; search: string }>) {
+  const label = DIRECTION_LABELS[direction];
+  const leadingIcon = direction === "previous" ? <ChevronLeft className="size-4" aria-hidden="true" /> : null;
+  const trailingIcon = direction === "next" ? <ChevronRight className="size-4" aria-hidden="true" /> : null;
+  if (target === null) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-9 w-72" />
-        <Skeleton className="h-40 w-full" />
-      </div>
+      <Button variant="outline" size="sm" disabled>
+        {leadingIcon}
+        {label}
+        {trailingIcon}
+      </Button>
     );
   }
+  return (
+    <Link
+      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-w-full min-w-0")}
+      to={{ pathname: ctfChallengeDetailPath(target.id), search }}
+    >
+      {leadingIcon}
+      <span>{label}</span> <span className="truncate text-muted-foreground">{target.name}</span>
+      {trailingIcon}
+    </Link>
+  );
+}
 
-  if (query.isError || !query.data) {
-    const forbidden = query.error instanceof ApiError && query.error.status === 403;
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>{forbidden ? "Challenge locked" : "Challenge unavailable"}</AlertTitle>
-        <AlertDescription>
-          {forbidden
-            ? "This challenge is not available to you yet."
-            : "This challenge was not found or has been removed."}{" "}
-          <Link className="underline" to={ctfChallengesPath()}>
-            Back to challenges
-          </Link>
-          .
-        </AlertDescription>
-      </Alert>
-    );
-  }
+/**
+ * Previous and next buttons in the order that the challenge list shows (#2999). The
+ * neighbors come only from the list response; a challenge that the list does not
+ * show gets two disabled buttons, so a button never opens another event's challenge.
+ */
+function ChallengeSequenceNav({ challengeId }: Readonly<{ challengeId: string }>) {
+  const [params] = useSearchParams();
+  const { search } = useLocation();
+  const list = useCtfChallenges();
+  // A failed refresh keeps the cached rows in `data`; they are not a current order, so ignore them.
+  const rows = list.isError ? undefined : list.data;
+  const { previous, next } = useMemo(
+    () => adjacentChallenges(readListView(rows ?? [], params).groups, challengeId),
+    [rows, params, challengeId],
+  );
+  return (
+    <nav aria-label="Challenge sequence" className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <SequenceButton direction="previous" target={previous} search={search} />
+      <SequenceButton direction="next" target={next} search={search} />
+    </nav>
+  );
+}
 
-  const challenge = query.data;
-
+/** One challenge. The caller keys it by challenge ID, so its form state never crosses challenges. */
+function ChallengeBody({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
+  const { search } = useLocation();
   return (
     <>
       <nav className="mb-3 text-sm text-muted-foreground" aria-label="Breadcrumb">
-        <Link className="hover:text-foreground" to={ctfChallengesPath()}>
+        <Link className="hover:text-foreground" to={{ pathname: ctfChallengesPath(), search }}>
           Challenges
         </Link>
         <span className="px-1.5">/</span>
@@ -381,8 +489,10 @@ export function ChallengeDetailPage() {
 
       <ConnectionInfoCard challenge={challenge} />
       <AttachmentsCard challenge={challenge} />
+      <StatisticsCard challenge={challenge} />
       <HintsSection challenge={challenge} />
       <FlagSubmission challenge={challenge} />
+      <ChallengeAttempts challengeId={challenge.id} />
       <RatingCard challenge={challenge} />
 
       {challenge.show_solution && challenge.solution ? (
@@ -393,6 +503,45 @@ export function ChallengeDetailPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <ChallengeSequenceNav challengeId={challenge.id} />
     </>
   );
+}
+
+export function ChallengeDetailPage() {
+  const params = useParams();
+  const challengeId = params.id ?? "";
+  const query = useCtfChallenge(challengeId);
+  const { search } = useLocation();
+
+  if (query.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-9 w-72" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
+
+  if (query.isError || !query.data) {
+    const forbidden = query.error instanceof ApiError && query.error.status === 403;
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>{forbidden ? "Challenge locked" : "Challenge unavailable"}</AlertTitle>
+        <AlertDescription>
+          {forbidden
+            ? "This challenge is not available to you yet."
+            : "This challenge was not found or has been removed."}{" "}
+          <Link className="underline" to={{ pathname: ctfChallengesPath(), search }}>
+            Back to challenges
+          </Link>
+          .
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  // Same-route navigation keeps component state, so the key resets it for each challenge.
+  return <ChallengeBody key={query.data.id} challenge={query.data} />;
 }

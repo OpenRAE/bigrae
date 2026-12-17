@@ -2,8 +2,11 @@
 name = "shifter-platform"
 version = "0.1.0"
 description = "Self-service cyber range platform"
-requires-python = ">=3.12"
+requires-python = ">=3.14,<3.15"
 dependencies = [
+    # Daphne installs Autobahn transitively; require the decompressed WebSocket
+    # message-size limit fixes (CVE-2026-77528, CVE-2026-116579) in the runtime image.
+    "autobahn>=26.10.1",
     "asyncssh>=2.23.1",
     "bleach>=6.4.0",
     "boto3",
@@ -11,29 +14,35 @@ dependencies = [
     "channels-redis",
     "daphne",
     # Held on the 6.0.x line: django 6.1 drops django.utils.cache.cc_delim_re,
-    # which djangorestframework still imports. >=6.0.7 clears GHSA-8qcx-xf44-272x
-    # (CVE-2026-53878) and the two sibling advisories on the same release.
-    "django>=6.0.7,<6.1",
+    # which djangorestframework still imports. >=6.0.11 clears CVE-2026-115868
+    # and earlier 6.0.x advisories (GHSA-8qcx-xf44-272x, GHSA-cc89-hg86-h2hx,
+    # GHSA-gmp6-3w93-2w6x).
+    "django>=6.0.11,<6.1",
     # GCP transactional-email backends (SendGrid / Mailgun) for PLAT-002 parity;
     # AWS continues to use django-ses. See config/_email.py.
     "django-anymail",
     "django-encrypted-model-fields>=0.6.5",
     "django-health-check<5.0",
+    "django-rest-knox==5.0.4",
     "django-ses",
-    "djangorestframework>=3.17.2",
-    "drf-spectacular>=0.29.0",
+    "djangorestframework>=3.18.3",
+    "drf-spectacular>=0.30.0",
     "drf-spectacular-sidecar>=2026.6.1",
     "firebase-admin",
+    "google-auth>=2.40,<3",
     # GCP Cloud Monitoring publisher for the portal capacity emitter (PLAT-002);
-    # AWS uses boto3/CloudWatch. Lazy-imported so AWS flows never load it.
+    # AWS uses boto3/CloudWatch.
     "google-cloud-monitoring",
     "gunicorn",
+    "idna>=3.18",
     "markdown",
     "mozilla-django-oidc",
     "paramiko",
     "psycopg[binary]",
     "pycurl>=7.45.7",
     "pydantic>=2.13.4",
+    # shared.aws_web_identity imports jwt directly.
+    "pyjwt>=2.13.0",
     "python-dotenv>=1.2.2",
     # Promoted from a transitive dep (via channels-redis) to a direct dep so the
     # built-in Django RedisCache backend for launch-endpoint rate limiting (#322)
@@ -50,17 +59,17 @@ dependencies = [
     # build when this was promoted to a runtime dep (issue #1445). RAES is a
     # deliberate, PyPI-pinned stack commitment (ADR-032-R4). Upgrade policy
     # (ADR-032-R7): this exact release is the only producer version the
-    # provisioner consumer accepts (raes_plan.SUPPORTED_RAES_VERSION, kept in
+    # provisioner consumer accepts (realization.plan.reader.SUPPORTED_RAES_VERSION, kept in
     # agreement by tests/shared/raes/test_plan_provisioner_parity.py); changing
     # it requires passing the RAES conformance gate.
-    # raes-env-packs 5.2.0 requires this exact RAES release.
-    "raes==3.5.0",
+    # raes-env-packs 7.2.3 requires RAES 11.0 or later.
+    "raes==12.0.0",
     # RAES environment-pack contract and canonical content-digest implementation
     # used by the uniform content-ingestion path (#1578, ADR-034) and the public
     # publication profile consumed by artifact resolution (#1580). Keep this
     # exact: its schemas, validator, digest profile, publication profile, and raes
     # dependency are one versioned consumer contract.
-    "raes-env-packs==5.2.0",
+    "raes-env-packs==7.2.3",
     "uvicorn-worker",
     # uvicorn's WebSocket protocol backend. Not imported directly: the
     # Gunicorn/Uvicorn ASGI workers (entrypoint.sh) need websockets (or wsproto)
@@ -71,6 +80,16 @@ dependencies = [
     # stack smoke exists to catch.
     "websockets",
     "whitenoise",
+    "httpx>=0.28,<1",
+    "defusedxml>=0.7.1",
+    "openfga-sdk==0.10.4",
+    "markdown-it-py>=4.0.0",
+    # GCP runtime SDKs. Base dependencies, so CI and every image install one set
+    # and provider adapters import them at module level (#2868).
+    "google-cloud-pubsub>=2.38.0",
+    "google-cloud-secret-manager>=2.28.0",
+    "google-cloud-storage>=2.18.0",
+    "kubernetes>=35.0.0",
 ]
 
 [dependency-groups]
@@ -91,6 +110,8 @@ dev = [
     "types-bleach>=6.3.0.20260508",
     "types-Markdown>=3.7.0",
     "cel-python>=0.5.0",
+    "pytest-split>=0.10.0",
+    "factory-boy>=3.3.3",
 ]
 
 [tool.pytest.ini_options]
@@ -111,6 +132,7 @@ pythonpath = [".."]  # Add shifter/ to the path for sibling runtime packages.
 # worker counts.
 addopts = "-n auto --maxprocesses=8 --dist loadscope --reuse-db"
 markers = [
+    "openfga: released OpenFGA server integration tests (run through scripts/run_openfga_integration.sh)",
     "redis: integration tests requiring a real Redis channel layer (run with -m redis -n0; needs a Redis service)",
     "postgres: integration tests requiring a real PostgreSQL backend (run with -m postgres; needs TEST_DB_BACKEND=postgres and a Postgres service)",
 ]
@@ -175,63 +197,41 @@ omit = [
 fail_under = 87
 
 # Ruff - linting and formatting
+# The portal runs on Python 3.14, but the provisioner and GCP deployer images
+# load modules from shared/ on Python 3.12. Keep the syntax target at 3.12.
 [tool.ruff]
+extend = "../../ruff.toml"
+# Keep the shared target. Ruff otherwise uses requires-python.
 target-version = "py312"
-line-length = 120
-exclude = [
-    ".venv",
-    "migrations",
-    "__pycache__",
-    "staticfiles",
-]
+extend-exclude = ["migrations", "staticfiles"]
 
 [tool.ruff.lint]
-select = [
-    "E",      # pycodestyle errors
-    "W",      # pycodestyle warnings
-    "F",      # pyflakes
-    "I",      # isort
-    "B",      # flake8-bugbear
-    "C4",     # flake8-comprehensions
-    "UP",     # pyupgrade
-    "DJ",     # flake8-django
-    "S",      # flake8-bandit (security)
-    "T20",    # flake8-print
-    "SIM",    # flake8-simplify
-    "RUF",    # ruff-specific
-    "C901",   # mccabe per-function complexity (ADR-012)
+extend-select = [
+    "DJ",      # flake8-django
+    "PLC0415", # import-outside-top-level; scoped below (ADR-001-R6, #2867, #2868)
 ]
 ignore = [
-    "S101",   # assert - OK in tests
     "S105",   # hardcoded password - false positives on empty strings
     "RUF012", # Django Meta class attributes don't need ClassVar
     "S608",   # false positive on f-strings in error messages
 ]
 
-# Per-function McCabe complexity limit (ADR-012). Existing offenders carry
-# `# noqa: C901`; threshold ratchets down as the backlog shrinks.
-[tool.ruff.lint.mccabe]
-max-complexity = 15
-
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = [
-    "S101",   # assert is fine in tests
-    "S105",   # hardcoded passwords in test fixtures OK
-    "S106",   # same
-]
+# ADR-001-R6 (#2867, #2868): imports in these packages are module-level. Engine and
+# CTF use the isolated CI check only. Each excepted apps.py is in docs/adr/exceptions.yaml.
+"!{cms,shared,config,mission_control,workspaces,management}/**" = ["PLC0415"]
+"{config,management,shared,workspaces}/apps.py" = ["PLC0415"]
+"tests/**/*.py" = ["S106"] # hardcoded passwords in test fixtures OK
 "config/settings.py" = [
-    "S105",   # empty password string for default
     "F403",   # ``from config._<topic> import *`` re-exports Django settings
     "F405",   # ditto — names land via star-imports declared with __all__
 ]
 
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
-
 # Bandit - security scanning
 [tool.bandit]
-exclude_dirs = [".venv", "tests"]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
 skips = ["B101"]  # assert OK in production code for this project
 
 # Mypy - static type checking
@@ -250,6 +250,7 @@ skips = ["B101"]  # assert OK in production code for this project
 # enforced/transitional boundary in one machine-readable place that CI and
 # pre-commit share.
 [tool.mypy]
+# Check against 3.12 for the same reason as the Ruff target above.
 python_version = "3.12"
 mypy_path = ".."  # Add shifter/ to the path for sibling runtime packages.
 plugins = ["mypy_django_plugin.main"]
@@ -272,18 +273,29 @@ warn_return_any = true
 # uv - dependency constraints for transitive security fixes
 [tool.uv]
 constraint-dependencies = [
+    "aiohttp>=3.14.5",
+    "certifi>=2026.10.19",
     "cryptography>=48.0.1",
     "pyopenssl>=26.0.0",
-    "pyasn1>=0.6.4",
+    "pyasn1>=0.6.5",
     "sqlparse>=0.6.0",
     "ujson>=5.13.0",
     "cbor2>=5.9.0",
     "urllib3>=2.6.3",
-    "filelock>=3.20.3",
-    "virtualenv>=20.36.1",
+    "filelock>=4.3.0",
+    "opentelemetry-api>=1.45.2",
+    # Twisted 26.4.0 is affected by multiple HTTP request-processing issues.
+    # 26.10.0rc1 is the first upstream release carrying the fixes; keep this
+    # exact until a tested stable 26.10 release supersedes it.
+    "twisted==26.10.0rc1",
+    "virtualenv>=21.14.9",
     "pygments>=2.20.0",
     "requests>=2.33.0",
     "pyjwt>=2.13.0",
+    # Transitive via kubernetes -> requests-oauthlib. oauthlib < 4.0.1 is
+    # vulnerable to CVE-2026-49264 (JSONP reflection XSS) and CVE-2026-49265 (PKCE
+    # timing side-channel).
+    "oauthlib>=4.0.1",
 ]
 
 [tool.django-stubs]

@@ -1,12 +1,4 @@
-"""CTF Event CRUD: create, read, update, delete, and force-delete.
-
-``_cancel_event_tasks`` is resolved through the ``ctf.services.event``
-package at call time (``from ctf.services import event as _e``) rather than
-imported directly, so ``unittest.mock.patch`` targets of the form
-``patch("ctf.services.event._cancel_event_tasks")`` keep working after the
-package split -- see the package ``__init__`` docstring for the full
-rationale.
-"""
+"""CTF Event CRUD: create, read, update, delete, and force-delete."""
 
 from __future__ import annotations
 
@@ -18,17 +10,29 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import QuerySet
 
+from ctf.bridges import cms_fence_pack_reference
 from ctf.enums import EventStatus
-from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFEvent
+from ctf.services._event_range_lease import reconcile_event_range_leases
+from ctf.services.actors import event_actor_credential, fence_event_actor
+from ctf.services.audit import audit_public_registration_publication
+from ctf.services.content_resolution import resolve_scenario_ctf_content
+from ctf.services.event._queries import resolve_administrable_events
+from ctf.services.participant.accounts import _validate_participant_password
+from shared.api.principals import human_session_credential
+from shared.credentials import resolve_current_credential
 from shared.log_sanitize import safe_log_value
 
-from ._validation import validate_content_scenario_access, validate_scoring_mode
-from ._workspace import resolve_event_workspace_id
-from .scheduling import _reschedule_event_tasks, _reschedule_live_event_schedule
+from ._validation import validate_content_scenario_access, validate_event_timezone, validate_scoring_mode
+from ._workspace import resolve_event_placement
+from .initialization import initialization_intent, resume_event_initialization
+from .scheduling import _reschedule_event_tasks, _reschedule_live_event_schedule, _reschedule_reminder_tasks
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
+
+    from shared.credentials import CredentialContext
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +43,7 @@ _EVENT_MUTABLE_FIELDS = frozenset(
     {
         "name",
         "description",
+        "public_registration_enabled",
         "event_start",
         "event_end",
         "registration_deadline",
@@ -54,25 +59,42 @@ _EVENT_MUTABLE_FIELDS = frozenset(
         "attempt_limit_mode",
         "attempt_limit_cooldown_seconds",
         "rating_visibility",
+        "participant_challenge_stats_visible",
+        "submission_history_visible",
         "scoreboard_visibility",
         "scoreboard_freeze_at",
         "scoring_mode",
         "rules",
         "reminder_hours",
+        "live_notifications",
         "event_timezone",
         "capacity_hints",
         "logo_url",
         "visible_os_types",
         "theme_color",
+        "participant_password_override",
     }
 )
 
 
-def create_event(user: User, event_data: dict[str, Any]) -> CTFEvent:
-    """Create a new CTF event.
+def validate_shared_participant_password(event_data: dict[str, Any]) -> None:
+    """Apply the participant password policy to a non-empty event-shared initial password."""
+    value = event_data.get("participant_password_override")
+    if value:
+        _validate_participant_password(value)
+
+
+def create_event_for_credential(
+    credential: CredentialContext,
+    event_data: dict[str, Any],
+    *,
+    creator_user: User | None = None,
+    _compatibility_actor: User | None = None,
+) -> CTFEvent:
+    """Create a new event after exact parent policy, with principal attribution.
 
     Args:
-        user: The user creating the event (becomes created_by).
+        credential: The current human or service proof.
         event_data: Dictionary containing event fields.
 
     Returns:
@@ -81,53 +103,69 @@ def create_event(user: User, event_data: dict[str, Any]) -> CTFEvent:
     Raises:
         CTFValidationError: If event data is invalid.
     """
-    logger.info("Creating CTF event for user %s", safe_log_value(user.email))
+    logger.info("Creating CTF event for principal %s", safe_log_value(credential.principal.uuid))
 
-    # Validate required fields
-    required_fields = ["name", "event_start", "event_end"]
-    missing = [f for f in required_fields if f not in event_data]
-    if missing:
-        raise CTFValidationError(
-            f"Missing required fields: {', '.join(missing)}",
-            details={"missing_fields": missing},
-        )
+    if _compatibility_actor is None:
+        credential = resolve_current_credential(credential)
+    elif event_actor_credential(_compatibility_actor) != credential:
+        raise CTFValidationError("Event actor changed")
 
-    # Validate event times
-    event_start = event_data.get("event_start")
-    event_end = event_data.get("event_end")
-    if event_start and event_end and event_end <= event_start:
-        raise CTFValidationError(
-            "Event end must be after event start",
-            code="CTF_INVALID_DATES",
-        )
+    _validate_creation_fields(event_data)
+    validate_shared_participant_password(event_data)
 
     validate_scoring_mode(event_data)
+    validate_event_timezone(event_data)
 
     # Filter to allowed fields only — prevent mass assignment of status,
     # created_by, id, timestamps, etc.
     safe_data = {k: v for k, v in event_data.items() if k in _EVENT_MUTABLE_FIELDS}
     scenario_id = str(safe_data.get("scenario_id", CTFEvent._meta.get_field("scenario_id").default))
-    validate_content_scenario_access(user, scenario_id)
-    workspace_id = resolve_event_workspace_id(user, event_data)
-    from ctf.services.content_resolution import resolve_scenario_ctf_content
+    placement = resolve_event_placement(credential, event_data, compatibility_actor=_compatibility_actor)
+    validate_content_scenario_access(credential, scenario_id, scope=placement.scope)
 
     resolved_content = resolve_scenario_ctf_content(scenario_id)
 
+    intent = initialization_intent(credential, resolved_content)
+
     with transaction.atomic():
+        fence_event_actor(_compatibility_actor if _compatibility_actor is not None else credential)
+
+        cms_fence_pack_reference(scenario_id)
         event = CTFEvent.objects.create(
-            created_by=user,
-            workspace_id=workspace_id,
+            created_by=creator_user,
+            creator_principal_uuid=credential.principal.uuid,
+            owner_principal_uuid=credential.principal.uuid,
+            scope_kind=placement.scope.kind,
+            account_id=placement.account_id,
+            organization_id=placement.organization_id,
+            workspace_id=placement.workspace_id,
+            authorization_publication_state="requested",
+            initialization_intent=intent,
             status=EventStatus.DRAFT.value,
             **safe_data,
         )
-        if resolved_content is not None:
-            from ctf.services.content_hydration import hydrate_event_ctf_content
-
-            hydrate_event_ctf_content(event.pk, resolved_content, actor_id=user.pk)
-
-        logger.info("Created CTF event %s: %s", event.id, event.name)
-
+        if event.public_registration_enabled:
+            audit_public_registration_publication(
+                actor_id=creator_user.pk if creator_user is not None else None,
+                event_id=event.pk,
+                enabled=True,
+                principal=credential.principal,
+            )
+    event = resume_event_initialization(
+        event.pk,
+        resolved_content=resolved_content,
+        _admitted_credential=credential,
+        _admitted_actor=_compatibility_actor,
+    )
+    logger.info("Created CTF event %s: %s", event.id, safe_log_value(event.name))
     return event
+
+
+def create_event(user: User, event_data: dict[str, Any]) -> CTFEvent:
+    """Compatibility entrypoint using the same principal policy as native callers."""
+    return create_event_for_credential(
+        human_session_credential(user), event_data, creator_user=user, _compatibility_actor=user
+    )
 
 
 def _validate_event_time_range(event_start: datetime, event_end: datetime) -> None:
@@ -146,22 +184,25 @@ def _reschedule_event_if_schedule_changed(
     old_event_start: datetime,
     old_event_end: datetime,
     old_cleanup_time: datetime | None,
+    old_reminder_hours: list[int],
+    actor: object | None,
 ) -> None:
-    """Reschedule pending tasks when event times change."""
-    schedule_changed = ("event_start" in safe_data and safe_data["event_start"] != old_event_start) or (
-        "event_end" in safe_data and safe_data["event_end"] != old_event_end
-    )
-    event_end_changed = "event_end" in safe_data and safe_data["event_end"] != old_event_end
+    """Reschedule pending tasks when event times or reminder intervals change."""
+    event_end_changed = safe_data.get("event_end", old_event_end) != old_event_end
+    schedule_changed = safe_data.get("event_start", old_event_start) != old_event_start or event_end_changed
+    reminders_changed = safe_data.get("reminder_hours", old_reminder_hours) != old_reminder_hours
     if schedule_changed and event.status == EventStatus.REGISTRATION.value:
-        _reschedule_event_tasks(event)
+        if actor is None:
+            raise CTFValidationError("Lifecycle authority unavailable")
+        _reschedule_event_tasks(event, actor)
+    elif reminders_changed and event.status == EventStatus.REGISTRATION.value:
+        _reschedule_reminder_tasks(event)
     elif event_end_changed and event.status in (
         EventStatus.ACTIVE.value,
         EventStatus.PAUSED.value,
     ):
         _reschedule_live_event_schedule(event)
     if old_cleanup_time is not None and event.get_cleanup_time() != old_cleanup_time:
-        from ctf.services._event_range_lease import reconcile_event_range_leases
-
         reconcile_event_range_leases(event)
 
 
@@ -187,254 +228,6 @@ def _reject_team_config_changes_after_start(event: CTFEvent, event_data: dict[st
         )
 
 
-def update_event(event_id: UUID, event_data: dict[str, Any], *, actor_id: int | None = None) -> CTFEvent:
-    """Update an existing CTF event.
-
-    Args:
-        event_id: UUID of the event to update.
-        event_data: Dictionary containing fields to update.
-        actor_id: When supplied, the service asserts the ``config`` capability (#1922).
-
-    Returns:
-        The updated CTFEvent instance.
-
-    Raises:
-        CTFNotFoundError: If event doesn't exist.
-        CTFStateError: If event is not modifiable.
-        CTFValidationError: If event data is invalid.
-    """
-    logger.info("Updating CTF event %s", safe_log_value(event_id))
-
-    try:
-        event = CTFEvent.objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
-
-    if actor_id is not None:
-        from ctf.enums import EventCapability
-        from ctf.services.authorization import assert_event_capability
-
-        assert_event_capability(actor_id, event, EventCapability.CONFIG)
-
-    _reject_team_config_changes_after_start(event, event_data)
-
-    # Check if event is modifiable
-    if not event.is_modifiable:
-        raise CTFStateError(
-            f"Event cannot be modified in {event.status} state",
-            details={"event_id": str(event_id), "status": event.status},
-        )
-
-    new_start = event_data.get("event_start", event.event_start)
-    new_end = event_data.get("event_end", event.event_end)
-    _validate_event_time_range(new_start, new_end)
-    validate_scoring_mode(event_data)
-
-    safe_data = {k: v for k, v in event_data.items() if k in _EVENT_MUTABLE_FIELDS}
-    if "scenario_id" in safe_data and safe_data["scenario_id"] != event.scenario_id:
-        from ctf.models import CTFContentHydrationReceipt
-
-        if CTFContentHydrationReceipt.objects.filter(event=event).exists():
-            raise CTFStateError(
-                "A hydrated event cannot change scenarios.",
-                code="CTF_CONTENT_SCENARIO_IMMUTABLE",
-            )
-    old_event_start = event.event_start
-    old_event_end = event.event_end
-    cleanup_may_change = bool({"event_end", "cleanup_delay_hours"} & safe_data.keys())
-    old_cleanup_time = event.get_cleanup_time() if cleanup_may_change else None
-
-    with transaction.atomic():
-        for key, value in safe_data.items():
-            setattr(event, key, value)
-        event.save()
-
-        logger.info("Updated CTF event %s", event.id)
-        _reschedule_event_if_schedule_changed(
-            event,
-            safe_data,
-            old_event_start=old_event_start,
-            old_event_end=old_event_end,
-            old_cleanup_time=old_cleanup_time,
-        )
-
-    return event
-
-
-def delete_event(event_id: UUID, *, actor_id: int | None = None) -> None:
-    """Soft-delete a CTF event.
-
-    Args:
-        event_id: UUID of the event to delete.
-        actor_id: When supplied, the service asserts the ``delete`` capability (#1922).
-
-    Raises:
-        CTFNotFoundError: If event doesn't exist.
-    """
-    logger.info("Deleting CTF event %s", safe_log_value(event_id))
-
-    from ctf.services import event as _e
-
-    try:
-        event = CTFEvent.objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
-
-    if actor_id is not None:
-        from ctf.enums import EventCapability
-        from ctf.services.authorization import assert_event_capability
-
-        assert_event_capability(actor_id, event, EventCapability.DELETE)
-
-    with transaction.atomic():
-        # Cancel any scheduled tasks
-        _e._cancel_event_tasks(event)
-
-        # Soft delete
-        event.delete(soft=True)
-
-        logger.info("Deleted CTF event %s", safe_log_value(event_id))
-
-
-def force_delete_event(
-    event_id: UUID,
-    actor: User,
-    confirmation_name: str,
-) -> dict[str, Any]:
-    """Force-delete a CTF event and all associated resources.
-
-    Permanently removes the event regardless of its current state. All child
-    records (challenges, participants, submissions, scores, scheduled tasks,
-    etc.) are cascade-deleted. Range instances are destroyed first via the CMS
-    bridge.
-
-    Args:
-        event_id: UUID of the event to force-delete.
-        actor: The user performing the deletion.
-        confirmation_name: Must match the event name exactly (case-sensitive).
-
-    Returns:
-        Summary dict with event_id, event_name, ranges_destroyed, ranges_failed.
-
-    Raises:
-        CTFNotFoundError: If event doesn't exist.
-        CTFValidationError: If confirmation_name doesn't match.
-    """
-    from ctf.enums import EventCapability
-    from ctf.models import CTFChallengeFile, CTFParticipant
-    from ctf.s3 import delete_challenge_file
-    from ctf.services import event as _e
-    from ctf.services.authorization import assert_event_capability
-    from ctf.services.range.lifecycle import _destroy_single_range
-
-    # Use all_objects so force delete works on soft-deleted events too
-    try:
-        event = CTFEvent.all_objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
-
-    # Service-layer authorization (defense in depth, #1922): the owner, a full
-    # co-organizer, or the platform-admin override may force-delete; moderators/
-    # judges cannot. The view checks this too, but internal callers must not
-    # bypass it.
-    assert_event_capability(actor.pk, event, EventCapability.DELETE)
-
-    if confirmation_name != event.name:
-        raise CTFValidationError(
-            "Confirmation name does not match event name",
-            details={
-                "expected": event.name,
-                "provided": confirmation_name,
-            },
-        )
-
-    event_name = event.name
-
-    # Destroy range instances OUTSIDE the atomic block (external HTTP calls).
-    # Query participants directly via all_objects to handle soft-deleted events
-    # (cleanup_event_ranges uses CTFEvent.objects which skips soft-deleted).
-    ranges_destroyed = 0
-    ranges_failed = 0
-    participants_with_ranges = CTFParticipant.all_objects.filter(
-        event=event,
-        range_instance_id__isnull=False,
-    ).select_related("user")
-    for participant in participants_with_ranges:
-        try:
-            _destroy_single_range(participant, participant.user)
-            ranges_destroyed += 1
-        except Exception:
-            ranges_failed += 1
-            logger.exception(
-                "Failed to destroy range for participant %s during force delete",
-                participant.pk,
-            )
-
-    # Delete S3 challenge file blobs before cascade removes the DB rows
-    s3_keys = list(
-        CTFChallengeFile.all_objects.filter(
-            challenge__event=event,
-        ).values_list("s3_key", flat=True)
-    )
-    for s3_key in s3_keys:
-        try:
-            delete_challenge_file(s3_key)
-        except Exception:
-            logger.exception("Failed to delete S3 object %s during force delete", s3_key)
-
-    # Hard delete inside atomic block — Django CASCADE handles children
-    with transaction.atomic():
-        _e._cancel_event_tasks(event)
-        event.delete(soft=False)
-
-    logger.warning(
-        "FORCE DELETE: Event %s (%s) permanently deleted by %s (pk=%s). Ranges destroyed: %d, ranges failed: %d.",
-        safe_log_value(event_id),
-        safe_log_value(event_name),
-        safe_log_value(actor.email),
-        actor.pk,
-        ranges_destroyed,
-        ranges_failed,
-    )
-
-    return {
-        "event_id": str(event_id),
-        "event_name": event_name,
-        "ranges_destroyed": ranges_destroyed,
-        "ranges_failed": ranges_failed,
-    }
-
-
-def get_event(event_id: UUID) -> CTFEvent:
-    """Get a CTF event by ID.
-
-    Args:
-        event_id: UUID of the event.
-
-    Returns:
-        The CTFEvent instance.
-
-    Raises:
-        CTFNotFoundError: If event doesn't exist.
-    """
-    try:
-        return CTFEvent.objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
-
-
 def event_pk_if_exists(event_id: UUID) -> UUID | None:
     """Return the event's primary key if it exists, else ``None``.
 
@@ -453,6 +246,33 @@ def list_events_for_organizer(user: User) -> QuerySet[CTFEvent]:
     so this export and ``get_organizer_events`` never become two divergent
     global-access policies (ADR-052-R3).
     """
-    from ctf.services.event._queries import resolve_administrable_events
-
     return resolve_administrable_events(user)
+
+
+def _validate_creation_fields(event_data: dict[str, Any]) -> None:
+    """Require the public creation fields and reject reversed event times."""
+    # Validate required fields
+    required_fields = ["name", "event_start", "event_end"]
+    missing = [f for f in required_fields if f not in event_data]
+    if missing:
+        raise CTFValidationError(
+            f"Missing required fields: {', '.join(missing)}",
+            details={"missing_fields": missing},
+        )
+
+    # Validate event times
+    event_start = event_data.get("event_start")
+    event_end = event_data.get("event_end")
+    if event_start and event_end and event_end <= event_start:
+        raise CTFValidationError(
+            "Event end must be after event start",
+            code="CTF_INVALID_DATES",
+        )
+
+
+__all__ = [
+    "create_event",
+    "create_event_for_credential",
+    "event_pk_if_exists",
+    "list_events_for_organizer",
+]

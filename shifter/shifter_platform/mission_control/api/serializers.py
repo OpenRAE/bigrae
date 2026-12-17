@@ -6,6 +6,17 @@ from typing import Any
 
 from rest_framework import serializers
 
+from mission_control.api._device_serializers import (
+    CredentialCreateResponseSerializer,
+    CredentialCreateSerializer,
+    NGFWCreateResponseSerializer,
+    NGFWCreateSerializer,
+    NGFWDestroyResponseSerializer,
+    NGFWDestroySerializer,
+    NGFWListItemSerializer,
+    NGFWListResponseSerializer,
+)
+from shared.api.closed_serializer import ClosedSerializer
 from shared.enums import ResourceStatus
 from shared.raes.projections import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT
 
@@ -28,48 +39,6 @@ class RaesRecordQuerySerializer(serializers.Serializer):
         max_value=MAX_HISTORY_LIMIT,
         default=DEFAULT_HISTORY_LIMIT,
     )
-
-
-class RaesParticipantRecordQuerySerializer(serializers.Serializer):
-    """Validate query params for RAES participant-runtime record read endpoints (#1288)."""
-
-    limit = serializers.IntegerField(
-        required=False,
-        min_value=1,
-        max_value=MAX_HISTORY_LIMIT,
-        default=DEFAULT_HISTORY_LIMIT,
-    )
-    participant_ref = serializers.CharField(
-        required=False,
-        allow_blank=False,
-        trim_whitespace=True,
-        max_length=256,
-    )
-
-
-class RaesParticipantRuntimeRecordSerializer(serializers.Serializer):
-    """Read-only projection of one RAES participant-runtime sidecar record (#1288).
-
-    Serializes an ``RaesParticipantRuntimeRecordProjection`` (already redacted
-    by the shared read seam); it never touches the raw model ``payload``.
-    """
-
-    id = serializers.UUIDField(read_only=True)
-    request_id = serializers.UUIDField(read_only=True)
-    range_id = serializers.UUIDField(read_only=True, allow_null=True)
-    range_instance_id = serializers.UUIDField(read_only=True, allow_null=True)
-    participant_ref = serializers.CharField(read_only=True)
-    record_kind = serializers.CharField(read_only=True)
-    contract_kind = serializers.CharField(read_only=True)
-    contract_version = serializers.CharField(read_only=True)
-    contract_profile = serializers.CharField(read_only=True)
-    participant_runtime_profile = serializers.CharField(read_only=True)
-    source_timestamp = serializers.DateTimeField(read_only=True)
-    created_at = serializers.DateTimeField(read_only=True)
-    updated_at = serializers.DateTimeField(read_only=True)
-    payload_digest = serializers.CharField(read_only=True)
-    payload = serializers.DictField(read_only=True)
-    diagnostic_refs = serializers.DictField(read_only=True)
 
 
 class RaesOperationRecordSerializer(serializers.Serializer):
@@ -100,14 +69,6 @@ class RaesOperationRecordListResponseSerializer(serializers.Serializer):
     request_id = serializers.UUIDField()
     record_kind = serializers.CharField()
     results = RaesOperationRecordSerializer(many=True)
-
-
-class RaesParticipantRuntimeRecordListResponseSerializer(serializers.Serializer):
-    """Response body shared by ``mission_control.api.raes_participant`` list endpoints."""
-
-    request_id = serializers.UUIDField()
-    record_kind = serializers.CharField()
-    results = RaesParticipantRuntimeRecordSerializer(many=True)
 
 
 # ---------------------------------------------------------------------------
@@ -149,7 +110,10 @@ class RangePresentationSerializer(serializers.Serializer):
     request_id = serializers.UUIDField()
     range_id = serializers.IntegerField(allow_null=True)
     scenario_id = serializers.CharField()
+    # These v1 Mission Control endpoints require an active human actor.
+    # Principal-neutral internal projections do not widen their existing wire contract.
     user_id = serializers.IntegerField()
+    owner_principal_uuid = serializers.UUIDField(allow_null=True, required=False)
     status = serializers.ChoiceField(choices=RESOURCE_STATUS_VALUES)
     instances = InstancePresentationSerializer(many=True)
     agent_name = serializers.CharField(allow_null=True)
@@ -161,7 +125,7 @@ class RangePresentationSerializer(serializers.Serializer):
     resume_supported = serializers.BooleanField()
 
 
-class LaunchRangeSerializer(serializers.Serializer):
+class LaunchRangeSerializer(ClosedSerializer):
     """Validate range launch requests."""
 
     agents = serializers.DictField(child=serializers.IntegerField(min_value=1), required=False)
@@ -176,6 +140,9 @@ class LaunchRangeSerializer(serializers.Serializer):
     def validate_agent_id(self, value: int | None) -> int:
         if not value:
             raise serializers.ValidationError("agent_id is required")
+        if value < 1:
+            # The agent service rejects non-positive ids; answer 400, not 500.
+            raise serializers.ValidationError("Invalid value.", code="invalid")
         return value
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
@@ -228,9 +195,10 @@ class CurrentRangeResponseSerializer(serializers.Serializer):
     range = RangePresentationSerializer(allow_null=True)
     connection_urls = ConnectionUrlSerializer(many=True)
     raes_projection = serializers.DictField(allow_null=True)
-    raes_participant_runtime = serializers.DictField(allow_null=True)
     lifecycle = RangeLeaseSerializer(allow_null=True)
     vpn_profile_available = serializers.BooleanField()
+    # Catalog name of the range's package source; null when the source is gone.
+    scenario_name = serializers.CharField(allow_null=True)
 
 
 class RangeLeaseResponseSerializer(serializers.Serializer):
@@ -244,6 +212,33 @@ class LaunchRangeResponseSerializer(serializers.Serializer):
 
     success = serializers.BooleanField()
     range = RangePresentationSerializer()
+    # Retry-safe launch (#2086, ADR-063): present only when an Idempotency-Key was
+    # supplied. True when this response recovered a prior launch rather than
+    # dispatching a new one; additive optional field (ADR-040-R3).
+    recovered = serializers.BooleanField(required=False)
+
+
+class CleanupObligationSerializer(serializers.Serializer):
+    """One retained cleanup obligation (#2086, ADR-063-R4)."""
+
+    code = serializers.CharField()
+    detail = serializers.CharField()
+
+
+class RangeCleanupOutcomeResponseSerializer(serializers.Serializer):
+    """Truthful range cleanup-outcome projection (#2086, ADR-063-R4)."""
+
+    request_id = serializers.UUIDField()
+    found = serializers.BooleanField()
+    operation_status = serializers.CharField()
+    dispatch_status = serializers.CharField()
+    cancel_state = serializers.CharField()
+    # not_applicable | pending | unknown | verified_terminal
+    cleanup = serializers.CharField()
+    residual_obligations = CleanupObligationSerializer(many=True)
+    # Present only when scoped provider inventory/readback evidence exists.
+    verification_observed_at = serializers.DateTimeField(required=False, allow_null=True)
+    verification_scope = serializers.DictField(required=False, allow_null=True)
 
 
 class SuccessResponseSerializer(serializers.Serializer):
@@ -311,6 +306,30 @@ class ScenarioListResponseSerializer(serializers.Serializer):
     scenarios = ScenarioListItemSerializer(many=True)
 
 
+class LaunchWorkspacePageQuerySerializer(serializers.Serializer):
+    """Bounded pagination over policy-visible launch workspaces."""
+
+    offset = serializers.IntegerField(required=False, default=0, min_value=0)
+    limit = serializers.IntegerField(required=False, default=100, min_value=1, max_value=100)
+
+
+class LaunchWorkspaceItemSerializer(serializers.Serializer):
+    """One policy-authorized active workspace offered before catalog loading."""
+
+    uuid = serializers.UUIDField()
+    name = serializers.CharField()
+    organization_uuid = serializers.UUIDField()
+    organization_name = serializers.CharField()
+
+
+class LaunchWorkspaceListResponseSerializer(serializers.Serializer):
+    """Independent range-launch workspace discovery response."""
+
+    count = serializers.IntegerField()
+    personal_available = serializers.BooleanField()
+    workspaces = LaunchWorkspaceItemSerializer(many=True)
+
+
 class RangeHistorySerializer(serializers.Serializer):
     """One entry in the range-history list (``GET .../ranges/``, #1370).
 
@@ -371,74 +390,42 @@ class GuacamoleBootstrapStatusSerializer(serializers.Serializer):
     url = serializers.CharField(required=False)
 
 
-class NGFWCreateSerializer(serializers.Serializer):
-    """Validate NGFW creation requests."""
-
-    name = serializers.CharField(allow_blank=True, required=False, default="", trim_whitespace=True)
-    deployment_profile_id = serializers.IntegerField(required=False, allow_null=True)
-    registration_method = serializers.CharField(required=False, allow_blank=True, default="", trim_whitespace=True)
-    scm_credential_id = serializers.IntegerField(required=False, allow_null=True)
-    otp_value = serializers.CharField(required=False, allow_blank=True, allow_null=True, trim_whitespace=True)
-    otp_folder = serializers.CharField(required=False, allow_blank=True, allow_null=True, trim_whitespace=True)
-
-
-class NGFWDestroySerializer(serializers.Serializer):
-    """Validate NGFW destroy requests."""
-
-    confirm_name = serializers.CharField(allow_blank=True, required=False, default="", trim_whitespace=True)
-
-
-class CredentialCreateSerializer(serializers.Serializer):
-    """Validate credential creation requests before schema-specific validation."""
-
-    credential_type = serializers.CharField(trim_whitespace=True)
-    name = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
-    expires_at = serializers.CharField(required=False, allow_blank=True, allow_null=True, trim_whitespace=True)
-    scm_folder_name = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
-    scm_pin_id = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
-    scm_pin_value = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
-    sls_region = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
-    authcode = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
-
-    def validate_credential_type(self, value: str) -> str:
-        if value not in ("scm", "deployment_profile"):
-            raise serializers.ValidationError("Invalid credential type.")
-        return value
-
-
-class NGFWCreateResponseSerializer(serializers.Serializer):
-    """Response body for ``NGFWCreateView.post`` (HTTP 201)."""
-
-    id = serializers.CharField()
-    name = serializers.CharField()
-    status = serializers.CharField()
-
-
-class NGFWListItemSerializer(serializers.Serializer):
-    """One entry from ``NGFWListView.get``."""
-
-    id = serializers.CharField()
-    name = serializers.CharField()
-    status = serializers.CharField()
-    created_at = serializers.DateTimeField()
-    serial_number = serializers.CharField(allow_null=True, allow_blank=True)
-
-
-class NGFWListResponseSerializer(serializers.Serializer):
-    """Response body for ``NGFWListView.get``."""
-
-    ngfws = NGFWListItemSerializer(many=True)
-
-
-class NGFWDestroyResponseSerializer(serializers.Serializer):
-    """Response body for ``NGFWDestroyView.post``."""
-
-    status = serializers.CharField()
-
-
-class CredentialCreateResponseSerializer(serializers.Serializer):
-    """Response body for ``CredentialCreateView.post`` (HTTP 201)."""
-
-    id = serializers.IntegerField()
-    name = serializers.CharField()
-    credential_type = serializers.CharField()
+__all__ = [
+    "AGENT_TYPE_CHOICES",
+    "RESOURCE_STATUS_VALUES",
+    "AgentListItemSerializer",
+    "AgentListResponseSerializer",
+    "CleanupObligationSerializer",
+    "ConnectionUrlSerializer",
+    "CredentialCreateResponseSerializer",
+    "CredentialCreateSerializer",
+    "CurrentRangeResponseSerializer",
+    "GuacamoleBootstrapQueuedSerializer",
+    "GuacamoleBootstrapStatusSerializer",
+    "GuacamoleInstanceSerializer",
+    "InstancePresentationSerializer",
+    "LaunchRangeResponseSerializer",
+    "LaunchRangeSerializer",
+    "LaunchWorkspaceItemSerializer",
+    "LaunchWorkspaceListResponseSerializer",
+    "LaunchWorkspacePageQuerySerializer",
+    "NGFWCreateResponseSerializer",
+    "NGFWCreateSerializer",
+    "NGFWDestroyResponseSerializer",
+    "NGFWDestroySerializer",
+    "NGFWListItemSerializer",
+    "NGFWListResponseSerializer",
+    "RaesOperationRecordListResponseSerializer",
+    "RaesOperationRecordSerializer",
+    "RaesRecordQuerySerializer",
+    "RangeCleanupOutcomeResponseSerializer",
+    "RangeHistoryResponseSerializer",
+    "RangeHistorySerializer",
+    "RangeLeaseResponseSerializer",
+    "RangeLeaseSerializer",
+    "RangeLifecycleSerializer",
+    "RangePresentationSerializer",
+    "ScenarioListItemSerializer",
+    "ScenarioListResponseSerializer",
+    "SuccessResponseSerializer",
+]

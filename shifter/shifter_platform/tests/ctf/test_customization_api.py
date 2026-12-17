@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from django.utils import timezone
 
+from ctf.api.serializers import EventAnalyticsSerializer
 from ctf.models import CTFEventPage, CTFParticipant
 from tests.ctf._api_flow_helpers import call_json
 
@@ -48,6 +49,11 @@ class TestAnalytics:
         assert challenge_row["solve_rate"] == 1.0
         assert body["engagement"]["registered"] == 1
         assert body["engagement"]["avg_challenges_attempted"] == 1.0
+        # The published response schema describes the payload the service returns.
+        declared = EventAnalyticsSerializer(data=body)
+        assert declared.is_valid(), declared.errors
+        assert set(body) == set(declared.fields)
+        assert set(body["score_distribution"][0]) == {"from", "to", "count"}
 
 
 class TestCustomPages:
@@ -63,7 +69,7 @@ class TestCustomPages:
             kwargs={"event_id": ctf_event_active.id},
             body={"title": "Getting Started", "body": "Read **this** first.", "order": 1},
         )
-        assert created.status_code == 201
+        assert created.status_code == 200
         assert created.json()["slug"] == "getting-started"
 
         dup = call_json(
@@ -74,6 +80,7 @@ class TestCustomPages:
             body={"title": "Getting Started", "body": "again"},
         )
         assert dup.status_code == 400
+        assert dup.json()["error"]["message"] == "A page with this slug already exists."
 
         updated = call_json(
             authenticated_organizer_client,
@@ -104,7 +111,7 @@ class TestCustomPages:
             "api_event_page_detail",
             kwargs={"page_id": created.json()["id"]},
         )
-        assert gone.status_code == 200
+        assert gone.status_code == 204
         assert not CTFEventPage.objects.filter(deleted_at__isnull=True).exists()
 
 
@@ -140,16 +147,55 @@ class TestTheming:
         assert me["event"]["logo_url"] == "https://cdn.example.test/logo.png"
         assert me["event"]["theme_color"] == "#22d3ee"
 
+    def test_participant_stats_visibility_round_trips_and_persists(
+        self, ctf_event_active, authenticated_organizer_client
+    ):
+        """The organizer toggle persists and a partial update preserves it (CTF-407)."""
+        enabled = call_json(
+            authenticated_organizer_client,
+            "put",
+            "api_event_detail",
+            kwargs={"event_id": ctf_event_active.id},
+            body={"participant_challenge_stats_visible": True},
+        )
+        assert enabled.status_code == 200, enabled.content
+        detail = call_json(
+            authenticated_organizer_client, "get", "api_event_detail", kwargs={"event_id": ctf_event_active.id}
+        ).json()
+        assert detail["participant_challenge_stats_visible"] is True
+
+        # A later partial update that omits the field keeps the stored value.
+        call_json(
+            authenticated_organizer_client,
+            "put",
+            "api_event_detail",
+            kwargs={"event_id": ctf_event_active.id},
+            body={"theme_color": "#111111"},
+        )
+        ctf_event_active.refresh_from_db()
+        assert ctf_event_active.participant_challenge_stats_visible is True
+
+        # An explicit false is honored and not dropped.
+        call_json(
+            authenticated_organizer_client,
+            "put",
+            "api_event_detail",
+            kwargs={"event_id": ctf_event_active.id},
+            body={"participant_challenge_stats_visible": False},
+        )
+        ctf_event_active.refresh_from_db()
+        assert ctf_event_active.participant_challenge_stats_visible is False
+
 
 class TestExtensionRegistries:
     def test_custom_flag_validator_dispatch(self, ctf_challenge):
         from ctf.extensions import _flag_validators, register_flag_validator
         from ctf.models import CTFFlag
-        from ctf.services.challenge import verify_flag
+        from ctf.services.challenge._flag_verify import verify_flag
 
         register_flag_validator("parity", lambda flag_obj, submitted: submitted.endswith("42"))
         try:
-            CTFFlag.objects.create(challenge=ctf_challenge, flag_type="parity", flag_hash="unused", order=1)
+            CTFFlag.objects.create(challenge=ctf_challenge, flag_type="parity", value="unused", order=1)
             assert verify_flag(ctf_challenge, "anything-42") is True
             assert verify_flag(ctf_challenge, "anything-41") is False
         finally:
@@ -157,7 +203,7 @@ class TestExtensionRegistries:
 
     def test_custom_scoring_strategy_dispatch(self, ctf_event, ctf_challenge):
         from ctf.extensions import _scoring_strategies, register_scoring_strategy
-        from ctf.services.scoring import calculate_solve_points
+        from ctf.services.scoring._strategy import calculate_solve_points
 
         class FlatScoring:
             @staticmethod

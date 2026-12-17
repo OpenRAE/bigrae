@@ -3,7 +3,7 @@
 Quota is tenant-entitlement policy owned by the ``workspaces`` domain, distinct
 from Engine provider-capacity accounting, API throttling, billing, and the
 per-``(user, range_source)`` active-range constraint (ADR-046-R10,
-``docs/architecture/workspace-resource-quotas-preflight-1946.md``). Only
+the #1946 architecture preflight). Only
 ``workspaces`` imports these models; every other layer goes through
 ``workspaces.services`` with a scalar ``workspace_id``.
 
@@ -150,6 +150,7 @@ class WorkspaceQuotaDecision(models.Model):
     reason_code = models.CharField(max_length=64, help_text="Bounded machine-readable reason.")
     actor_type = models.CharField(max_length=32, blank=True)
     actor_id = models.PositiveIntegerField(null=True, blank=True)
+    actor_principal_uuid = models.UUIDField(null=True, blank=True, editable=False)
     correlation_key = models.CharField(max_length=64, blank=True, help_text="Stable per-action correlation key.")
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 

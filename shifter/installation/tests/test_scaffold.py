@@ -16,14 +16,14 @@ from installation.scaffold import (
 class TestAvailableBackends:
     def test_lists_backends_that_ship_an_example(self) -> None:
         backends = available_backends()
-        assert backends == ["aws", "gcp"]
+        assert backends == ["aws", "gcp", "onprem"]
 
     def test_is_sorted(self) -> None:
         assert available_backends() == sorted(available_backends())
 
 
 class TestScaffoldConfig:
-    @pytest.mark.parametrize("backend", ["aws", "gcp"])
+    @pytest.mark.parametrize("backend", ["aws", "gcp", "onprem"])
     def test_copies_the_checked_example_verbatim(self, backend: str, tmp_path: Path) -> None:
         dest = tmp_path / "shifter.yaml"
         result = scaffold_config(backend, dest)
@@ -58,8 +58,8 @@ class TestScaffoldConfig:
     def test_default_destination_is_shifter_yaml_in_cwd(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.chdir(tmp_path)
         result = scaffold_config("aws")
-        assert result.destination == Path("shifter.yaml")
-        assert (tmp_path / "shifter.yaml").is_file()
+        assert result.destination == Path("bigrae.yaml")
+        assert (tmp_path / "bigrae.yaml").is_file()
 
     def test_nul_byte_in_destination_is_rejected(self) -> None:
         with pytest.raises(ScaffoldError) as exc:

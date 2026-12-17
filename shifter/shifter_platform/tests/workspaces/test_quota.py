@@ -13,6 +13,7 @@ from django.contrib.auth import get_user_model
 
 from shared.audit import AuditAction
 from shared.models import AuditLog
+from tests.workspaces.test_account_policy_admin import Provider, _actor
 from workspaces import services
 from workspaces.models import (
     QUOTA_MODE_ADVISORY,
@@ -57,10 +58,6 @@ def _org_admin(organization, suffix="admin"):
 
 def _audit(actor):
     return services.WorkspaceQuotaAuditContext(actor_type="user", actor_id=getattr(actor, "pk", None))
-
-
-def _member_audit(actor):
-    return services.MembershipAuditContext(actor_type="user", actor_id=getattr(actor, "pk", None))
 
 
 def _workspace(owner):
@@ -179,65 +176,57 @@ def test_set_quota_policy_rejects_invalid_input(resource, limit, mode, code):
 
 
 # ---------------------------------------------------------------------------
-# Usage read (READ_WORKSPACE: owner/admin only)
+# Usage read and member-seat enforcement through the policy administration path
 # ---------------------------------------------------------------------------
 
 
-def test_owner_reads_usage_against_limits():
+def _policy_workspace(*, seeded_seats=1):
+    """Return an account workspace, a member administrator, and pre-filled seats."""
+    account = services.create_account(kind="team", name="Quota customer")
+    workspace = Workspace.objects.get(organization__account_id=account.id, is_default=True)
+    for _ in range(seeded_seats):
+        WorkspaceMembership.objects.create(
+            workspace=workspace, principal_uuid=_actor("service").principal.uuid, role=""
+        )
+    actor = _actor("service", actions=frozenset({"workspace.manage_members", "workspace.read"}))
+    return workspace, actor
+
+
+def _set_seat_policy(workspace, limit, mode):
     superuser = _user("root", is_superuser=True)
-    owner = _user("owner")
-    workspace = _workspace(owner)
     services.set_workspace_quota_policy(
-        superuser, workspace.uuid, QUOTA_RESOURCE_MEMBER_SEATS, 3, QUOTA_MODE_ENFORCING, audit=_audit(superuser)
+        superuser, workspace.uuid, QUOTA_RESOURCE_MEMBER_SEATS, limit, mode, audit=_audit(superuser)
     )
 
-    projection = services.workspace_quota_usage(owner, workspace.uuid)
+
+def _add(actor, workspace, subject):
+    services.admin_add_scope_member(actor, Provider(), "workspace", workspace.uuid, subject)
+
+
+def test_admin_reads_usage_against_limits():
+    workspace, actor = _policy_workspace()
+    _set_seat_policy(workspace, 3, QUOTA_MODE_ENFORCING)
+
+    projection = services.admin_workspace_quota_usage(actor, Provider(), workspace.uuid)
 
     seats = next(r for r in projection.resources if r.resource == QUOTA_RESOURCE_MEMBER_SEATS)
     ranges = next(r for r in projection.resources if r.resource == QUOTA_RESOURCE_CONCURRENT_RANGES)
-    assert seats.usage == 1  # the owner seat
+    assert seats.usage == 1
     assert seats.limit == 3
     assert seats.mode == QUOTA_MODE_ENFORCING
     assert ranges.limit is None  # unconfigured -> unlimited
 
 
-def test_plain_member_cannot_read_quota_usage():
-    owner = _user("owner")
-    member = _user("member")
-    workspace = _workspace(owner)
-    WorkspaceMembership.objects.create(workspace=workspace, user=member, role=WorkspaceRole.MEMBER.value)
-    with pytest.raises(services.WorkspaceAuthorizationError):
-        services.workspace_quota_usage(member, workspace.uuid)
-
-
-def test_non_member_cannot_read_quota_usage():
-    owner = _user("owner")
-    workspace = _workspace(owner)
-    outsider = _user("outsider")
-    with pytest.raises(services.WorkspaceAuthorizationError):
-        services.workspace_quota_usage(outsider, workspace.uuid)
-
-
-# ---------------------------------------------------------------------------
-# Member-seat enforcement (direct add + invitation acceptance)
-# ---------------------------------------------------------------------------
-
-
 def test_enforcing_seat_cap_blocks_add_and_records_rejection():
-    superuser = _user("root", is_superuser=True)
-    owner = _user("owner")
-    workspace = _workspace(owner)  # 1 seat (owner)
-    services.set_workspace_quota_policy(
-        superuser, workspace.uuid, QUOTA_RESOURCE_MEMBER_SEATS, 1, QUOTA_MODE_ENFORCING, audit=_audit(superuser)
-    )
-    target = _user("newbie")
-    audit = _member_audit(owner)
+    workspace, actor = _policy_workspace()
+    _set_seat_policy(workspace, 1, QUOTA_MODE_ENFORCING)
+    subject = _actor("service").principal
 
     with pytest.raises(services.WorkspaceMembershipError) as excinfo:
-        services.add_workspace_member(owner, workspace.uuid, target.email, WorkspaceRole.MEMBER.value, audit=audit)
+        _add(actor, workspace, subject)
 
     assert excinfo.value.code == "workspace_member_seats_exhausted"
-    assert not WorkspaceMembership.objects.filter(workspace=workspace, user=target).exists()
+    assert not WorkspaceMembership.objects.filter(workspace=workspace, principal_uuid=subject.uuid).exists()
     rejection = WorkspaceQuotaDecision.objects.get(workspace=workspace, resource=QUOTA_RESOURCE_MEMBER_SEATS)
     assert rejection.outcome == QUOTA_OUTCOME_REJECTED
     assert rejection.usage_before == 1
@@ -245,74 +234,52 @@ def test_enforcing_seat_cap_blocks_add_and_records_rejection():
 
 
 def test_advisory_seat_cap_admits_but_warns_and_records():
-    superuser = _user("root", is_superuser=True)
-    owner = _user("owner")
-    workspace = _workspace(owner)
-    services.set_workspace_quota_policy(
-        superuser, workspace.uuid, QUOTA_RESOURCE_MEMBER_SEATS, 1, QUOTA_MODE_ADVISORY, audit=_audit(superuser)
-    )
-    target = _user("newbie")
+    workspace, actor = _policy_workspace()
+    _set_seat_policy(workspace, 1, QUOTA_MODE_ADVISORY)
+    subject = _actor("service").principal
 
-    services.add_workspace_member(
-        owner, workspace.uuid, target.email, WorkspaceRole.MEMBER.value, audit=_member_audit(owner)
-    )
+    _add(actor, workspace, subject)
 
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=target).exists()
+    assert WorkspaceMembership.objects.filter(workspace=workspace, principal_uuid=subject.uuid).exists()
     warned = WorkspaceQuotaDecision.objects.get(workspace=workspace, resource=QUOTA_RESOURCE_MEMBER_SEATS)
     assert warned.outcome == QUOTA_OUTCOME_WARNED
 
 
 def test_add_within_seat_limit_records_admitted_decision():
-    superuser = _user("root", is_superuser=True)
-    owner = _user("owner")
-    workspace = _workspace(owner)
-    services.set_workspace_quota_policy(
-        superuser, workspace.uuid, QUOTA_RESOURCE_MEMBER_SEATS, 5, QUOTA_MODE_ENFORCING, audit=_audit(superuser)
-    )
-    target = _user("newbie")
+    workspace, actor = _policy_workspace()
+    _set_seat_policy(workspace, 5, QUOTA_MODE_ENFORCING)
+    subject = _actor("service").principal
 
-    services.add_workspace_member(
-        owner, workspace.uuid, target.email, WorkspaceRole.MEMBER.value, audit=_member_audit(owner)
-    )
+    _add(actor, workspace, subject)
 
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=target).count() == 1
+    assert WorkspaceMembership.objects.filter(workspace=workspace, principal_uuid=subject.uuid).count() == 1
     decision = WorkspaceQuotaDecision.objects.get(workspace=workspace, resource=QUOTA_RESOURCE_MEMBER_SEATS)
     assert decision.outcome == "admitted"
     assert decision.usage_before == 1
 
 
 def test_unlimited_seats_when_no_policy_records_no_decision():
-    owner = _user("owner")
-    workspace = _workspace(owner)
-    target = _user("newbie")
+    workspace, actor = _policy_workspace()
+    subject = _actor("service").principal
 
-    services.add_workspace_member(
-        owner, workspace.uuid, target.email, WorkspaceRole.MEMBER.value, audit=_member_audit(owner)
-    )
+    _add(actor, workspace, subject)
 
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=target).exists()
+    assert WorkspaceMembership.objects.filter(workspace=workspace, principal_uuid=subject.uuid).exists()
     assert not WorkspaceQuotaDecision.objects.filter(workspace=workspace).exists()
 
 
 def test_idempotent_re_add_does_not_consume_a_seat_or_decide():
-    superuser = _user("root", is_superuser=True)
-    owner = _user("owner")
-    workspace = _workspace(owner)
-    target = _user("newbie")
-    services.add_workspace_member(
-        owner, workspace.uuid, target.email, WorkspaceRole.MEMBER.value, audit=_member_audit(owner)
-    )
+    workspace, actor = _policy_workspace()
+    subject = _actor("service").principal
+    _add(actor, workspace, subject)
     # Lock the seat count at exactly the current membership total.
-    services.set_workspace_quota_policy(
-        superuser, workspace.uuid, QUOTA_RESOURCE_MEMBER_SEATS, 2, QUOTA_MODE_ENFORCING, audit=_audit(superuser)
-    )
+    _set_seat_policy(workspace, 2, QUOTA_MODE_ENFORCING)
 
-    # Re-adding the same account at the same role is idempotent: no new seat, no
-    # rejection, even though usage already equals the limit.
-    services.add_workspace_member(
-        owner, workspace.uuid, target.email, WorkspaceRole.MEMBER.value, audit=_member_audit(owner)
-    )
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=target).count() == 1
+    # Re-adding the same principal is idempotent: no new seat and no rejection,
+    # even though usage already equals the limit.
+    _add(actor, workspace, subject)
+
+    assert WorkspaceMembership.objects.filter(workspace=workspace, principal_uuid=subject.uuid).count() == 1
     assert not WorkspaceQuotaDecision.objects.filter(workspace=workspace, outcome=QUOTA_OUTCOME_REJECTED).exists()
 
 

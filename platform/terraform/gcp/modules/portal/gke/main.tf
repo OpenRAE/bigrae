@@ -44,8 +44,8 @@ resource "google_container_cluster" "platform" {
 
   # GKE Dataplane V2 (#1295): a Standard, VPC-native cluster does NOT enforce
   # Kubernetes NetworkPolicy unless an enforcing datapath is selected. Without
-  # this, the committed default-deny NetworkPolicies (platform/k8s/gcp/base/
-  # networkpolicies.yaml: default-deny-platform / default-deny-jobs) are admitted
+  # this, the chart's default-deny NetworkPolicies (platform/charts/shifter/
+  # templates/networkpolicies.yaml: default-deny-platform / default-deny-jobs) are admitted
   # by the API server but silently unenforced, so the "default-deny network
   # boundary" the control plane relies on does not exist. ADVANCED_DATAPATH is
   # the Cilium-based Dataplane V2 provider; it enforces NetworkPolicy natively
@@ -146,6 +146,16 @@ resource "google_container_cluster" "platform" {
   }
 
   resource_labels = var.common_labels
+
+  # node_config here only templates the initial default pool, which
+  # remove_default_node_pool deletes right after creation; the real workloads run
+  # on the dedicated google_container_node_pool resources below (each with its own
+  # node_config). Post-create drift on this block (e.g. server-defaulted network
+  # tags) cannot be reconciled — an update targets the now-absent "default-pool"
+  # and fails with 400 "Node pool default-pool not found on update" — so ignore it.
+  lifecycle {
+    ignore_changes = [node_config]
+  }
 }
 
 resource "google_container_node_pool" "web" {
@@ -155,13 +165,26 @@ resource "google_container_node_pool" "web" {
   cluster    = google_container_cluster.platform.name
   node_count = var.web_node_count
 
+  autoscaling {
+    min_node_count = var.web_node_count
+    max_node_count = var.web_max_node_count
+  }
+
   management {
     auto_repair  = true
     auto_upgrade = true
   }
 
+  network_config {
+    enable_private_nodes = true
+    create_pod_range     = false
+    pod_range            = var.gke_pods_secondary_range_name
+  }
+
   node_config {
+    # Pin the hardened COS containerd node image. This is the GKE default.
     machine_type    = var.web_machine_type
+    image_type      = "COS_CONTAINERD"
     service_account = var.node_service_account_email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     labels          = merge(var.common_labels, { role = "web" })
@@ -189,13 +212,26 @@ resource "google_container_node_pool" "workers" {
   cluster    = google_container_cluster.platform.name
   node_count = var.worker_node_count
 
+  autoscaling {
+    min_node_count = var.worker_node_count
+    max_node_count = var.worker_max_node_count
+  }
+
   management {
     auto_repair  = true
     auto_upgrade = true
   }
 
+  network_config {
+    enable_private_nodes = true
+    create_pod_range     = false
+    pod_range            = var.gke_pods_secondary_range_name
+  }
+
   node_config {
+    # Pin the hardened COS containerd node image. This is the GKE default.
     machine_type    = var.worker_machine_type
+    image_type      = "COS_CONTAINERD"
     service_account = var.node_service_account_email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     labels          = merge(var.common_labels, { role = "workers" })
@@ -223,6 +259,11 @@ resource "google_container_node_pool" "provisioner" {
   cluster    = google_container_cluster.platform.name
   node_count = var.provisioner_node_count
 
+  autoscaling {
+    min_node_count = var.provisioner_node_count
+    max_node_count = var.provisioner_max_node_count
+  }
+
   management {
     auto_repair  = true
     auto_upgrade = true
@@ -240,7 +281,9 @@ resource "google_container_node_pool" "provisioner" {
   }
 
   node_config {
+    # Pin the hardened COS containerd node image. This is the GKE default.
     machine_type    = var.provisioner_machine_type
+    image_type      = "COS_CONTAINERD"
     service_account = var.node_service_account_email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     # `role` is retained for observability, but the security-relevant nodeSelector
@@ -285,6 +328,11 @@ resource "google_container_node_pool" "access" {
   cluster    = google_container_cluster.platform.name
   node_count = var.access_node_count
 
+  autoscaling {
+    min_node_count = var.access_node_count
+    max_node_count = var.access_node_max_count
+  }
+
   management {
     auto_repair  = true
     auto_upgrade = true
@@ -302,7 +350,9 @@ resource "google_container_node_pool" "access" {
   }
 
   node_config {
+    # Pin the hardened COS containerd node image. This is the GKE default.
     machine_type    = var.access_machine_type
+    image_type      = "COS_CONTAINERD"
     service_account = var.node_service_account_email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     # `role` is retained for observability, but the security-relevant nodeSelector

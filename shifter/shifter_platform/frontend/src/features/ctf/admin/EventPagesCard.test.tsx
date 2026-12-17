@@ -1,14 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventPagesCard } from "./EventPagesCard";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function renderCard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -19,7 +18,9 @@ function renderCard() {
   );
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("EventPagesCard", () => {
   it("offers an add-briefing form with the untranslated + no-secrets warning when absent", async () => {
@@ -46,6 +47,18 @@ describe("EventPagesCard", () => {
     // The custom-pages list shows the ordinary page but not the reserved briefing.
     expect(screen.getByText("/rules")).toBeInTheDocument();
     expect(screen.queryByText("/briefing")).not.toBeInTheDocument();
+  });
+
+  it("reports a page that fails to remove", async () => {
+    mockApi.mockImplementation((...args: unknown[]) => {
+      const options = args[1] as { method?: string } | undefined;
+      if (options?.method === "DELETE") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({ pages: [{ id: "p1", title: "Rules", slug: "rules", body: "be nice", order: 1 }] });
+    });
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Could not remove the page.")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument();
   });
 
   it("edits a published briefing through the update endpoint", async () => {

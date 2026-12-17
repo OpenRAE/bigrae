@@ -1,95 +1,130 @@
-"""Unit tests for the operator-triggered Cognito rotation Lambda (#159)."""
+"""Unit tests for the Cognito client-secret rotation (#159, #3032)."""
+
+from __future__ import annotations
 
 import json
-import os
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 import cognito_rotation
-from cognito_rotation import handler
+from cognito_rotation import RotationError, handler
 
-_BUNDLE = {
-    "client_id": "old-client",
-    "client_secret": "old-secret",
-    "user_pool_id": "pool-1",
-    "domain": "https://example.auth.us-east-2.amazoncognito.com",
-    "issuer_url": "https://cognito-idp.us-east-2.amazonaws.com/pool-1",
-}
-
-_DESCRIBED = {
-    "UserPoolClient": {
-        "ClientId": "old-client",
-        "ClientSecret": "old-secret",
-        "ClientName": "dev-portal-client",
-        "UserPoolId": "pool-1",
-        "CallbackURLs": ["https://portal/oidc/callback/"],
-        "LogoutURLs": ["https://portal/"],
-        "AllowedOAuthFlows": ["code"],
-        "AllowedOAuthScopes": ["openid", "email", "profile"],
-        "AllowedOAuthFlowsUserPoolClient": True,
-        "SupportedIdentityProviders": ["COGNITO"],
-        "PreventUserExistenceErrors": "ENABLED",
-        "CreationDate": "ignored",
-    }
+ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:synthetic-cognito"
+BUNDLE = {
+    "client_id": "client-1",
+    "client_secret": "synthetic-current",
+    "user_pool_id": "us-east-2_synthetic",
+    "domain": "https://synthetic.auth.us-east-2.amazoncognito.com",
+    "issuer_url": "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_synthetic",
 }
 
 
-@pytest.fixture(autouse=True)
-def clear_env():
-    with patch.dict(os.environ, {"COGNITO_SECRET_ID": "cognito-arn"}, clear=True):
-        yield
+class _NotFound(Exception):
+    """Stand-in for the Secrets Manager ResourceNotFoundException."""
 
 
-def _clients():
+def _clients(current: dict, *, pending: dict | None = None, secret_ids: list[str] | None = None):
     sm = MagicMock()
-    sm.get_secret_value.return_value = {"SecretString": json.dumps(_BUNDLE)}
-    cognito = MagicMock()
-    cognito.describe_user_pool_client.return_value = _DESCRIBED
-    cognito.create_user_pool_client.return_value = {
-        "UserPoolClient": {"ClientId": "new-client", "ClientSecret": "new-secret"}
+    sm.exceptions.ResourceNotFoundException = _NotFound
+    sm.describe_secret.return_value = {
+        "RotationEnabled": True,
+        "VersionIdsToStages": {"v1": ["AWSCURRENT"], "v2": ["AWSPENDING"]},
     }
-    autoscaling = MagicMock()
-    return sm, cognito, autoscaling
+
+    def get_secret_value(**kwargs):
+        if kwargs.get("VersionStage") == "AWSPENDING":
+            if pending is None:
+                raise _NotFound()
+            return {"SecretString": json.dumps(pending)}
+        return {"SecretString": json.dumps(current)}
+
+    sm.get_secret_value.side_effect = get_secret_value
+    cognito = MagicMock()
+    cognito.list_user_pool_client_secrets.return_value = {
+        "ClientSecrets": [{"ClientSecretId": secret_id} for secret_id in (secret_ids or ["s0"])]
+    }
+    cognito.add_user_pool_client_secret.return_value = {
+        "ClientSecretDescriptor": {"ClientSecretId": "s-new", "ClientSecretValue": "synthetic-new"}
+    }
+    return sm, cognito
 
 
-def test_handler_creates_new_client_and_updates_bundle():
-    sm, cognito, autoscaling = _clients()
-    clients = {"secretsmanager": sm, "cognito-idp": cognito, "autoscaling": autoscaling}
-    with patch("boto3.client", side_effect=lambda svc, **kw: clients[svc]), patch.dict(os.environ, {"ASG_NAME": "asg"}):
-        result = handler({}, None)
+def _run(sm, cognito, step: str) -> None:
+    def client(name: str):
+        return sm if name == "secretsmanager" else cognito
 
-    create = cognito.create_user_pool_client.call_args.kwargs
-    assert create["GenerateSecret"] is True
-    assert create["UserPoolId"] == "pool-1"
-    assert create["CallbackURLs"] == ["https://portal/oidc/callback/"]
-    assert create["PreventUserExistenceErrors"] == "ENABLED"
-    # Identity/timestamp fields are not copied into the create call.
-    assert "ClientId" not in create and "ClientSecret" not in create and "CreationDate" not in create
-    assert create["ClientName"].startswith("dev-portal-client-rot-")
-
-    written = json.loads(sm.put_secret_value.call_args.kwargs["SecretString"])
-    assert written["client_id"] == "new-client"
-    assert written["client_secret"] == "new-secret"
-    # Non-client fields are preserved.
-    assert written["user_pool_id"] == "pool-1"
-    assert written["issuer_url"] == _BUNDLE["issuer_url"]
-
-    assert result == {"new_client_id": "new-client", "previous_client_id": "old-client"}
-    autoscaling.start_instance_refresh.assert_called_once()
+    with patch("boto3.client", side_effect=client):
+        handler({"SecretId": ARN, "ClientRequestToken": "v2", "Step": step}, None)
 
 
-def test_handler_skips_refresh_without_asg():
-    sm, cognito, autoscaling = _clients()
-    clients = {"secretsmanager": sm, "cognito-idp": cognito, "autoscaling": autoscaling}
-    with patch("boto3.client", side_effect=lambda svc, **kw: clients[svc]):
-        handler({}, None)
-    autoscaling.start_instance_refresh.assert_not_called()
+def test_first_rotation_adds_a_secret_and_keeps_the_client():
+    sm, cognito = _clients(BUNDLE)
+    _run(sm, cognito, "createSecret")
+    cognito.delete_user_pool_client_secret.assert_not_called()
+    staged = json.loads(sm.put_secret_value.call_args.kwargs["SecretString"])
+    assert staged["client_id"] == "client-1"
+    assert staged["client_secret"] == "synthetic-new"
+    assert staged["client_secret_id"] == "s-new"
+    assert sm.put_secret_value.call_args.kwargs["VersionStages"] == ["AWSPENDING"]
 
 
-def test_trigger_refresh_tolerates_in_progress():
-    autoscaling = MagicMock()
-    autoscaling.exceptions.InstanceRefreshInProgressException = type("IRP", (Exception,), {})
-    autoscaling.start_instance_refresh.side_effect = autoscaling.exceptions.InstanceRefreshInProgressException()
-    with patch("boto3.client", return_value=autoscaling), patch.dict(os.environ, {"ASG_NAME": "asg"}):
-        cognito_rotation._trigger_instance_refresh()  # must not raise
+def test_later_rotation_retires_only_the_unused_secret():
+    current = {**BUNDLE, "client_secret_id": "s1"}
+    sm, cognito = _clients(current, secret_ids=["s0", "s1"])
+    _run(sm, cognito, "createSecret")
+    cognito.delete_user_pool_client_secret.assert_called_once_with(
+        UserPoolId="us-east-2_synthetic", ClientId="client-1", ClientSecretId="s0"
+    )
+
+
+def test_two_secrets_without_a_current_id_are_refused():
+    sm, cognito = _clients(BUNDLE, secret_ids=["s0", "s1"])
+    with pytest.raises(RotationError, match="current one"):
+        _run(sm, cognito, "createSecret")
+    cognito.delete_user_pool_client_secret.assert_not_called()
+
+
+def test_existing_pending_version_is_not_replaced():
+    sm, cognito = _clients(BUNDLE, pending={**BUNDLE, "client_secret_id": "s-new"})
+    _run(sm, cognito, "createSecret")
+    cognito.add_user_pool_client_secret.assert_not_called()
+
+
+def test_test_step_requires_the_client_to_hold_the_staged_secret():
+    sm, cognito = _clients(BUNDLE, pending={**BUNDLE, "client_secret_id": "s-missing"})
+    with pytest.raises(RotationError, match="does not hold"):
+        _run(sm, cognito, "testSecret")
+
+
+def test_test_step_refuses_a_changed_client():
+    sm, cognito = _clients(BUNDLE, pending={**BUNDLE, "client_id": "client-2", "client_secret_id": "s0"})
+    with pytest.raises(RotationError, match="changes the client"):
+        _run(sm, cognito, "testSecret")
+
+
+def test_finish_moves_the_current_stage():
+    sm, cognito = _clients(BUNDLE)
+    _run(sm, cognito, "finishSecret")
+    sm.update_secret_version_stage.assert_called_once_with(
+        SecretId=ARN, VersionStage="AWSCURRENT", MoveToVersionId="v2", RemoveFromVersionId="v1"
+    )
+
+
+def test_malformed_bundle_is_refused():
+    sm, cognito = _clients({"client_id": "client-1"})
+    with pytest.raises(RotationError, match="unexpected structure"):
+        _run(sm, cognito, "createSecret")
+
+
+def test_disabled_rotation_is_refused():
+    sm, cognito = _clients(BUNDLE)
+    sm.describe_secret.return_value = {"RotationEnabled": False, "VersionIdsToStages": {"v2": ["AWSPENDING"]}}
+    with pytest.raises(RotationError, match="not enabled"):
+        _run(sm, cognito, "createSecret")
+
+
+def test_module_logs_no_secret_value():
+    source = open(cognito_rotation.__file__, encoding="utf-8").read()
+    assert "logger.info(" in source
+    assert "client_secret\"]" not in source.split("logger.info(")[1]

@@ -3,43 +3,67 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from engine.services import install_preparation_adapter, list_preparation_adapters, set_preparation_adapter_state
+from engine.services import (
+    install_preparation_adapter,
+    list_preparation_adapter_grants,
+    list_preparation_adapters,
+    set_preparation_adapter_state,
+)
 from shared.api.errors import api_error_response
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
-from shared.api.principals import active_actor_user
+from shared.api.principals import authenticated_credential
 from shared.api_tokens import scopes
 from shared.api_tokens.permissions import require_scope
 from shared.audit import RequestAudit, get_actor_from_request, get_client_ip, get_request_id
+from shared.authorization import AuthorizationProviderBindingError, AuthorizationRequest, TargetRef
+from shared.authorization.policy import require_authorization
+from shared.credentials import CredentialContext, resolve_current_credential
 from shared.exceptions import ValidationError
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
+from shared.identity_scope import ResourceScope
 
 
-def preparation_actor(request: Request) -> User:
+def preparation_actor(request: Request) -> CredentialContext:
     """Require an active token or session actor before entering preparation services."""
-    actor = active_actor_user(request)
-    if actor is None:
-        raise ValidationError("Artifact preparation access is not permitted")
-    return actor
+    try:
+        return resolve_current_credential(authenticated_credential(request))
+    except ValueError:
+        raise ValidationError("Artifact preparation access is not permitted") from None
 
 
 class HasPreparationAdministration(BasePermission):
     """Staff/content-author privileges never imply executable installation."""
 
     def has_permission(self, request: Request, view: APIView) -> bool:
-        actor = active_actor_user(request)
-        return bool(actor and actor.has_perm("engine.manage_preparation_adapters"))
+
+        try:
+            actor = preparation_actor(request)
+            require_authorization(
+                AuthorizationRequest(
+                    actor.principal,
+                    "installation.manage_adapters",
+                    TargetRef("installation"),
+                    ResourceScope("installation"),
+                    actor.ceiling,
+                )
+            )
+            return True
+        except AuthorizationProviderBindingError:
+            exc = APIException("Artifact preparation authority unavailable")
+            exc.status_code = 503
+            raise exc from None
+        except (ValidationError, ValueError, PermissionError):
+            return False
 
 
 class PreparationSerializer(serializers.Serializer):
@@ -146,3 +170,25 @@ class PreparationAdapterStateView(APIView):
         except ValidationError as exc:
             return preparation_error(request, exc)
         return Response(asdict(result))
+
+
+class AdapterGrantViewSerializer(serializers.Serializer):
+    """Select existing authority without returning its private cloud configuration."""
+
+    id = serializers.UUIDField()
+    active = serializers.BooleanField()
+    verified_at = serializers.DateTimeField(allow_null=True)
+
+
+class PreparationAdapterGrantListView(APIView):
+    """Grant selection is read-only; cloud authority is installed separately."""
+
+    permission_classes = PreparationAdapterListCreateView.permission_classes
+
+    @extend_schema(responses=AdapterGrantViewSerializer(many=True))
+    def get(self, request: Request) -> Response:
+        try:
+            rows = list_preparation_adapter_grants(preparation_actor(request))
+        except ValidationError as exc:
+            return preparation_error(request, exc)
+        return Response(AdapterGrantViewSerializer(rows, many=True).data)

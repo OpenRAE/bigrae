@@ -11,21 +11,96 @@ All external dependencies are mocked. No actual AWS calls, file operations,
 or subprocess executions occur during tests.
 """
 
+import json
+import os
 import subprocess
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
 import deploy
+import gcp_base_images as gbi
+import gcp_inputs
+import gcp_oci
+import gcp_provenance
+from tests.gcp_test_support import write_manifest
 
 PINNED_IMAGE_TAG = "abc1234"
+
+
+def _skip_dependency_check(*_args, **_kwargs):
+    """No-op CLI dependency boundary for parser/dispatch unit tests."""
+
+
+class _BaseImageImportProcess:
+    """Simulate the registry and Compute Engine boundaries of a base-image import."""
+
+    def __init__(self):
+        self.calls: list[list[str]] = []
+        self.uploads: dict[str, str] = {}
+
+    def __call__(self, cmd, **_kwargs):
+        cmd = [str(token) for token in cmd]
+        self.calls.append(cmd)
+        if cmd[:3] == ["gcloud", "storage", "cp"] and cmd[-1].startswith("gs://"):
+            self.uploads[cmd[-1]] = Path(cmd[-2]).read_text(encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if cmd[:3] == ["gcloud", "auth", "list"]:
+            return subprocess.CompletedProcess(cmd, 0, stdout="operator@example.test\n", stderr="")
+        if cmd[:4] == ["gcloud", "storage", "objects", "describe"] and cmd[-1] == "--format=value(generation)":
+            return subprocess.CompletedProcess(cmd, 0, stdout="1700000000000001\n", stderr="")
+        if cmd[:3] == ["oras", "blob", "fetch"]:
+            Path(cmd[cmd.index("--output") + 1]).write_bytes(b"rawdisk")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if cmd[:4] == ["gcloud", "compute", "images", "describe"]:
+            if "--format=json(description,labels,status,guestOsFeatures)" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="not found")
+            if "--format=value(status)" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="READY\n", stderr="")
+            if "--format=value(name)" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[4]}\n", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+
+_GUEST_REGISTRY = "ghcr.io/example-org/example-repo"
+_GUEST_DIGEST = "sha256:" + "a" * 64
+_GUEST_REVISION = "c" * 40
+
+
+@pytest.fixture
+def guest_release(tmp_path, monkeypatch):
+    """A release whose guest images verify, with the trust anchor in the bundle."""
+    pins = {role: f"{_GUEST_REGISTRY}/gce-{role}@{_GUEST_DIGEST}" for role in gbi.BASE_IMAGE_ROLES}
+    checked: list[tuple[str, str, str, str]] = []
+
+    def manifest(self, image):
+        role = image.name.rsplit("gce-", 1)[1]
+        return {
+            "artifactType": gbi.GCE_IMAGE_ARTIFACT_TYPE,
+            "layers": [{"mediaType": gbi.GCE_IMAGE_MEDIA_TYPE, "digest": "sha256:" + ("b" * 64)}],
+            "annotations": {"com.shifter.image.role": role, "org.opencontainers.image.revision": _GUEST_REVISION},
+        }
+
+    def verify(identity, trust, *, oci, verifier):
+        checked.append((identity, trust.repository_id, trust.owner_id, trust.source_revision))
+
+    trust = type("Trust", (), {"github_repository_id": "111", "github_owner_id": "222"})()
+    inputs = type("Inputs", (), {"settings": type("Settings", (), {"release_trust": trust})()})()
+    monkeypatch.setattr(gcp_oci.OciClient, "manifest", manifest)
+    monkeypatch.setattr(gcp_provenance, "verify_image_provenance", verify)
+    monkeypatch.setattr(gcp_provenance, "default_verifier", object)
+    monkeypatch.setattr(gcp_inputs, "load_deployment_inputs", lambda *args, **kwargs: inputs)
+    release = write_manifest(tmp_path / "release.json", base_images=pins)
+    return type("GuestRelease", (), {"manifest": release, "pins": pins, "checked": checked})
+
 
 # =============================================================================
 # Test Fixtures
 # =============================================================================
 
 
-def _sample_gcp_control_plane_outputs(project_id: str = "prod-rwctxzl6shxk") -> dict[str, dict[str, object]]:
+def _sample_gcp_control_plane_outputs(project_id: str = "example-gcp-project") -> dict[str, dict[str, object]]:
     """Return representative Terraform outputs for the GCP control-plane path."""
     return {
         "gke_cluster_name": {"value": "shifter-gcp-dev-platform"},
@@ -169,27 +244,11 @@ def prevent_real_subprocess_calls():
 
 
 @pytest.fixture
-def bootstrap_config():
-    """Return a valid BootstrapConfig for testing."""
-    return deploy.BootstrapConfig(env="dev")
-
-
-@pytest.fixture
 def mock_repo_root(tmp_path):
     """Mock repository structure for testing."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / "platform").mkdir()
-    (repo / "platform" / "terraform").mkdir()
-    (repo / "platform" / "terraform" / "environments").mkdir()
-    (repo / "platform" / "terraform" / "environments" / "dev").mkdir()
-    (repo / "platform" / "terraform" / "environments" / "dev" / "portal").mkdir(parents=True)
-    (repo / "platform" / "terraform" / "environments" / "dev" / "range").mkdir(parents=True)
-    (repo / "platform" / "terraform" / "environments" / "prod").mkdir()
-    (repo / "platform" / "terraform" / "environments" / "prod" / "portal").mkdir(parents=True)
-    (repo / "platform" / "terraform" / "environments" / "prod" / "range").mkdir(parents=True)
-    # global/iam for bootstrap_account tests
-    (repo / "platform" / "terraform" / "global" / "iam").mkdir(parents=True)
+    (repo / "platform" / "terraform").mkdir(parents=True)
     return repo
 
 
@@ -293,24 +352,12 @@ class TestMainCLI:
         ):
             deploy.main()
 
-    def test_full_command_requires_env_and_profile(self):
-        """Full command requires both --env and --profile arguments."""
-        with (
-            patch("sys.argv", ["deploy.py", "full"]),
-            pytest.raises(SystemExit),
-        ):
-            deploy.main()
-
-    # ---------------------------------------------------------------------
-    # Dependency checking
-    # ---------------------------------------------------------------------
-
     def test_checks_gdc_dependencies_before_running_command(self, capsys):
         """A missing GDC dependency stops the command before any work starts."""
         with (
             patch(
                 "sys.argv",
-                ["deploy.py", "gdc-bootstrap", "--project-id", "prod-rwctxzl6shxk", "--cluster-id", "cluster1"],
+                ["deploy.py", "gdc-bootstrap", "--project-id", "example-gcp-project", "--cluster-id", "cluster1"],
             ),
             patch("shutil.which", side_effect=lambda tool: None if tool == "gcloud" else f"/usr/bin/{tool}"),
             pytest.raises(SystemExit) as exc,
@@ -318,7 +365,7 @@ class TestMainCLI:
             deploy.main()
 
         assert exc.value.code == 1
-        output = capsys.readouterr().out
+        output = capsys.readouterr().err
         assert "Missing required dependencies" in output
         assert "gcloud" in output
         assert "Bootstrapping cluster1 GDC Cluster" not in output
@@ -326,52 +373,6 @@ class TestMainCLI:
     # ---------------------------------------------------------------------
     # Command execution
     # ---------------------------------------------------------------------
-
-    def test_executes_bootstrap_command(self):
-        """CLI executes bootstrap_account when bootstrap command given."""
-        with (
-            patch("sys.argv", ["deploy.py", "bootstrap", "--env", "dev", "--profile", "test"]),
-            patch("deploy.check_dependencies"),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.bootstrap_account") as mock_bootstrap,
-            patch("deploy.walkthrough_github_secrets"),
-            patch("deploy.walkthrough_backend_config"),
-        ):
-            mock_bootstrap.return_value = {"role_arn": "test"}
-
-            deploy.main()
-
-            mock_bootstrap.assert_called_once_with(deploy.BootstrapConfig(env="dev"), "test", dry_run=False)
-
-    def test_executes_terraform_command(self):
-        """CLI executes terraform_deploy when terraform command given."""
-        with (
-            patch("sys.argv", ["deploy.py", "terraform", "--env", "dev", "--profile", "test"]),
-            patch("deploy.check_dependencies"),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.terraform_deploy") as mock_terraform,
-            patch("deploy.walkthrough_acm_validation"),
-            patch("deploy.walkthrough_dns_setup"),
-            patch("deploy.walkthrough_cognito_user"),
-            patch("deploy.walkthrough_final_steps"),
-        ):
-            mock_terraform.return_value = {}
-
-            deploy.main()
-
-            mock_terraform.assert_called_once_with("dev", "test", dry_run=False)
-
-    def test_executes_full_command(self):
-        """CLI executes full_deployment when full command given."""
-        with (
-            patch("sys.argv", ["deploy.py", "full", "--env", "dev", "--profile", "test"]),
-            patch("deploy.check_dependencies"),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.full_deployment") as mock_full,
-        ):
-            deploy.main()
-
-            mock_full.assert_called_once_with("dev", "test", dry_run=False)
 
     def test_executes_gdc_bootstrap_dry_run(self, capsys, mock_subprocess, mock_repo_root):
         """gdc-bootstrap parses its configuration and completes a safe dry run."""
@@ -394,13 +395,17 @@ class TestMainCLI:
                     "deploy.py",
                     "gdc-bootstrap",
                     "--project-id",
-                    "prod-rwctxzl6shxk",
+                    "example-gcp-project",
                     "--cluster-id",
                     "cluster1",
-                    "--range-backend",
-                    "gdc",
-                    "--shifter-config",
-                    str(shifter_config),
+                    "--docker-package-version",
+                    "26.1.3-0ubuntu1",
+                    "--kubectl-version",
+                    "v1.34.2",
+                    "--kubectl-sha256",
+                    "a" * 64,
+                    "--bmctl-sha256",
+                    "b" * 64,
                     "--dry-run",
                 ],
             ),
@@ -411,46 +416,16 @@ class TestMainCLI:
 
         output = capsys.readouterr().out
         assert "Bootstrapping cluster1 GDC Cluster" in output
-        assert "GCP Project: prod-rwctxzl6shxk" in output
+        assert "GCP Project: example-gcp-project" in output
         assert "GDC bootstrap complete" in output
 
     # ---------------------------------------------------------------------
     # Dry-run mode
     # ---------------------------------------------------------------------
 
-    def test_passes_dry_run_flag_to_bootstrap(self):
-        """CLI passes --dry-run flag to bootstrap_account."""
-        with (
-            patch("sys.argv", ["deploy.py", "bootstrap", "--env", "dev", "--profile", "test", "--dry-run"]),
-            patch("deploy.check_dependencies"),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.bootstrap_account") as mock_bootstrap,
-            patch("deploy.walkthrough_github_secrets"),
-            patch("deploy.walkthrough_backend_config"),
-        ):
-            mock_bootstrap.return_value = {"role_arn": "test"}
-
-            deploy.main()
-
-            # Should be called with dry_run=True
-            assert mock_bootstrap.call_args[1]["dry_run"] is True
-
-    def test_passes_dry_run_flag_to_terraform(self):
-        """CLI passes --dry-run flag to terraform_deploy."""
-        with (
-            patch("sys.argv", ["deploy.py", "terraform", "--env", "dev", "--profile", "test", "--dry-run"]),
-            patch("deploy.check_dependencies"),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.terraform_deploy") as mock_terraform,
-        ):
-            mock_terraform.return_value = None
-
-            deploy.main()
-
-            assert mock_terraform.call_args[1]["dry_run"] is True
-
     def test_passes_dry_run_flag_to_gdc_bootstrap(self):
         """CLI passes --dry-run flag to gdc_bootstrap_cluster."""
+        mock_gdc_bootstrap = Mock()
         with (
             patch(
                 "sys.argv",
@@ -458,124 +433,174 @@ class TestMainCLI:
                     "deploy.py",
                     "gdc-bootstrap",
                     "--project-id",
-                    "prod-rwctxzl6shxk",
+                    "example-gcp-project",
                     "--cluster-id",
                     "cluster1",
                     "--dry-run",
                 ],
             ),
-            patch("deploy.check_dependencies"),
-            patch("deploy.gdc_bootstrap_cluster") as mock_gdc_bootstrap,
         ):
-            deploy.main()
+            deploy.main(
+                dependency_checker=_skip_dependency_check,
+                gdc_bootstrapper=mock_gdc_bootstrap,
+            )
 
             assert mock_gdc_bootstrap.call_args[1]["dry_run"] is True
 
-    def test_gdc_bootstrap_defaults_to_gce_range_backend(self):
-        """gdc-bootstrap defaults to the gce range backend so no ABM substrate / SA key is built (#1716)."""
+    def test_gcp_images_verifies_then_imports_the_release_guests_under_the_lock(self, guest_release):
+        runner = _BaseImageImportProcess()
+        with patch("subprocess.run", side_effect=runner):
+            images = deploy.gcp_base_images_import(
+                "example-proj",
+                "us-east1",
+                store="gs://example-proj-deployment-config",
+                release_manifest=str(guest_release.manifest),
+            )
+        assert set(images) == {"linux", "kali", "dc"}
+        assert all(ref.startswith("projects/example-proj/global/images/") for ref in images.values())
+        # The references land in the deployment config bucket, not in a GitHub Environment.
+        assert json.loads(runner.uploads["gs://example-proj-deployment-config/range-images.json"]) == images
+        # Every role is verified at its build revision with the trust anchor of the bundle.
+        assert guest_release.checked == [
+            (f"{_GUEST_REGISTRY}/gce-{role}@{_GUEST_DIGEST}", "111", "222", _GUEST_REVISION)
+            for role in gbi.BASE_IMAGE_ROLES
+        ]
+        lock = next(index for index, call in enumerate(runner.calls) if "--if-generation-match=0" in call)
+        first_create = next(
+            index for index, call in enumerate(runner.calls) if call[:4] == ["gcloud", "compute", "images", "create"]
+        )
+        assert lock < first_create
+        assert not any(call[0] == "gh" for call in runner.calls)
+        assert "DOCKER_CONFIG" not in os.environ
+
+    def test_gcp_images_prints_refs_without_a_store_and_skips_writes_in_dry_run(self, guest_release, capsys):
+        runner = _BaseImageImportProcess()
+        trust = {"trust": ("111", "222")}
+        with patch("subprocess.run", side_effect=runner):
+            images = deploy.gcp_base_images_import(
+                "proj", "us-east1", release_manifest=str(guest_release.manifest), **trust
+            )
+            printed = capsys.readouterr().out
+            deploy.gcp_base_images_import(
+                "proj", "us-east1", release_manifest=str(guest_release.manifest), dry_run=True, **trust
+            )
+        assert json.loads(printed[printed.index("{") :]) == images
+        assert runner.uploads == {}
+
+    def test_gcp_images_refuses_a_release_without_guests_or_trust(self, guest_release, tmp_path):
+        empty = write_manifest(tmp_path / "empty.json")
+        with pytest.raises(gbi.BaseImageError, match="names no guest images"):
+            deploy.gcp_base_images_import("proj", "us-east1", release_manifest=str(empty), trust=("1", "2"))
+        with pytest.raises(gbi.BaseImageError, match="release_trust"):
+            deploy.gcp_base_images_import("proj", "us-east1", release_manifest=str(guest_release.manifest))
         with (
-            patch.dict("os.environ", {"GCP_RANGE_BACKEND": ""}, clear=False),
-            patch(
-                "sys.argv",
-                ["deploy.py", "gdc-bootstrap", "--project-id", "prod-rwctxzl6shxk", "--cluster-id", "cluster1"],
-            ),
-            patch("deploy.check_dependencies"),
-            patch("deploy.gdc_bootstrap_cluster") as mock_gdc_bootstrap,
+            patch("subprocess.run", side_effect=_BaseImageImportProcess()),
+            pytest.raises(gbi.BaseImageError, match="conflict"),
         ):
-            deploy.main()
+            deploy.gcp_base_images_import(
+                "proj",
+                "us-east1",
+                store="gs://b",
+                release_manifest=str(guest_release.manifest),
+                trust=("999", "222"),
+            )
+        assert guest_release.checked == []
 
-            config = mock_gdc_bootstrap.call_args[0][0]
-            assert config.range_backend == "gce"
-            assert config.builds_gdc_substrate is False
-
-    def test_gdc_bootstrap_range_backend_gdc_selects_substrate(self):
-        """--range-backend gdc selects the ABM/GDC substrate-building path (#1716)."""
-        with (
-            patch(
-                "sys.argv",
-                [
-                    "deploy.py",
-                    "gdc-bootstrap",
-                    "--project-id",
-                    "prod-rwctxzl6shxk",
-                    "--cluster-id",
-                    "cluster1",
-                    "--range-backend",
-                    "gdc",
-                ],
-            ),
-            patch("deploy.check_dependencies"),
-            patch("deploy.gdc_bootstrap_cluster") as mock_gdc_bootstrap,
-        ):
-            deploy.main()
-
-            config = mock_gdc_bootstrap.call_args[0][0]
-            assert config.range_backend == "gdc"
-            assert config.builds_gdc_substrate is True
-
-    def test_gdc_bootstrap_terraform_identity_operator_adc(self):
-        """--terraform-identity operator-adc threads through to the config (#1718)."""
-        with (
-            patch(
-                "sys.argv",
-                [
-                    "deploy.py",
-                    "gdc-bootstrap",
-                    "--project-id",
-                    "prod-rwctxzl6shxk",
-                    "--cluster-id",
-                    "cluster1",
-                    "--terraform-identity",
-                    "operator-adc",
-                ],
-            ),
-            patch("deploy.check_dependencies"),
-            patch("deploy.gdc_bootstrap_cluster") as mock_gdc_bootstrap,
-        ):
-            deploy.main()
-
-            config = mock_gdc_bootstrap.call_args[0][0]
-            assert config.terraform_identity == "operator-adc"
-            assert config.terraform_uses_operator_adc is True
-
-    def test_gdc_bootstrap_defaults_to_operator_adc_terraform_identity(self):
-        """gdc-bootstrap defaults to operator-adc (keyless, no owner-on-SA) terraform identity (#1738).
-
-        Asserts the config built directly from parsed CLI args/env, rather than routing
-        through deploy.main() + gdc_bootstrap_cluster, so this stays a focused unit test
-        of the config-building seam (ADR-019 boundary-mock policy).
-        """
-        with patch.dict("os.environ", {"SHIFTER_GCP_TERRAFORM_IDENTITY": ""}, clear=False):
-            parser = deploy._build_parser()
-            args = parser.parse_args(["gdc-bootstrap", "--project-id", "prod-rwctxzl6shxk", "--cluster-id", "cluster1"])
-            config = deploy._build_gdc_bootstrap_config(args)
-
-        assert config.terraform_identity == "operator-adc"
-        assert config.terraform_uses_operator_adc is True
-
-    def test_gdc_bootstrap_terraform_identity_bootstrap_sa_optout(self):
-        """--terraform-identity bootstrap-sa opts back into the tf-bootstrap SA path (#1738).
-
-        Asserts the config built directly from parsed CLI args, rather than routing through
-        deploy.main() + gdc_bootstrap_cluster, so this stays a focused unit test of the
-        config-building seam (ADR-019 boundary-mock policy).
-        """
-        parser = deploy._build_parser()
-        args = parser.parse_args(
+    def test_gcp_images_parser_takes_the_release_and_no_source_prefix(self):
+        args = deploy._build_parser().parse_args(
             [
-                "gdc-bootstrap",
+                "gcp-images",
                 "--project-id",
-                "prod-rwctxzl6shxk",
-                "--cluster-id",
-                "cluster1",
-                "--terraform-identity",
-                "bootstrap-sa",
+                "proj",
+                "--release-source",
+                "registry.example/x/y",
+                "--region",
+                "europe-west1",
             ]
         )
-        config = deploy._build_gdc_bootstrap_config(args)
+        assert (args.project_id, args.release_source, args.store, args.region, args.resolve) == (
+            "proj",
+            "registry.example/x/y",
+            "",
+            "europe-west1",
+            False,
+        )
+        resolve = deploy._build_parser().parse_args(["gcp-images", "--resolve", "--registry", _GUEST_REGISTRY])
+        assert (resolve.resolve, resolve.registry) == (True, _GUEST_REGISTRY)
+        for retired in ("--source", "--base-images", "--verify-only"):
+            with pytest.raises(SystemExit):
+                deploy._build_parser().parse_args(["gcp-images", retired, "x"])
 
-        assert config.terraform_identity == "bootstrap-sa"
-        assert config.terraform_uses_operator_adc is False
+    def test_registry_credentials_go_only_to_artifact_registry_hosts(self):
+        mirror = f"us-central1-docker.pkg.dev/example-mirror/bigrae/gce-dc@{_GUEST_DIGEST}"
+        public = f"{_GUEST_REGISTRY}/gce-kali@{_GUEST_DIGEST}"
+        with gbi.registry_credentials(mirror, public):
+            config = json.loads(Path(os.environ["DOCKER_CONFIG"], "config.json").read_text(encoding="utf-8"))
+        assert config == {"credHelpers": {"us-central1-docker.pkg.dev": "gcloud"}}
+        with gbi.registry_credentials("example.pkg.dev/x/y@" + _GUEST_DIGEST, public):
+            config = json.loads(Path(os.environ["DOCKER_CONFIG"], "config.json").read_text(encoding="utf-8"))
+        assert config == {"credHelpers": {}}
+        assert "DOCKER_CONFIG" not in os.environ
+
+    def test_gcp_images_requires_an_active_gcloud_identity_before_mutation(self):
+        def fake_run(cmd, **_kwargs):
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with pytest.raises(RuntimeError, match="gcloud authentication"):
+            deploy._validate_base_image_auth(command_runner=fake_run)
+
+    def test_gdc_bootstrap_always_selects_the_gdc_substrate(self):
+        """gdc-bootstrap builds only the legacy GDC substrate; gcp-deploy owns the control plane (#2571)."""
+        mock_gdc_bootstrap = Mock()
+        with patch(
+            "sys.argv",
+            ["deploy.py", "gdc-bootstrap", "--project-id", "example-gcp-project", "--cluster-id", "cluster1"],
+        ):
+            deploy.main(dependency_checker=_skip_dependency_check, gdc_bootstrapper=mock_gdc_bootstrap)
+        config = mock_gdc_bootstrap.call_args[0][0]
+        assert config.range_backend == "gdc"
+        assert config.builds_gdc_substrate is True
+
+    def test_gdc_bootstrap_defaults_to_gcp_dev_environment(self):
+        """gdc-bootstrap defaults to the gcp-dev environment for back-compat."""
+        mock_gdc_bootstrap = Mock()
+        with (
+            patch(
+                "sys.argv",
+                ["deploy.py", "gdc-bootstrap", "--project-id", "example-gcp-project", "--cluster-id", "cluster1"],
+            ),
+        ):
+            deploy.main(
+                dependency_checker=_skip_dependency_check,
+                gdc_bootstrapper=mock_gdc_bootstrap,
+            )
+
+            config = mock_gdc_bootstrap.call_args[0][0]
+            assert config.environment == "gcp-dev"
+
+    def test_gdc_bootstrap_environment_selects_tenant(self):
+        """--environment selects a per-tenant deployment (Terraform root, state prefix, values-<env>)."""
+        mock_gdc_bootstrap = Mock()
+        with (
+            patch(
+                "sys.argv",
+                [
+                    "deploy.py",
+                    "gdc-bootstrap",
+                    "--project-id",
+                    "prod-wpfcav",
+                    "--environment",
+                    "nazgul",
+                ],
+            ),
+        ):
+            deploy.main(
+                dependency_checker=_skip_dependency_check,
+                gdc_bootstrapper=mock_gdc_bootstrap,
+            )
+
+            config = mock_gdc_bootstrap.call_args[0][0]
+            assert config.environment == "nazgul"
 
     def test_passes_yes_flag_to_gdc_bootstrap(self):
         """--yes makes later non-interactive confirmation prompts proceed."""
@@ -588,7 +613,7 @@ class TestMainCLI:
                         "deploy.py",
                         "gdc-bootstrap",
                         "--project-id",
-                        "prod-rwctxzl6shxk",
+                        "example-gcp-project",
                         "--cluster-id",
                         "cluster1",
                         "--yes",
@@ -620,6 +645,32 @@ class TestMainCLI:
         ):
             deploy.main()
 
+    @pytest.mark.parametrize(
+        "embedded,missing_tool,passes",
+        [(True, "git", True), (False, "git", False), (True, "trivy", False)],
+    )
+    def test_gcp_preflight_uses_revision_aware_native_tool_checks(
+        self, tmp_path, monkeypatch, mock_stdin_non_tty, embedded, missing_tool, passes
+    ):
+        """Sealed deployers omit Git while keeping real runtime tools mandatory."""
+        from tests.gcp_test_support import REVISION, write_bundle
+
+        bundle = write_bundle(tmp_path)
+        if embedded:
+            monkeypatch.setenv("BIGRAE_SOURCE_REVISION", REVISION)
+        else:
+            monkeypatch.delenv("BIGRAE_SOURCE_REVISION", raising=False)
+        with (
+            patch("sys.argv", ["deploy.py", "preflight", "--cloud", "gcp", "--env", "acme", "--inputs", str(bundle)]),
+            patch("shutil.which", side_effect=lambda name: None if name == missing_tool else "/usr/bin/tool"),
+        ):
+            if passes:
+                deploy.main()
+            else:
+                with pytest.raises(SystemExit) as failure:
+                    deploy.main()
+                assert failure.value.code == 1
+
     def test_preflight_command_fails_on_missing_tool(self, mock_stdin_non_tty):
         """preflight fails fast (exit 1) when a required deploy tool is missing.
 
@@ -635,15 +686,15 @@ class TestMainCLI:
         assert exc.value.code == 1
 
     # ---------------------------------------------------------------------
-    # runners subcommand (issue #1433)
+    # runners subcommand (GCP, issue #1546)
     #
     # These assert observable behavior (argparse wiring + the dry-run command
     # plan printed by the real handler) rather than patching first-party seams,
     # per the ADR-019 boundary-mock policy.
     # ---------------------------------------------------------------------
 
-    def test_runners_command_requires_env_and_profile(self):
-        """runners subcommand requires both --env and --profile."""
+    def test_runners_command_requires_env(self):
+        """runners subcommand requires --env."""
         with (
             patch("sys.argv", ["deploy.py", "runners"]),
             pytest.raises(SystemExit),
@@ -659,13 +710,13 @@ class TestMainCLI:
             deploy.main()
 
         help_text = capsys.readouterr().out
-        assert "--use-existing-network" in help_text
         assert "--runner-count" in help_text
-        # GCP runner path (issue #1546) is wired on the same subcommand.
-        assert "--cloud" in help_text
         assert "--project-id" in help_text
+        # AWS has no runner (#2573): no AWS profile or AWS network option remains.
+        assert "--profile" not in help_text
+        assert "--use-existing-network" not in help_text
 
-    def test_runners_cloud_gcp_dispatches_to_gcp_path(self, capsys):
+    def test_runners_cloud_gcp_dispatches_to_gcp_path(self, capsys, gh_default_repository):
         """--cloud gcp dry-run plans the GCP runner root, never the AWS SSM path.
 
         Asserts observable behavior (ADR-019) rather than patching first-party
@@ -685,40 +736,31 @@ class TestMainCLI:
         assert "project_id=my-proj" in out
         assert "send-command" not in out  # never the AWS SSM registration path
 
-    def test_runners_cloud_aws_requires_profile(self):
-        """--cloud aws (default) without --profile fails closed before any work."""
+    def test_runners_rejects_the_aws_cloud(self):
+        """AWS has no runner (#2573): argparse refuses --cloud aws before any work."""
         with (
-            patch("sys.argv", ["deploy.py", "runners", "--env", "dev"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            pytest.raises(SystemExit),
+            patch("sys.argv", ["deploy.py", "runners", "--cloud", "aws", "--env", "dev"]),
+            pytest.raises(SystemExit) as exc,
         ):
             deploy.main()
+        assert exc.value.code == 2
 
 
-class TestRunnersDeployment:
-    """Observable behavior of the runners_deployment handler in dry-run."""
+class TestAwsLifecycleCommands:
+    """The GitHub-less AWS commands dispatch to their implementations (#2573)."""
 
-    def test_provisions_dedicated_network_by_default(self, capsys):
-        """Dry-run plans the runner apply with create_runner_network=true and no token."""
-        deploy.runners_deployment("dev", "test", dry_run=True)
+    def test_aws_deploy_reports_an_invalid_bundle(self, tmp_path, capsys):
+        """The command loads the bundle first and stops on a missing root config."""
+        (tmp_path / "terraform.tfvars.json").write_text("{}", encoding="utf-8")
+        with (
+            patch("sys.argv", ["deploy.py", "aws-deploy", "--inputs", str(tmp_path)]),
+            pytest.raises(Exception, match=r"bigrae\.yaml"),
+        ):
+            deploy.main(dependency_checker=_skip_dependency_check)
 
-        out = capsys.readouterr().out
-        assert "terraform" in out
-        assert "create_runner_network=true" in out
-        # Dry-run must not mint a token or send an SSM command.
-        assert "registration-token" not in out
-        assert "send-command" not in out
-
-    def test_use_existing_network_disables_created_vpc(self, capsys):
-        """--use-existing-network plans with create_runner_network=false."""
-        deploy.runners_deployment("dev", "test", dry_run=True, use_existing_network=True)
-
-        out = capsys.readouterr().out
-        assert "create_runner_network=false" in out
-
-    def test_runner_count_override_reaches_terraform(self, capsys):
-        """--runner-count is threaded into the terraform plan vars."""
-        deploy.runners_deployment("dev", "test", dry_run=True, runner_count=5)
-
-        out = capsys.readouterr().out
-        assert "runner_count=5" in out
+    def test_aws_destroy_requires_a_confirmation(self):
+        with (
+            patch("sys.argv", ["deploy.py", "aws-destroy", "--store", "s3://example-config"]),
+            pytest.raises(SystemExit),
+        ):
+            deploy.main(dependency_checker=_skip_dependency_check)

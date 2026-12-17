@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, is_dataclass, replace
 from enum import Enum
@@ -50,6 +51,7 @@ from shared.raes._runtime_target_envelope import (
     _network_lookup,
     _network_refs,
 )
+from shared.raes.completion import completed_snapshot
 from shared.raes.composition_envelope import account_operation_diagnostics, feature_operation_diagnostics
 from shared.raes.contracts import RAES_PROVISIONING_PLAN_CONTRACT_VERSION, SHIFTER_BACKEND_NAME
 from shared.raes.dispatch_port import ShifterDispatchResult, ShifterProvisioningDispatchPort
@@ -58,8 +60,11 @@ from shared.raes.domain_topology import (
     sanitized_domain_topology_diagnostics,
 )
 from shared.raes.manifest import SHIFTER_PROVISIONER_CAPABILITIES, create_shifter_backend_manifest
+from shared.raes.network_addressing import static_network_address_diagnostics
 from shared.raes.participant_access import ParticipantAccessBinding
 from shared.raes.realization import create_shifter_realization_envelope
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "DOMAIN_CONTROLLER_PLACEMENT_RESOURCE_TYPE",
@@ -242,6 +247,7 @@ def interpret_provisioning_plan(
         (r, r.payload) for r in provisioning if r.resource_type == NODE_RESOURCE_TYPE and isinstance(r.payload, Mapping)
     ]
     diagnostics.extend(_unknown_network_diagnostics(node_resources, _network_lookup(network_resources)))
+    diagnostics.extend(static_network_address_diagnostics(node_resources, network_resources, _diagnostic))
 
     # Gate account features carried by materializing (CREATE/UPDATE) operations too, so an
     # operation-only or resource-divergent account payload cannot bypass the realization
@@ -282,6 +288,17 @@ class ShifterProvisioner:
         self._port = port
         self._realization_envelope = realization_envelope
         self._participant_access: tuple[ParticipantAccessBinding, ...] = ()
+        self._cloud_content: dict[str, dict[str, Any]] = {}
+
+    def bind_cloud_content(self, declarations: dict[str, dict[str, Any]]) -> None:
+        """Retain native referenced Content beside the compiled plan."""
+        self._cloud_content = declarations
+
+    def _dispatch(self, serialized: dict[str, Any]) -> ShifterDispatchResult:
+        """Older no-cloud ports retain their two-argument contract."""
+        if self._cloud_content:
+            return self._port.realize(serialized, self._participant_access, self._cloud_content)
+        return self._port.realize(serialized, self._participant_access)
 
     def bind_participant_access(self, bindings: Sequence[ParticipantAccessBinding]) -> None:
         """Bind the #1710 participant-access sidecar for the next ``apply``.
@@ -317,10 +334,16 @@ class ShifterProvisioner:
 
         # Boundary: never leak a raw dispatch exception past apply.
         try:
-            result = self._port.realize(serialized, self._participant_access)
-        except Exception as exc:
+            result = self._dispatch(serialized)
+        # dispatch boundary: errors can carry private provider material; class only
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "shifter provisioner: dispatch failed in apply operation_id=%s exc_type=%s",
+                safe_log_value(plan.operation_id),
+                type(exc).__name__,
+            )
             failure = _diagnostic(
-                "shifter-provisioner.dispatch-failed", "plan", f"provisioning dispatch failed: {safe_log_value(exc)}"
+                "shifter-provisioner.dispatch-failed", "plan", f"Provisioning dispatch failed ({type(exc).__name__})"
             )
             return ApplyResult(success=False, snapshot=snapshot, diagnostics=[*diagnostics, failure])
 
@@ -334,9 +357,17 @@ class ShifterProvisioner:
         if serialized is None:
             return ShifterEnqueueResult(False, "rejected", (), tuple(diagnostics))
         try:
-            receipt = self._port.realize(serialized, self._participant_access)
-        except Exception as exc:
-            failure = _diagnostic("shifter-provisioner.dispatch-failed", "plan", safe_log_value(exc))
+            receipt = self._dispatch(serialized)
+        # dispatch boundary: errors can carry private provider material; class only
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "shifter provisioner: dispatch failed in enqueue operation_id=%s exc_type=%s",
+                safe_log_value(plan.operation_id),
+                type(exc).__name__,
+            )
+            failure = _diagnostic(
+                "shifter-provisioner.dispatch-failed", "plan", f"Provisioning dispatch failed ({type(exc).__name__})"
+            )
             return ShifterEnqueueResult(False, "rejected", (), (*diagnostics, failure))
         addresses = tuple(serialized["resources"]) if receipt.accepted else ()
         return ShifterEnqueueResult(receipt.accepted, receipt.status, addresses, tuple(diagnostics))
@@ -360,8 +391,6 @@ def _completed_apply_result(
     result: ShifterDispatchResult,
 ) -> ApplyResult:
     """Handle completed apply result."""
-    from shared.raes.completion import completed_snapshot
-
     if not result.accepted or result.completion is None:
         pending = _diagnostic(
             "shifter-provisioner.completion-unavailable", "plan", "dispatch acceptance is not completed realization"

@@ -4,7 +4,7 @@ Extracted from ``config/settings.py`` to keep that module under the 500-line cap
 (Sonar S104), mirroring ``config/_oidc_settings.py``. These knobs configure the
 per-worker ``Shifter/PortalCapacity`` emitter; the design contract lives in
 ``config/capacity_metrics.py`` and
-``docs/architecture/portal-app-saturation-autoscaling-preflight-940.md``.
+the #940 architecture preflight.
 
 When enabled, each Uvicorn worker runs a daemon that publishes its in-flight HTTP
 request concurrency, worker busy ratio, and terminal-session utilization to
@@ -14,7 +14,7 @@ denominator (the soft concurrent-request target per worker; the portal serves ~4
 serialized sync requests per worker, so the default sits a little above that).
 ``PORTAL_CAPACITY_NAME_PREFIX`` is the low-cardinality metric dimension and MUST
 match the Terraform name_prefix so the CloudWatch alarms/dashboard match the
-series; it is supplied by user_data.sh / deploy_portal.sh. The enable flag and
+series; it is supplied through the portal runtime env. The enable flag and
 soft-concurrency are wired through SSM/tfvars like the #930 terminal knobs; the
 publish interval is a stable operational default (env-overridable, not
 SSM-provisioned).

@@ -56,6 +56,13 @@ _EXPLICIT_BINDINGS = (
     # guardrail (#1523). Governs trusted X-Forwarded-For proxy hops for audit
     # source-IP attribution.
     EnvBinding(name="AUDIT_TRUSTED_PROXY_HOPS", default="1", source_file=_SETTINGS_FILE),
+    # Read via `_env_bool(...)`; deployment opt-in for participant OpenVPN
+    # access (#2030, #2480, ADR-039-R10).
+    EnvBinding(name="RANGE_OPENVPN_ENABLED", default="False", source_file=_SETTINGS_FILE),
+    # Shared WebSocket notification capability and bounds (#941, ADR-072).
+    EnvBinding(name="WEBSOCKET_NOTIFICATIONS_ENABLED", default="False", source_file=_SETTINGS_FILE),
+    EnvBinding(name="WEBSOCKET_NOTIFICATION_MAX_REPLAY", default="100", source_file=_SETTINGS_FILE),
+    EnvBinding(name="WEBSOCKET_NOTIFICATION_RETENTION_DAYS", default="7", source_file=_SETTINGS_FILE),
     EnvBinding(name="EMAIL_BACKEND", default=None, source_file="config/_email.py"),
     EnvBinding(name="ENVIRONMENT", default=None, source_file=_SETTINGS_FILE),
     EnvBinding(name="FIELD_ENCRYPTION_KEY", default=None, source_file=_SETTINGS_FILE),
@@ -113,7 +120,7 @@ def _default_repr(node: ast.expr | None) -> str | None:
         case _:
             try:
                 result = ast.unparse(node)
-            except Exception:
+            except Exception:  # noqa: BLE001  # best-effort manifest rendering; an unrenderable default is "<dynamic>"
                 result = "<dynamic>"
     return result
 
@@ -155,7 +162,9 @@ def _extract_from_file(path: Path) -> list[EnvBinding]:
     rel = path.relative_to(CONFIG_DIR.parent).as_posix()
     bindings: list[EnvBinding] = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not _is_os_environ_get(node):
+        if not isinstance(node, ast.Call) or not (
+            _is_os_environ_get(node) or (isinstance(node.func, ast.Name) and node.func.id == "product_env")
+        ):
             continue
         binding = _binding_from_get_call(node, rel)
         if binding is not None:
@@ -173,6 +182,10 @@ def collect_env_bindings(config_dir: Path | None = None) -> list[EnvBinding]:
             continue
         for binding in _extract_from_file(path):
             merged.setdefault(binding.name, binding)
+    for binding in tuple(merged.values()):
+        if binding.name.startswith("SHIFTER_"):
+            name = "BIGRAE_" + binding.name.removeprefix("SHIFTER_")
+            merged[name] = EnvBinding(name=name, default=binding.default, source_file=binding.source_file)
     return sorted(merged.values(), key=lambda item: item.name)
 
 
@@ -192,12 +205,3 @@ def write_manifest(path: Path | None = None) -> Path:
     bindings = collect_env_bindings()
     target.write_text(render_manifest_json(bindings))
     return target
-
-
-def manifest_is_current(path: Path | None = None) -> bool:
-    """Return True when the committed manifest matches the current extractor output."""
-    target = path or MANIFEST_PATH
-    if not target.exists():
-        return False
-    expected = render_manifest_json(collect_env_bindings())
-    return target.read_text() == expected

@@ -3,15 +3,15 @@
 from collections.abc import Callable
 from typing import Any, cast
 
-from shared.cloud.preparation_installation import PreparationInstallation, render_preparation_installation
+from shared.cloud.kubernetes._client import load_kubernetes_api
+from shared.cloud.preparation_installation import render_preparation_installation
+from shared.cloud.preparation_installation_spec import PreparationInstallation
 
 
 class KubernetesInstallationReader:
     """Use the operator's Kubernetes client without exposing any Secret payloads."""
 
     def __init__(self) -> None:
-        from shared.cloud.kubernetes._client import load_kubernetes_api
-
         _, core, loaded_client, _ = load_kubernetes_api()
         client = cast(Any, loaded_client)
         self.client = client

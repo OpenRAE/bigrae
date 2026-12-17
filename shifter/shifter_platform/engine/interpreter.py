@@ -10,18 +10,31 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 
+from engine.models import App, Instance, Request, Subnet
+from management.services import human_principal_user_id, resolve_principal
+from shared.enums import RequestType, ResourceStatus
+from shared.log_sanitize import safe_log_value
+from shared.schemas import InstanceSpec, RangeSpec
+from shared.schemas import RequestSpec as RequestSpecClass
 from shared.schemas.persistence import wrap_persisted_spec
+from workspaces.services import resolve_range_scope_binding
 
 if TYPE_CHECKING:
-    from engine.models import App, Instance, Request, Subnet
-    from shared.schemas import InstanceSpec, RangeSpec, RequestSpec, SubnetSpec
+    from django.contrib.auth.models import User
+
+    from shared.identity_scope import PrincipalRef, ResourceScope
+    from shared.schemas import NGFWAppSpec, RequestSpec, SubnetSpec
+
 
 logger = logging.getLogger(__name__)
 
 
-def interpret(request_spec: RequestSpec) -> Request:
+def interpret(
+    request_spec: RequestSpec, *, principal: PrincipalRef | None = None, resource_scope: ResourceScope | None = None
+) -> Request:
     """Interpret a RequestSpec into Engine models.
 
     Creates Request, Instance, and App records by walking the spec tree.
@@ -38,13 +51,6 @@ def interpret(request_spec: RequestSpec) -> Request:
         ValueError: If request_spec fails validation.
         User.DoesNotExist: If user_id doesn't map to a Django user.
     """
-    from django.contrib.auth import get_user_model
-
-    from engine.models import Request
-    from shared.schemas import InstanceSpec, RangeSpec
-    from shared.schemas import RequestSpec as RequestSpecClass
-
-    User = get_user_model()
 
     if not isinstance(request_spec, RequestSpecClass):
         raise TypeError(f"Expected RequestSpec, got {type(request_spec).__name__}")
@@ -52,7 +58,7 @@ def interpret(request_spec: RequestSpec) -> Request:
     if not request_spec.items:
         raise ValueError("RequestSpec must have at least one item")
 
-    user = User.objects.get(id=request_spec.user_id)
+    user, fields = _request_custody(request_spec, principal, resource_scope)
 
     # Determine request type from items
     request_type = _infer_request_type(request_spec)
@@ -63,6 +69,7 @@ def interpret(request_spec: RequestSpec) -> Request:
             request_id=request_spec.request_id,
             request_type=request_type,
             user=user,
+            **fields,
         )
 
         logger.info(
@@ -85,8 +92,6 @@ def interpret(request_spec: RequestSpec) -> Request:
 
 def _infer_request_type(request_spec: RequestSpec) -> str:
     """Infer RequestType from the items in the spec."""
-    from shared.enums import RequestType
-    from shared.schemas import InstanceSpec, RangeSpec
 
     for item in request_spec.items:
         if isinstance(item, RangeSpec):
@@ -106,8 +111,6 @@ def _interpret_instance(instance_spec: InstanceSpec, request: Request, subnet: S
         request: Parent Request this instance belongs to.
         subnet: Optional Subnet this instance belongs to (for Range instances).
     """
-    from engine.models import Instance
-    from shared.enums import ResourceStatus
 
     # Generate UUID if not provided
     instance_uuid = instance_spec.uuid or str(uuid4())
@@ -122,7 +125,7 @@ def _interpret_instance(instance_spec: InstanceSpec, request: Request, subnet: S
         status=ResourceStatus.PENDING.value,
     )
 
-    logger.info(
+    logger.debug(
         "interpret: created instance uuid=%s role=%s",
         instance_uuid,
         instance_spec.role,
@@ -132,15 +135,14 @@ def _interpret_instance(instance_spec: InstanceSpec, request: Request, subnet: S
     if instance_spec.ngfw_app:
         _interpret_ngfw_app(instance_spec.ngfw_app, instance, request)
 
-    # TODO: Handle other app types (agent_app, os_app, other_app) when needed
+    # ngfw_app is the only nested app spec carried on InstanceSpec, so it is
+    # the only nested App the interpreter materializes here.
 
     return instance
 
 
-def _interpret_ngfw_app(ngfw_app_spec, instance: Instance, request: Request) -> App:
+def _interpret_ngfw_app(ngfw_app_spec: NGFWAppSpec, instance: Instance, request: Request) -> App:
     """Create App from an NGFWAppSpec."""
-    from engine.models import App
-    from shared.enums import ResourceStatus
 
     # Use app_id from spec if provided, otherwise model generates default
     app_kwargs = {
@@ -155,7 +157,7 @@ def _interpret_ngfw_app(ngfw_app_spec, instance: Instance, request: Request) -> 
 
     app = App.objects.create(**app_kwargs)
 
-    logger.info(
+    logger.debug(
         "interpret: created app uuid=%s type=ngfw",
         app.uuid,
     )
@@ -176,8 +178,6 @@ def _interpret_range(range_spec: RangeSpec, request: Request) -> None:
 
 def _interpret_subnet(subnet_spec: SubnetSpec, request: Request) -> Subnet:
     """Create Subnet and its Instances from a SubnetSpec."""
-    from engine.models import Subnet
-    from shared.enums import ResourceStatus
 
     # Use UUID from spec if provided
     subnet_uuid = subnet_spec.uuid or str(uuid4())
@@ -191,11 +191,11 @@ def _interpret_subnet(subnet_spec: SubnetSpec, request: Request) -> Subnet:
         status=ResourceStatus.PENDING.value,
     )
 
-    logger.info(
+    logger.debug(
         "interpret: created subnet uuid=%s name=%s connected_to=%s",
         subnet_uuid,
-        subnet_spec.name,
-        subnet_spec.connected_to,
+        safe_log_value(subnet_spec.name),
+        safe_log_value(subnet_spec.connected_to),
     )
 
     # Create instances within this subnet
@@ -203,3 +203,34 @@ def _interpret_subnet(subnet_spec: SubnetSpec, request: Request) -> Subnet:
         _interpret_instance(instance_spec, request, subnet=subnet)
 
     return subnet
+
+
+def _request_custody(
+    request_spec: RequestSpec, principal: PrincipalRef | None, resource_scope: ResourceScope | None
+) -> tuple[User | None, dict[str, object]]:
+    """Resolve a real request owner and customer ancestry before opening SQL locks."""
+
+    user_model = get_user_model()
+    fields = {}
+    if principal is not None:
+        if resource_scope is None:
+            raise ValueError("Request scope unavailable")
+        owner = resolve_principal(principal)
+        expected = human_principal_user_id(owner) if owner.kind == "human" else None
+        if request_spec.owner_principal_uuid != owner.uuid or request_spec.user_id != expected:
+            raise ValueError("Request ownership conflicts")
+        resolved = resolve_range_scope_binding(resource_scope, member=owner)
+        fields = {
+            "owner_principal_uuid": owner.uuid,
+            "scope_kind": resolved.kind,
+            "account_id": resolved.account_id,
+            "organization_id": resolved.organization_id,
+            "workspace_id": resolved.workspace_id,
+        }
+        user = user_model.objects.get(id=expected) if expected is not None else None
+    else:
+        if request_spec.owner_principal_uuid is not None or request_spec.user_id is None:
+            raise ValueError("Request authority unavailable")
+        user = user_model.objects.get(id=request_spec.user_id)
+
+    return user, fields

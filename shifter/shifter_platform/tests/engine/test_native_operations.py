@@ -1,0 +1,31 @@
+"""Native provisioner hooks cover the resources that own their operations."""
+
+from __future__ import annotations
+
+import pytest
+
+from engine.services._launch.native_operations import (
+    AUTHORIZERS,
+    DISPATCH_FAILURES,
+    INPUT_FENCES,
+    INTERRUPT_CLEANUPS,
+    native_hook,
+)
+
+_TABLES = (INPUT_FENCES, AUTHORIZERS, DISPATCH_FAILURES, INTERRUPT_CLEANUPS)
+
+
+@pytest.mark.parametrize("table", _TABLES)
+def test_every_hook_is_callable(table) -> None:
+    assert all(callable(hook) for hook in table.values())
+
+
+def test_every_native_resource_fences_and_authorizes_its_input() -> None:
+    assert set(INPUT_FENCES) == set(AUTHORIZERS)
+    assert set(DISPATCH_FAILURES) <= set(INPUT_FENCES)
+    assert set(INTERRUPT_CLEANUPS) <= set(INPUT_FENCES)
+
+
+def test_provider_resources_have_no_native_hook() -> None:
+    for resource in ("range", "raes-range", "ngfw", None):
+        assert native_hook(INPUT_FENCES, {"resource": resource}) is None

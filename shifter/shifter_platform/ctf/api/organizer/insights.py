@@ -18,24 +18,27 @@ from ctf.api.organizer._audit import (
 from ctf.api.organizer._base import (
     _EVENT_READ,
     _EVENT_WRITE,
-    _actor,
+    _credential,
     _raise_bad_request,
     _raise_not_found,
     _resolve_owned_event,
 )
 from ctf.api.serializers import (
+    EventAnalyticsSerializer,
     EventPageSerializer,
     EventPagesResponseSerializer,
     EventPageWriteSerializer,
     ParticipantDeleteResultSerializer,
 )
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFValidationError
+from ctf.models import CTFEventPage
+from ctf.services.event.pages import create_event_page, delete_event_page, list_active_pages, update_event_page
+from ctf.services.scoring._event_analytics import get_event_analytics
 from shared.audit import AuditAction
 
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from ctf.models import CTFEventPage
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +49,9 @@ class EventAnalyticsView(APIView):
     permission_classes = CTF_ORGANIZER_PERMISSIONS
     required_read_scopes = _EVENT_READ
 
-    @extend_schema(responses={200: dict})
+    @extend_schema(responses=EventAnalyticsSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return score distribution, solve timeline, challenge and engagement stats."""
-        from ctf.services.scoring import get_event_analytics
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.SUBMISSIONS)
         except _CtfApiError as exc:
@@ -83,8 +84,6 @@ class EventPagesView(APIView):
         The organizer editor sees every page and separates the reserved briefing
         into its own affordance; participant reads exclude it (#1854).
         """
-        from ctf.services.event.pages import list_active_pages
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.CONTENT)
         except _CtfApiError as exc:
@@ -92,13 +91,10 @@ class EventPagesView(APIView):
         pages = list_active_pages(event_id, include_reserved=True)
         return Response({"pages": [_page_payload(p) for p in pages]})
 
-    @extend_schema(request=EventPageWriteSerializer, responses=EventPageSerializer)
+    @extend_schema(request=EventPageWriteSerializer, responses={200: EventPageSerializer})
     @audit_admin_event_mutation("event_page.create", action=AuditAction.CREATE)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Create a page through the CTF page service; slugs are unique per event."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services.event.pages import create_event_page
-
         try:
             event = _resolve_owned_event(request, event_id, capability=EventCapability.CONTENT)
             serializer = EventPageWriteSerializer(data=request.data)
@@ -111,11 +107,11 @@ class EventPagesView(APIView):
                     body=data["body"],
                     slug=data.get("slug"),
                     order=data.get("order", 0),
-                    actor_id=_actor(request).pk,
+                    actor_id=_credential(request),
                 )
             except CTFValidationError as exc:
-                _raise_bad_request(str(exc))
-            return Response(_page_payload(page), status=status.HTTP_201_CREATED)
+                _raise_bad_request(exc.message)
+            return Response(_page_payload(page), status=status.HTTP_200_OK)
         except _CtfApiError as exc:
             return exc.to_response(request)
 
@@ -127,7 +123,6 @@ class EventPageDetailView(APIView):
     required_write_scopes = _EVENT_WRITE
 
     def _resolve(self, request: Request, page_id: UUID) -> CTFEventPage:
-        from ctf.models import CTFEventPage
 
         page = CTFEventPage.objects.select_related("event").filter(pk=page_id, deleted_at__isnull=True).first()
         if page is None:
@@ -135,21 +130,18 @@ class EventPageDetailView(APIView):
         _resolve_owned_event(request, page.event_id, capability=EventCapability.CONTENT)
         return page
 
-    @extend_schema(request=EventPageWriteSerializer, responses=EventPageSerializer)
+    @extend_schema(request=EventPageWriteSerializer(partial=True), responses=EventPageSerializer)
     @audit_admin_event_mutation("event_page.update")
     def put(self, request: Request, page_id: UUID) -> Response:
         """Update the page's title, body, or order (the slug is stable)."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services.event.pages import update_event_page
-
         try:
             page = self._resolve(request, page_id)
             serializer = EventPageWriteSerializer(data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             try:
-                update_event_page(page, fields=serializer.validated_data, actor_id=_actor(request).pk)
+                update_event_page(page, fields=serializer.validated_data, actor_id=_credential(request))
             except CTFValidationError as exc:
-                _raise_bad_request(str(exc))
+                _raise_bad_request(exc.message)
             return Response(_page_payload(page))
         except _CtfApiError as exc:
             return exc.to_response(request)
@@ -158,11 +150,9 @@ class EventPageDetailView(APIView):
     @audit_admin_event_mutation("event_page.delete", action=AuditAction.DELETE)
     def delete(self, request: Request, page_id: UUID) -> Response:
         """Soft-delete the page."""
-        from ctf.services.event.pages import delete_event_page
-
         try:
             page = self._resolve(request, page_id)
-            delete_event_page(page, actor_id=_actor(request).pk)
-            return Response({"deleted": True, "id": str(page_id)})
+            delete_event_page(page, actor_id=_credential(request))
+            return Response(status=204)
         except _CtfApiError as exc:
             return exc.to_response(request)

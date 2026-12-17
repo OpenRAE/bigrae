@@ -5,10 +5,11 @@ Where secrets live and how to manage them.
 ## Principles
 
 1. **Never in code** - No secrets in source files or environment configs
-2. **GitHub Secrets for CI/CD** - OIDC role ARNs plus the per-environment deploy payloads (`TF_VARS_*` and `SHIFTER_CONFIG_*`) rendered at deploy time; see [deploy-secrets.md](../../dev/deploy-secrets.md)
-3. **Cloud secret manager for runtime** - AWS Secrets Manager today, GCP Secret Manager for `gcp-dev`
+2. **Deployment inputs outside GitHub** - An AWS or GCP deployment keeps its inputs in its deployment config bucket (ADR-070, ADR-073). The cloud secret manager holds the secret values. Only the developer guest-image workflows read GitHub secrets; see [deploy-secrets.md](../../dev/deploy-secrets.md)
+3. **Cloud secret manager for runtime** - AWS Secrets Manager on AWS, GCP Secret Manager on GCP
 4. **Explicit, not default** - No silent fallbacks; fail if secret missing
-5. **Committed tfvars are non-sensitive baselines** - The repo `terraform.tfvars` are fail-loud `example.com` placeholders; real per-environment values live in the `TF_VARS_*` GitHub secrets and render into a gitignored `local.auto.tfvars` at deploy time (since #1250)
+5. **No committed deployment values** - The AWS roots commit no tfvars. The deploy command writes them from the bundle (ADR-073).
+6. **Every product secret rotates** - See the [secrets rotation strategy](../../architecture/secrets-rotation-strategy.md).
 
 ## GitHub Secrets
 
@@ -16,104 +17,72 @@ These must be configured in repository Settings > Secrets and variables > Action
 
 | Secret | Purpose |
 |--------|---------|
-| `AWS_ROLE_ARN` | GitHub Actions IAM role for **prod** (OIDC) |
-| `AWS_ROLE_ARN_DEV` | GitHub Actions IAM role for **dev** (OIDC) |
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | GitHub Actions deploy service account email in `gcp-dev` |
-| `GCP_DESTROY_SERVICE_ACCOUNT` | GitHub Actions destroy service account email in `gcp-dev-destroy` |
-| `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Image build service account in `gcp-build-dev` / `gcp-build-proof` |
-| `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Image validation service account in `gcp-validate-dev` / `gcp-validate-proof` |
-| `GCP_PACKER_PROMOTE_SERVICE_ACCOUNT` | Image promotion service account in `gcp-promote-prod` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | GitHub Actions workload identity provider resource for `gcp-dev` deploys |
-| `GCP_BOOTSTRAP_ADMIN_EMAIL` | Optional first GCP operator email for Identity Platform bootstrap |
-| `GCP_BOOTSTRAP_ADMIN_PASSWORD` | Optional first GCP operator password for Identity Platform bootstrap |
-| `PLATFORM_BOOTSTRAP_STAFF_EMAILS` | Optional comma-separated runtime staff bootstrap emails for production auth providers |
-| `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS` | Optional comma-separated runtime superuser bootstrap emails for production auth providers |
-| `TF_INFRA_STATE_BUCKET[_DEV/_PROOF]` | Terraform state bucket the backend render reads (prod is unsuffixed) |
-| `TF_VARS_<ENV>_CORE` / `_RANGE` / `_PORTAL` | Per-environment Terraform `local.auto.tfvars` payloads, rendered to a gitignored `local.auto.tfvars` at deploy time (since #1250) |
-| `SHIFTER_CONFIG_<ENV>_RANGE` / `SHIFTER_CONFIG_GCP_DEV` | Deployment `shifter.yaml` payload that renders the range egress allowlist |
+| `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Image build service account in `gcp-image-build`; the foundation bootstrap writes it |
+| `GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT` | Service account with no IAM role that the builder VM runs as, in `gcp-image-build`; the foundation bootstrap writes it |
+| `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Image validation service account in `gcp-image-validate`; the foundation bootstrap writes it |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | GitHub Actions workload identity provider resource of the developer image-build GCP project |
 
-AWS uses IAM role ARNs for OIDC federation. `gcp-dev` uses Google workload
-identity federation. No static access keys are required.
+AWS has no GitHub trust: only named operator principals assume the deploy role
+(ADR-073). GCP tenant deployments also run without GitHub and use
+service-account impersonation by named principals (ADR-070, #2672). Developer
+guest-image build projects use Google Workload Identity Federation. No static
+access keys are required.
 
-**Deploy tfvars (since #1250)**: the committed `terraform.tfvars` are fail-loud
-`example.com` baselines. Each environment's real values live in the
-`TF_VARS_<ENV>_*` secrets and are rendered into a gitignored `local.auto.tfvars`
-at deploy time (`*.auto.tfvars` auto-loads over `terraform.tfvars`). Push them
-from local overlays with `scripts/sync-deploy-secrets.sh`. The single
-authoritative per-environment checklist is
-[deploy-secrets.md](../../dev/deploy-secrets.md).
+**Deployment inputs**: publish AWS inputs with
+`scripts/bootstrap/deploy.py aws-config` and GCP inputs with
+`scripts/bootstrap/deploy.py gcp-config publish`.
 
 ## AWS Secrets Manager
 
 Runtime secrets accessed by the portal at startup.
 
-### Portal Secrets
+### Platform Secrets
 
-| Secret Name | Contains |
-|-------------|----------|
-| `shifter-{env}-portal-db-credentials` | RDS connection (host, port, user, password, dbname) |
-| `shifter-{env}-portal-app` | Django SECRET_KEY, other app secrets |
-| `shifter-{env}-portal-cognito` | OIDC client ID, client secret, domain |
-| `shifter-{env}-portal-dc-domain` | Domain-controller domain Administrator password (`DC_DOMAIN_PASSWORD`), used by the engine provisioner to promote prebaked DC AMIs and to domain-join victims |
+Each value has one canonical secret, and each secret rotates.
+
+| Secret Name | Contains | Rotation |
+|-------------|----------|----------|
+| RDS-managed master secret | RDS master user and password, used only by deploy Jobs | RDS |
+| `shifter/{env}/eks/django` | Django `SECRET_KEY`, its fallbacks, and the field encryption key | 30 days, staged signing key |
+| `shifter/{env}/eks/guacamole-db` | Guacamole PostgreSQL login | 30 days, alternating users |
+| `shifter/{env}/eks/guacamole-json-auth` | Guacamole JSON-auth signing key | 30 days |
+| `shifter-{env}-portal-cognito` | OIDC client ID, client secret, domain | 30 days, two client secrets |
+| `shifter-{env}-portal-redis-auth` | Redis AUTH token | 90 days, ElastiCache `ROTATE` |
+| `shifter-{env}-portal-dc-domain` | Domain-controller domain Administrator password (`DC_DOMAIN_PASSWORD`) | 30 days |
 
 The domain-controller password is a live credential. It must not appear in
-committed tfvars, workflow YAML, Terraform plan comments, or command logs,
-only in Secrets Manager and (like every other portal secret) in restricted
-Terraform state.
-
-#### Provisioning (Terraform-managed)
-
-The DC domain password secret is created and seeded by the engine-provisioner
-module (`platform/terraform/modules/engine-provisioner/secrets.tf`), exactly
-like the portal RDS credentials and the Django-app secret: a `random_password`
-generated at apply time and stored in `aws_secretsmanager_secret.dc_domain_password`
-via an `aws_secretsmanager_secret_version`. `terraform apply` for the portal
-stack creates the secret with a live `AWSCURRENT` value and wires its ARN into
-the engine ECS task definition (`secrets = [...]`) and the portal SSM parameter
-(`${ps_prefix}/dc-domain-password-secret-arn`). The engine provisioner uses
-that value to promote each prebaked DC AMI (the AMI ships AD DS binaries; the
-domain (and its Administrator password) is created per range at provision
-time) and to domain-join victims; the portal Django container reads it at
-runtime via `entrypoint.sh`. There is no out-of-band
-`aws secretsmanager create-secret` / `put-secret-value` step. A fresh
-environment is fully provisioned by the normal bootstrap → `terraform apply`
-flow, same as every other secret in the stack.
-
-### Dev Box
-
-| Secret Name | Contains |
-|-------------|----------|
-| `shifter-dev-box-admin-password` | Windows Administrator password (auto-generated) |
+committed configuration, workflow YAML, Terraform plan comments, or command
+logs, only in Secrets Manager and in restricted Terraform state.
 
 ## GCP Secret Manager
 
-`gcp-dev` stages parallel runtime secret bundles with the same shapes the portal
-already expects at startup:
+A GCP deployment stages runtime secret bundles with the same shapes the portal
+expects at startup (using `<env>` for the deployment name):
 
 | Secret Name | Contains |
 |-------------|----------|
-| `shifter-gcp-dev-app` | Django `SECRET_KEY`, field encryption key |
-| `shifter-gcp-dev-db` | Database connection JSON bundle |
-| `shifter-gcp-dev-guacamole-db` | Guacamole PostgreSQL connection JSON bundle |
-| `shifter-gcp-dev-guacamole-json-auth` | Guacamole JSON auth signing key |
+| `shifter-<env>-app` | Django `SECRET_KEY`, field encryption key |
+| `shifter-<env>-db` | Database connection JSON bundle |
+| `shifter-<env>-guacamole-db` | Guacamole PostgreSQL connection JSON bundle |
+| `shifter-<env>-guacamole-json-auth` | Guacamole JSON auth signing key |
 
 Current rollout behavior:
 
-- `shifter-gcp-dev-app` and `shifter-gcp-dev-db` are seeded by Terraform for the first deployable control-plane slice
-- `shifter-gcp-dev-guacamole-db` and `shifter-gcp-dev-guacamole-json-auth` are seeded by Terraform and synced into the `guacamole-runtime` Kubernetes Secret **out of band** during deploy (`kubectl apply` from Secret Manager, before the Helm release). Secret Manager and the Kubernetes Secret are the only runtime copies: these values are never placed in Helm chart values or Helm release history. The chart references the `guacamole-runtime` Secret by name only (`envFrom.secretRef`).
+- `shifter-<env>-app` and `shifter-<env>-db` are seeded by Terraform for the control-plane slice
+- `shifter-<env>-guacamole-db` and `shifter-<env>-guacamole-json-auth` are seeded by Terraform and synced into the `guacamole-runtime` Kubernetes Secret **out of band** during deploy (`kubectl apply` from Secret Manager, before the Helm release). Secret Manager and the Kubernetes Secret are the only runtime copies: these values are never placed in Helm chart values or Helm release history. The chart references the `guacamole-runtime` Secret by name only and mounts its keys as read-only files in the `guacamole-client` container.
 - Identity Platform is provisioned by Terraform for the secure GCP portal login path
-- The first GCP operator is seeded by bootstrap using `GCP_BOOTSTRAP_ADMIN_EMAIL` / `GCP_BOOTSTRAP_ADMIN_PASSWORD` (or an interactive prompt)
-- Bootstrap operator elevation is runtime-configured with `PLATFORM_BOOTSTRAP_STAFF_EMAILS` / `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS`; these values must stay out of committed source
+- `gcp-deploy` seeds the first GCP operator from `settings.operator_bootstrap`: `admin_email` and the password stored in the Secret Manager secret that `admin_password_secret_ref` names. The password never enters Terraform, the deployment input bundle, or a command argument
+- Bootstrap operator elevation comes from `settings.operator_bootstrap.staff_emails` / `superuser_emails`, which the deploy renders into `PLATFORM_BOOTSTRAP_STAFF_EMAILS` / `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS`. These values stay out of committed source
 - The same `PLATFORM_BOOTSTRAP_STAFF_EMAILS` / `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS` contract is applied by the AWS/Cognito OIDC backend and the GCP Identity Platform backend on user login. These settings identify which authenticated users receive Django `is_staff` / `is_superuser`; they are not Django passwords and do not bypass the configured identity provider.
 - GCP corporate users authenticate in the browser through Identity Platform's FirebaseUI/SDK flow. Django only accepts verified Google identity tokens and creates the application session after email-verification and MFA checks pass.
-- The GCP bootstrap path now assumes the secure portal posture. It no longer preserves the old debug-auth fallback when hostname/TLS settings are missing
+- The GCP deploy command assumes the secure portal posture. It sets the public hostname from `deployment.domain` and always enables managed TLS
 - The operational dependency chain is now explicit:
   - `public_hostname` must be configured
   - managed TLS must be enabled
   - Identity Platform must be provisioned successfully
   - the public DNS record must point at the GKE ingress IP so the managed certificate can become active
 
-## What's NOT a Secret
+## What is NOT a Secret { #whats-not-a-secret }
 
 These are configuration, not credentials:
 
@@ -125,13 +94,10 @@ These are configuration, not credentials:
 - Domain names
 - Feature flags
 
-They do not grant access or authenticate. Since #1250, though, their real
-per-environment values are not committed either: the repo `terraform.tfvars` are
-`example.com` baselines, and the live values (including domains, bucket names,
-and CIDRs) ship in the `TF_VARS_*` secrets rendered to a gitignored
-`local.auto.tfvars` at deploy time (see [deploy-secrets.md](../../dev/deploy-secrets.md)).
+They do not grant access or authenticate. Deployment values stay outside
+committed source in the deployment input bundle (ADR-073).
 
-**Rule**: If it doesn't grant access or authenticate, it's config, not a secret.
+**Rule**: If it does not grant access or authenticate, it is config, not a secret.
 
 ## Adding a New Secret
 
@@ -155,37 +121,22 @@ resource "aws_secretsmanager_secret" "my_secret" {
 ```bash
 aws secretsmanager create-secret \
   --name "shifter-dev-my-secret" \
-  --secret-string '{"key": "value"}' \
+  --secret-string file://<private-json-file> \
   --profile $PANW_SHIFTER_DEV_PROFILE
 ```
 
-3. Grant access via IAM policy in Terraform
-4. Access in code via boto3 or environment variable injection
+3. Add an `aws_secretsmanager_secret_rotation` that references the secret
+   directly (ADR-073-R4). The shared `modules/portal/secret-rotation` module
+   supplies a rotation function for staged Django keys, hex keys, and passwords.
+4. Grant access via IAM policy in Terraform
+5. Access in code via boto3 or environment variable injection
 
 ## Rotating Secrets
 
-The bullets below are high-level operator notes, not a full production rotation
-strategy. The production rotation policy per credential class is
-`docs/architecture/secrets-rotation-strategy.md`; before changing production
-rotation behavior, apply the architecture guardrails in
-`docs/architecture/secrets-rotation-strategy-preflight-159.md`.
-
-### Database Password
-The current portal reads `DB_PASSWORD` at container startup. Rotating the
-database password must keep the actual RDS password and the Secret Manager JSON
-bundle consistent, then restart/drain portal processes so they hydrate the new
-value. Updating only one side is not a completed rotation.
-
-### Django SECRET_KEY
-Updating `django_secret_key` in the app secret and restarting the portal
-invalidates existing sessions unless explicit `SECRET_KEY_FALLBACKS` support is
-added first. Do not rotate `field_encryption_key` as a side effect of rotating
-`django_secret_key`.
-
-### Cognito Client Secret
-Treat this as a coordinated Cognito app-client credential swap. Keep old and
-new client credentials available through portal deploy/drain; do not delete the
-old client while old portal processes can still use it.
+Every product secret rotates automatically. The policy for each class is in the
+[secrets rotation strategy](../../architecture/secrets-rotation-strategy.md),
+and the operator procedures are in the
+[secrets rotation runbook](../../dev/secrets-rotation-runbook.md).
 
 ### VM guest passwords (per-instance)
 
@@ -198,18 +149,18 @@ manifests, or the guest's process argv**.
 The lifecycle aligns with the documented best practice for AWS Systems
 Manager Parameter Store + Run Command (and the GCP equivalent: control-
 plane-pushes-after-boot via the per-instance SSH identity-brokered
-channel). See `docs/architecture/vm-guest-credential-preflight-762.md`.
+channel). See [VM Guest Credential Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/vm-guest-credential-preflight-762.md).
 
 #### Lifecycle
 
 1. **Generate**: the range Terraform module (AWS) and
-   `gdc_vmruntime_assets._ensure_rdp_password_secret` (GCP) generate a
+   `gdc.vm_runtime.assets._ensure_rdp_password_secret` (GCP) generate a
    per-instance random password with all four character classes (upper,
    lower, digit, shell-safe punctuation) enforced.
 2. **Store**: the value is persisted in the cloud's secret manager:
    - AWS: `arn:aws:secretsmanager:<region>:<account>:secret:shifter/<env>/range/<range_id>/<role>-<uuid8>-rdp-password`
    - GCP: `projects/<project>/secrets/shifter-<env>-range-<range_id>-<role>-<token>-rdp-password`
-3. **Reference, don't render**: the secret ARN / resource path flows
+3. **Reference, do not render**: the secret ARN / resource path flows
    into `engine_instance.state.rdp_password_secret_arn` and
    `Range.provisioned_instances[].rdp_password_secret_arn`. The
    *value* never lands in EC2 user_data, GDC VM Runtime
@@ -229,10 +180,7 @@ channel). See `docs/architecture/vm-guest-credential-preflight-762.md`.
    `engine.services._resolve_non_dc_rdp_password` reads the per-
    instance secret reference from `Range.provisioned_instances` and
    fetches the value via `engine.secrets.get_rdp_password` →
-   `shared.cloud.get_secrets_store().get_secret()`. If the fetch fails
-   (deleted secret, IAM regression), the portal raises a
-   non-sensitive `ValueError` that the Mission Control RDP view maps
-   to HTTP 400, the same envelope as a missing reference.
+   `shared.cloud.get_secrets_store().get_secret()`. A failed secret fetch raises a non-sensitive `ValueError`. The Mission Control RDP view maps it to HTTP 400, as with a missing reference.
 
 #### RAES-authored account credentials
 
@@ -256,7 +204,9 @@ metadata, provisioner outputs, runtime snapshots, events, diagnostics, or logs.
 The existing strict-host-key-checked management SSH channel carries setup after
 boot, and `SetupOrchestrator` masks password context. Destroy reconstructs and
 deletes each per-account secret. There is intentionally no portal or API
-retrieval surface for these backend-owned credentials.
+retrieval surface for these backend-owned credentials. On native EC2 ranges, the
+`range-credentials rotate` operation rotates these credentials, the management
+keys, and the directory passwords (ADR-073).
 
 `auth_method` admits only the canonical `password` and `publickey` spellings at
 both the shared admission boundary and the separate provisioner parser. The
@@ -265,18 +215,11 @@ not provide one equivalent, verified mail-routing semantic.
 
 #### DC role
 
-The DC role keeps the deployment-scoped `DC_DOMAIN_PASSWORD` contract
-documented below: a DC host's local Administrator account *is* the
-domain Administrator account, so per-instance rotation is handled
-through DC promotion rather than the per-instance secret.
+The DC retains deployment-scoped `DC_DOMAIN_PASSWORD`. Its local Administrator is the domain Administrator. Rotation therefore follows DC promotion and image coordination, not the per-instance secret procedure.
 
 #### Residual state exposure
 
-The generated `random_password.result` (AWS) and the
-`add_secret_version` payload (GCP) appear in Terraform / provisioner-
-side memory at apply time and in the Terraform state object for the
-AWS path, the same as the existing per-instance SSH-key precedent
-(`tls_private_key.instance` and `aws_secretsmanager_secret_version.ssh_key`).
+Generated AWS `random_password.result` and GCP `add_secret_version` payloads enter process memory during apply. AWS passwords also enter Terraform state, like `tls_private_key.instance` and `aws_secretsmanager_secret_version.ssh_key`. State protection remains required.
 Terraform state lives in the S3 backend with bucket-level encryption
 and least-privilege IAM access; this is the established mitigation.
 Eliminating state exposure entirely would require external secret
@@ -286,58 +229,59 @@ and is a separate workstream.
 #### AWS delivery channel
 
 After bootstrap, the provisioner reads the guest's ed25519 SSH host public key
-over the authenticated SSM control channel. It then pins that key, retrieves the
-per-instance password and management private key from Secrets Manager, and sends
-the password only over the pinned SSH connection's stdin. The non-secret setup
+over the authenticated SSM control channel. It pins the host key, then reads the instance password and management private key from Secrets Manager. Only pinned SSH stdin carries the password. The non-secret setup
 script travels separately. The password therefore does not enter EC2 user data,
 SSM Run Command history, script source, process argv, environment, or metadata.
 The guest instance role has no permission to read the secret store.
 
-Do not replace this with `{{ssm-secure:...}}`: that syntax is a CloudFormation
-dynamic reference and Systems Manager Run Command document parameters do not
-support SecureString Parameter Store references.
+Do not substitute `{{ssm-secure:...}}`. That is a CloudFormation dynamic reference. Run Command document parameters do not support SecureString Parameter Store references.
 
 #### Rotation
 
-Per-instance rotation is achieved by destroying and re-provisioning
-the range; the Terraform `random_password` regenerates, the new value
-replaces the previous secret version, and `SetLocalPasswordPlan` pushes
-it on the next provision. Image rebuilds (Packer) do **not** rotate
+Rotate per-instance credentials by destroying and re-provisioning through the range lifecycle. Terraform regenerates `random_password`, replaces the secret version, and `SetLocalPasswordPlan` installs it during provisioning. Image rebuilds (Packer) do **not** rotate
 live credentials; they only refresh the bootstrap scripts shipped on
 first boot.
 
 ### Domain Controller Administrator Password
 
-The portal Django container reads `DC_DOMAIN_PASSWORD` once at startup
-(`entrypoint.sh`) and caches it in the process environment, so a Secrets
-Manager update does not refresh a running portal. The engine provisioner ECS
-task, by contrast, has the value injected by ECS at each task launch via the
-task definition's `secrets = [...]` block, so range provisions/joins after the
-rotation pick up the new value without a task-definition redeploy.
+The portal and provisioner entrypoints hydrate the referenced password at startup.
+Updating Secret Manager does not refresh a running process.
+Current range provisioning uses Kubernetes Jobs; retired ECS injection and EC2 restart instructions do not apply.
 
-1. Regenerate the value and re-seed the secret with one Terraform apply:
+Before rotation, confirm the selected portal root, secret reference, DC image, and all live range dependencies.
+Obtain the platform and range owners' approval for the maintenance window.
+A prebaked DC image and its runtime secret must use the same domain Administrator password.
+
+1. In the selected portal root, save a private plan that replaces `random_password.dc_domain_password`:
+
    ```bash
-   terraform apply -replace='module.engine_provisioner.random_password.dc_domain_password'
+   umask 077
+   ROTATION_PLAN=/absolute/private/directory/rotation.tfplan
+   terraform plan -replace='random_password.dc_domain_password' -out="$ROTATION_PLAN"
    ```
-   (Terraform regenerates `random_password.dc_domain_password` and updates
-   `aws_secretsmanager_secret_version.dc_domain_password`.)
-2. Restart the portal containers so the new value is loaded:
-   ```bash
-   docker restart portal worker-engine worker-cms worker-mc ctf-scheduler
-   ```
-   (or terminate the portal EC2 and let the ASG relaunch).
-3. Re-provision any ranges whose DC was promoted with the old value so the live
-   domain credential matches the secret again; existing ranges keep the old
-   password until they are re-provisioned. No engine provisioner task-definition
-   redeploy is required; the next ECS task launch reads the rotated value.
+
+2. Review and apply that exact plan through the authorized infrastructure procedure.
+   The plan contains secret values. Restrict its access and remove it after the approved retention period.
+3. Redeploy the application through the EKS lifecycle to refresh long-running consumers.
+4. Rebuild or replace the DC image as required to match the new credential.
+5. Re-provision affected ranges through their lifecycle service and verify domain join and cleanup.
+
+Retain prior secret versions and image identities until recovery is verified.
+Restoring only the secret does not restore a DC that already changed its password.
+Do not print values, restart arbitrary containers, or terminate an EC2 instance to refresh an EKS deployment.
 
 ### GitHub OIDC Role
-Role ARN doesn't change. Trust policy updates are in `platform/terraform/global/iam/`.
+Role ARN does not change. Trust policy updates are in `platform/terraform/global/iam/`.
 
 ### GCP Workload Identity Federation
 The provider resource and target service account stay stable. Rotate or tighten
 permissions in GCP IAM without changing the GitHub workflow contract unless the
 provider or service account identity itself changes.
+
+Federation is optional (ADR-070). A GCP deployment that runs without GitHub
+grants `roles/iam.serviceAccountTokenCreator` on each purpose identity only to
+the principals in the `impersonation_principals` input of the `cicd-oidc` root.
+Change that list to add or remove an operator. No service-account key exists.
 
 ## Accessing Secrets Locally
 

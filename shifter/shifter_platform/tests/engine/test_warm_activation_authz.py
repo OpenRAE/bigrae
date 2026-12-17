@@ -15,8 +15,8 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from engine.launch_intents import authorize_provisioner_payload
 from engine.models import Range, Request, WarmRangeGeneration
+from engine.services._launch.intents import authorize_provisioner_payload
 from engine.warm_activation_authz import authorize_warm_activation
 
 pytestmark = pytest.mark.django_db
@@ -37,7 +37,7 @@ def _seed(*, range_status=Range.Status.PROVISIONING, with_claimed_generation=Tru
     )
     if with_claimed_generation:
         WarmRangeGeneration.objects.create(
-            bucket_id="gce-polaris",
+            bucket_id="gce-example",
             compatibility_digest="sha256:" + "a" * 64,
             effective_policy_fingerprint="sha256:" + "f" * 64,
             backend="gce",

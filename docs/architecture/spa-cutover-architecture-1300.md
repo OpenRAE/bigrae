@@ -2,7 +2,7 @@
 
 Date: 2026-07-04
 
-Issue: [#1300](https://github.com/Brad-Edwards/shifter/issues/1300) (SPA
+Issue: [#1300](https://github.com/Brad-Edwards/bigrae/issues/1300) (SPA
 cutover: high-level frontend architecture and guardrails)
 
 Milestone: SPA Cutover
@@ -68,7 +68,8 @@ constraints of this repo:
   `shifter_platform/package.json`). Any SPA framework is a greenfield addition,
   so ecosystem depth and testing maturity matter more than incremental fit.
 - The design system (#1299) is framework-neutral plain CSS custom properties
-  (`docs/design/design-system/tokens.css`, `components.css`). It attaches to
+  (the original example assets were removed in #3050; the SPA uses
+  `frontend/src/index.css`). It attaches to
   React with no adapter: components consume semantic role tokens via ordinary
   `className`. No CSS-in-JS is introduced; the token layer stays the single
   source of truth.
@@ -212,9 +213,10 @@ endpoints (issue constraint). A single typed API client enforces the following.
 - **Polling.** Where a websocket channel exists (range status, terminal), the
   SPA prefers it. Where it does not, long-running state is polled at a bounded
   interval with backoff, cancelled on unmount.
-- **Types.** Request/response types are generated from the drf-spectacular
-  schema (`/api/v1/schema/`) so the client stays in lockstep with the backend
-  contract.
+- **Types.** Request/response types are generated from the committed
+  drf-spectacular artifacts (`openapi/v1.json`, `openapi/v2.json`). The client
+  (`openapi-fetch`) accepts only a path, method, parameter, and body that the
+  generated schema declares, so a call that is not in the contract fails the type check.
 
 ## Special flows
 
@@ -314,8 +316,10 @@ any of these hold:
 ## Testing strategy
 
 - **Unit / component:** Vitest plus React Testing Library for SPA code
-  (replacing Jest for new code). The existing Jest suite over `static/js/`
-  stays until the legacy vanilla-JS assets it covers are retired.
+  (replacing Jest for new code). Issue #3056 permits the `static/js/` tests
+  to move to this existing Vitest toolchain while the static assets remain.
+  The [toolchain boundary](node-toolchain-boundary-3056.md) preserves browser
+  delivery, security assertions, lint rules, and coverage ownership.
 - **Integration:** the typed API client tested against the drf-spectacular
   schema and mocked envelope responses, so envelope, pagination, and error
   mapping are covered without a live backend.
@@ -393,7 +397,7 @@ from this shell without changing these platform-wide rules:
 - **Module delivery.** Mission Control, Scenario Editor, CTF, and Admin
   implementations were delivered by #1370–#1373 and completed by #1311; this issue
   delivers the shell they mount into. See
-  `docs/architecture/spa-platform-shell-preflight-1369.md`.
+  [SPA Platform Shell Preflight (#1369)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/spa-platform-shell-preflight-1369.md).
 
 ## Constraints honored
 

@@ -24,11 +24,6 @@ _PACK_REF = "packs/raes-launch"
 _DISPATCH = "cms.services._raes_range_create._dispatch_raes_package"
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create(username="raes-launcher")
-
-
 def _make_source(user, scenario_id="raes-launch", **overrides):
     fields = {
         "scenario_id": scenario_id,
@@ -91,6 +86,56 @@ def test_launch_snapshots_the_configured_lease_policy_onto_the_generation(user, 
     assert instance.extension_days == 3
     delta_days = (instance.maximum_expires_at - instance.expires_at).days
     assert delta_days == 90 - 7
+
+
+@pytest.mark.django_db
+def test_launch_resolves_group_policy_inside_reservation_and_records_provenance(user, monkeypatch):
+    from django.contrib.auth.models import Group
+    from django.db import connection
+
+    from cms.models import MissionControlGroupLeasePolicy
+    from shared.audit import AuditAction, AuditEntityType
+    from shared.models import AuditLog
+
+    _make_source(user)
+    monkeypatch.setattr(_DISPATCH, lambda *a, **k: None)
+    group = Group.objects.create(name="Short Lease")
+    user.groups.add(group)
+    MissionControlGroupLeasePolicy.objects.create(
+        group=group,
+        initial_days=7,
+        extension_days=3,
+        maximum_days=90,
+        extensions_enabled=True,
+    )
+    from cms.services import _range_lease as lease_module
+
+    original = lease_module.resolve_mission_control_lease_policy
+
+    def assert_transaction(owner, *, for_update=False):
+        assert connection.in_atomic_block
+        assert for_update is True
+        return original(owner, for_update=for_update)
+
+    monkeypatch.setattr(lease_module, "resolve_mission_control_lease_policy", assert_transaction)
+
+    ctx = create_raes_native_range(user, "raes-launch")
+
+    instance = RangeInstance.objects.get(request__request_id=ctx.request_id)
+    assert instance.extension_days == 3
+    assert instance.lease_initial_days == 7
+    assert instance.lease_maximum_days == 90
+    assert instance.lease_policy_source == "group"
+    assert instance.lease_policy_tenant_revision == 0
+    assert instance.lease_policy_group_revisions == [{"group_id": group.pk, "revision": 1}]
+    audit = AuditLog.objects.get(
+        entity_type=AuditEntityType.RANGE,
+        action=AuditAction.PROVISION,
+        entity_id=instance.pk,
+    )
+    assert audit.new_state["lease_policy_source"] == "group"
+    assert audit.new_state["lease_initial_days"] == 7
+    assert audit.new_state["lease_maximum_days"] == 90
 
 
 @pytest.mark.django_db
@@ -166,7 +211,7 @@ def test_live_fire_gate_admits_gce(user, monkeypatch):
 @pytest.mark.django_db
 def test_policy_allowed_gdc_still_fails_unsupported_capability(user, monkeypatch):
     # Issue #1354: policy admission and adapter availability are separate gates.
-    # raes_range_ops realizes GCE only, so a non-user purpose that the policy
+    # realization.range.ops realizes GCE only, so a non-user purpose that the policy
     # permits on GDC must still fail closed before dispatch rather than binding
     # gdc and then running the hard-coded GCE adapter.
     from django.conf import settings
@@ -192,12 +237,10 @@ def test_dispatch_routes_registered_raes_source(user, monkeypatch):
     _make_source(user, scenario_id="raes-x")
     routed = {}
     monkeypatch.setattr(
-        "cms.services._raes_range_create._create_raes_native_range_impl",
-        lambda u, s, *, range_source=None, instantiation_purpose=None, workspace_uuid=None, enforced_deadline=None: (
-            routed.update(scenario=s, purpose=instantiation_purpose)
-        ),
+        "cms.services._raes_range_dispatch._create_raes_native_range_impl",
+        lambda u, s, **kwargs: routed.update(scenario=s, purpose=kwargs.get("instantiation_purpose")),
     )
-    create_range_dispatch(user, "raes-x", {})
+    create_range_dispatch(user, "raes-x")
     assert routed["scenario"] == "raes-x"
     # The product router always mints live-fire authority (#1354, ADR-030-R6).
     assert routed["purpose"] is InstantiationPurpose.LIVE_FIRE
@@ -230,7 +273,7 @@ def test_end_to_end_chain_with_engine_seam_mocked(user, make_pack, tmp_path, mon
         captured["delivery_bindings"] = bindings.delivery if bindings else ()
         return RaesRangeRef(request_id=request_id, accepted=True, status="accepted", range_id="rng-1")
 
-    monkeypatch.setattr("cms.raes.dispatch.create_raes_range", fake_create_raes_range)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.create_raes_range", fake_create_raes_range)
     _make_source(user, package_digest=pack_digest(root))
     ctx = create_raes_native_range(user, "raes-launch")
 
@@ -256,9 +299,9 @@ def test_unsatisfiable_artifact_requirement_fails_launch_closed(user, make_pack,
     def _unsatisfiable(*_args, **_kwargs):
         raise ArtifactSatisfactionError("artifact requirement at provision.node.web is unsatisfiable")
 
-    monkeypatch.setattr("shared.raes.artifact_inventory.resolve_plan_artifact_bindings", _unsatisfiable)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.resolve_plan_artifact_bindings", _unsatisfiable)
     monkeypatch.setattr(
-        "cms.raes.dispatch.create_raes_range",
+        "cms.services._raes_dispatch_port.create_raes_range",
         lambda **_kwargs: pytest.fail("an unsatisfiable requirement must not reach the engine seam"),
     )
     _make_source(user, package_digest=pack_digest(root))
@@ -277,7 +320,7 @@ def test_launch_rejects_pack_mutated_after_registration(user, make_pack, tmp_pat
     (root / "docs" / "concepts.md").write_text("mutated after registration\n", encoding="utf-8")
     monkeypatch.setattr(settings, "RAES_PACKAGE_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        "cms.raes.dispatch.create_raes_range",
+        "cms.services._raes_dispatch_port.create_raes_range",
         lambda **_kwargs: pytest.fail("mutated content reached the dispatch boundary"),
     )
 
@@ -300,7 +343,7 @@ def test_launch_rejects_valid_pack_resealed_after_registration(user, make_pack, 
     assert replacement_digest != registered_digest
     monkeypatch.setattr(settings, "RAES_PACKAGE_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        "cms.raes.dispatch.create_raes_range",
+        "cms.services._raes_dispatch_port.create_raes_range",
         lambda **_kwargs: pytest.fail("replacement content reached the dispatch boundary"),
     )
 
@@ -338,8 +381,8 @@ def _patch_object_stage(monkeypatch, pack_root):
     def fake_stage(**_kwargs):
         yield pack_root
 
-    monkeypatch.setattr("shared.raes.object_source.stage_object_pack", fake_stage)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: object())
+    monkeypatch.setattr("cms.services._raes_dispatch.stage_object_pack", fake_stage)
+    monkeypatch.setattr("cms.services._raes_dispatch.get_object_storage", lambda: object())
 
 
 class TestObjectPackageLaunch:
@@ -365,7 +408,7 @@ class TestObjectPackageLaunch:
             captured["kind"] = compiled_plan.get("kind")
             return RaesRangeRef(request_id=request_id, accepted=True, status="accepted", range_id="rng-1")
 
-        monkeypatch.setattr("cms.raes.dispatch.create_raes_range", fake_create_raes_range)
+        monkeypatch.setattr("cms.services._raes_dispatch_port.create_raes_range", fake_create_raes_range)
         ctx = create_raes_native_range(user, "raes-launch")
 
         assert captured["kind"] == "raes_provisioning_plan"
@@ -378,7 +421,7 @@ class TestObjectPackageLaunch:
         _make_object_source(user, "sha256:" + "b" * 64)
         _patch_object_stage(monkeypatch, root)
         monkeypatch.setattr(
-            "cms.raes.dispatch.create_raes_range",
+            "cms.services._raes_dispatch_port.create_raes_range",
             lambda **_kwargs: pytest.fail("mismatched object pack reached the dispatch boundary"),
         )
 
@@ -394,7 +437,7 @@ class TestObjectPackageLaunch:
         _make_object_source(user, pack_digest(root), scenario_id="raes-launch")
         _patch_object_stage(monkeypatch, root)
         monkeypatch.setattr(
-            "cms.raes.dispatch.create_raes_range",
+            "cms.services._raes_dispatch_port.create_raes_range",
             lambda **_kwargs: pytest.fail("identity-mismatched object pack reached the dispatch boundary"),
         )
 
@@ -413,7 +456,7 @@ class TestObjectPackageLaunch:
         _make_object_source(user, "sha256:" + "c" * 64)
         _patch_object_stage(monkeypatch, root)
         monkeypatch.setattr(
-            "cms.raes.dispatch.create_raes_range",
+            "cms.services._raes_dispatch_port.create_raes_range",
             lambda **_kwargs: pytest.fail("invalid object pack reached the dispatch boundary"),
         )
 
@@ -435,3 +478,56 @@ class TestObjectPackageLaunch:
             create_raes_native_range(user, "raes-launch")
         # Refused at admission, before any range row is created.
         assert not RangeInstance.all_objects.filter(user_id=user.id).exists()
+
+
+@pytest.mark.django_db
+def test_ec2_allowlist_denied_before_reservation_or_dispatch(user, monkeypatch, settings):
+    from unittest.mock import Mock
+
+    settings.CLOUD_PROVIDER = "aws"
+    _make_source(user)
+    monkeypatch.setattr("cms.services._raes_range_create.resolve_effective_egress_mode", lambda _: "allowlist")
+    dispatch = Mock()
+    monkeypatch.setattr(_DISPATCH, dispatch)
+    with pytest.raises(CMSError, match="allowlist"):
+        create_raes_native_range(user, "raes-launch")
+    assert not RangeInstance.objects.filter(user_id=user.id).exists()
+    dispatch.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("change", ["removed", "revised"])
+def test_reservation_fences_the_pack_admitted_by_the_launch(user, monkeypatch, change):
+    """A pack removed or revised after the launch read it is refused at reservation."""
+    from cms.models import TenantPackRemoval
+    from cms.services import _raes_range_create
+
+    _make_source(user)
+    load = _raes_range_create._load_raes_source_or_raise
+
+    def stale_snapshot(scenario):
+        source = load(scenario)
+        if change == "removed":
+            RaesPackageSource.objects.filter(pk=source.pk).delete()
+            TenantPackRemoval.objects.create(
+                organization_uuid=source.pk,
+                scenario_id=scenario,
+                package_name=scenario,
+                package_version="1.0.0",
+                package_digest=source.package_digest,
+                requested_by=user,
+                next_attempt_at=source.created_at,
+            )
+        else:
+            RaesPackageSource.objects.filter(pk=source.pk).update(package_digest="sha256:" + "b" * 64)
+        return source
+
+    dispatched = []
+    monkeypatch.setattr(_raes_range_create, "_load_raes_source_or_raise", stale_snapshot)
+    monkeypatch.setattr(_DISPATCH, lambda *args, **kwargs: dispatched.append(args))
+
+    with pytest.raises(CMSError):
+        create_raes_native_range(user, "raes-launch")
+
+    assert not dispatched
+    assert not RangeInstance.all_objects.exists()

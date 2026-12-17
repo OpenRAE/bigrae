@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Mapping
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -20,10 +21,18 @@ from ctf.enums import (
     ParticipantRole,
     ParticipantStatus,
 )
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel
+from .participant_eligibility import eligible_participant_q
+from .submission import CTFAward, CTFSubmission
 
 logger = logging.getLogger(__name__)
+
+
+def generate_invite_code() -> str:
+    """Return a fresh URL-safe team invite code."""
+    return secrets.token_urlsafe(16)
 
 
 class CTFBracket(CTFBaseModel):
@@ -111,6 +120,26 @@ class CTFTeam(CTFBaseModel):
         db_index=True,
         help_text="Code for joining the team",
     )
+    invite_code_single_use = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="When true, the current invite code admits one member, then is spent (CTF-504)",
+    )
+    invite_code_lifetime_seconds = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Lifetime applied to each new code; null never expires. Rotation restarts it (CTF-504)",
+    )
+    invite_code_expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Deadline of the current invite code; null never expires (CTF-504)",
+    )
+    invite_code_spent = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="True once a single-use code is redeemed; cleared on regeneration (CTF-504)",
+    )
     captain = models.ForeignKey(
         "CTFParticipant",
         on_delete=models.SET_NULL,
@@ -141,6 +170,11 @@ class CTFTeam(CTFBaseModel):
         blank=True,
         help_text="Materialized timestamp of the team's most recent correct solve (tie-breaker)",
     )
+    notified_position = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Board position last reported to members by a live position reconcile (CTF-802)",
+    )
 
     class Meta:
         """Django model metadata."""
@@ -167,8 +201,19 @@ class CTFTeam(CTFBaseModel):
     def save(self, *args, **kwargs) -> None:
         """Generate invite code on first save."""
         if not self.invite_code:
-            self.invite_code = secrets.token_urlsafe(16)
+            self.invite_code = generate_invite_code()
         super().save(*args, **kwargs)
+
+    @property
+    def invite_code_is_valid(self) -> bool:
+        """Return True when the current code can still admit a member (CTF-504).
+
+        A spent single-use code or a code past its deadline is invalid. The
+        deadline is inclusive: equality with ``now`` counts as expired.
+        """
+        if self.invite_code_spent:
+            return False
+        return self.invite_code_expires_at is None or timezone.now() < self.invite_code_expires_at
 
     @property
     def member_count(self) -> int:
@@ -197,9 +242,6 @@ class CTFTeam(CTFBaseModel):
             appear in the participant-visible team score (the official
             `get_team_scoreboard` already excludes them).
         """
-        from ctf.models import CTFAward, CTFSubmission
-        from ctf.services.participant import eligible_participant_q
-
         eligible_member_ids = self.members.filter(eligible_participant_q()).values_list("id", flat=True)
         submission_total = (
             CTFSubmission.objects.filter(participant_id__in=eligible_member_ids, is_correct=True).aggregate(
@@ -235,6 +277,7 @@ class CTFParticipant(CTFBaseModel):
         last_active_at: Last activity timestamp.
     """
 
+    principal_uuid = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
     event = models.ForeignKey(
         "CTFEvent",
         on_delete=models.CASCADE,
@@ -318,6 +361,13 @@ class CTFParticipant(CTFBaseModel):
         default="",
         help_text="Optional organization or region shown on the event profile (CTF-610)",
     )
+    time_zone = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="Optional IANA time zone for times in email; blank uses the event time zone (#582)",
+    )
+    range_request_id = models.UUIDField(null=True, blank=True, editable=False)
     range_instance_id = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -362,6 +412,11 @@ class CTFParticipant(CTFBaseModel):
         blank=True,
         help_text="Materialized timestamp of the most recent correct solve (tie-breaker)",
     )
+    notified_position = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Board position last reported by a live position reconcile (CTF-802)",
+    )
 
     class Meta:
         """Django model metadata."""
@@ -371,6 +426,11 @@ class CTFParticipant(CTFBaseModel):
         verbose_name = "CTF Participant"
         verbose_name_plural = "CTF Participants"
         constraints = [
+            models.UniqueConstraint(
+                fields=["event", "principal_uuid"],
+                condition=Q(deleted_at__isnull=True, principal_uuid__isnull=False),
+                name="unique_live_event_principal",
+            ),
             models.UniqueConstraint(
                 fields=["user"],
                 condition=Q(deleted_at__isnull=True, user__isnull=False),
@@ -393,6 +453,33 @@ class CTFParticipant(CTFBaseModel):
     def __str__(self) -> str:
         """Return participant name with email."""
         return f"{self.name} <{self.email}>"
+
+    def save(self, *args, **kwargs) -> None:
+        """Project a linked human once; never substitute a human for a service."""
+        previous = type(self).all_objects.filter(pk=self.pk).values("principal_uuid", "user_id").first()
+        mapped = self._validate_existing_identity(previous)
+        if self.user_id and not mapped:
+            if self.user is None:
+                raise ValueError("Participant user is unavailable")
+            principal = principal_for_user(self.user)
+            if self.principal_uuid not in (None, principal.uuid):
+                raise ValueError("Participant identity conflict")
+            self.principal_uuid = principal.uuid
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"principal_uuid"}
+        super().save(*args, **kwargs)
+
+    def _validate_existing_identity(self, previous: Mapping[str, object] | None) -> bool:
+        """A mapped participant cannot silently switch human identity."""
+        mapped = False
+        if previous is not None:
+            mapped = previous["principal_uuid"] is not None
+            if mapped and (
+                self.principal_uuid != previous["principal_uuid"]
+                or (self.user_id is not None and self.user_id != previous["user_id"])
+            ):
+                raise ValueError("Participant principal is immutable")
+        return mapped
 
     def clean(self) -> None:
         """Validate participant data."""

@@ -11,16 +11,19 @@ this same module without circular import gymnastics.
 from __future__ import annotations
 
 import logging
+from typing import Any
 from uuid import uuid4
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Coalesce
 
 from cms.credential_encryption import EncryptedInstanceDataField
 from cms.models.catalogs import AppType, InstanceType
 from cms.models.lifecycle import apply_terminal_soft_delete
-from shared.db import SoftDeleteManager, SoftDeleteMixin, SoftDeleteQuerySet
+from shared.db import RecordedAuthorityFields, SoftDeleteManager, SoftDeleteMixin, SoftDeleteQuerySet
 from shared.enums import RequestType, ResourceStatus
+from shared.schemas import SubnetSpec
 
 logger = logging.getLogger(__name__)
 
@@ -61,10 +64,12 @@ class EntityBase(SoftDeleteMixin, models.Model):
     all_objects = SoftDeleteQuerySet.as_manager()
 
     class Meta:
+        """Model metadata: abstract base using the unfiltered manager."""
+
         abstract = True
         base_manager_name = "all_objects"
 
-    def save(self, *args, **kwargs):
+    def save(self, *args, **kwargs) -> None:
         """Save with terminal-status soft-delete invariant enforcement."""
         apply_terminal_soft_delete(self, kwargs)
         super().save(*args, **kwargs)
@@ -75,7 +80,7 @@ class EntityBase(SoftDeleteMixin, models.Model):
 # -----------------------------------------------------------------------------
 
 
-class Request(SoftDeleteMixin, models.Model):
+class Request(RecordedAuthorityFields, SoftDeleteMixin, models.Model):
     """Provisioning request container.
 
     Groups items requested together while allowing independent lifecycles.
@@ -99,7 +104,10 @@ class Request(SoftDeleteMixin, models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="requests",
+        null=True,
+        blank=True,
     )
+    owner_principal_uuid = models.UUIDField(null=True, blank=True, db_index=True)
     # Soft reference to workspaces.Workspace (ADR-046-R3, #1325). A scalar, not a
     # ForeignKey: cross-layer FKs are prohibited (ADR-001-R2), so CMS carries the
     # workspace's internal ID and resolves it through workspaces.services.
@@ -110,8 +118,17 @@ class Request(SoftDeleteMixin, models.Model):
     # exactly what the non-null constraint exists to prevent.
     workspace_id = models.IntegerField(
         db_index=True,
+        null=True,
+        blank=True,
         help_text="Workspace this request was launched in (soft reference; see ADR-046).",
     )
+    # Empty kind is the pre-S8 workspace-bound representation only. New account
+    # scopes must name their kind and account; no missing ID implies installation.
+    scope_kind = models.CharField(
+        max_length=16, blank=True, default="", choices=(("installation", "Installation"), ("account", "Account"))
+    )
+    account_id = models.PositiveBigIntegerField(null=True, blank=True, db_index=True)
+    organization_id = models.PositiveBigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
@@ -119,12 +136,42 @@ class Request(SoftDeleteMixin, models.Model):
     all_objects = SoftDeleteQuerySet.as_manager()
 
     class Meta:
+        """Model metadata: ordering, verbose names, and base manager."""
+
         ordering = ["-created_at"]
         verbose_name = "Request"
         verbose_name_plural = "Requests"
         base_manager_name = "all_objects"
+        constraints = [
+            models.UniqueConstraint(
+                "owner_principal_uuid",
+                "account_id",
+                Coalesce("organization_id", models.Value(0)),
+                Coalesce("workspace_id", models.Value(0)),
+                condition=models.Q(owner_principal_uuid__isnull=False, request_type="ngfw", deleted_at__isnull=True),
+                name="cms_active_device_per_principal",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        scope_kind="", account_id__isnull=True, organization_id__isnull=True, workspace_id__isnull=False
+                    )
+                    | models.Q(
+                        scope_kind="installation",
+                        account_id__isnull=True,
+                        organization_id__isnull=True,
+                        workspace_id__isnull=True,
+                    )
+                    | (
+                        models.Q(scope_kind="account", account_id__isnull=False)
+                        & (models.Q(workspace_id__isnull=True) | models.Q(organization_id__isnull=False))
+                    )
+                ),
+                name="cms_request_resource_scope_shape",
+            ),
+        ]
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"Request {self.request_id}"
 
 
@@ -164,6 +211,8 @@ class Instance(EntityBase):
     )
 
     class Meta:
+        """Model metadata: ordering, verbose names, and base manager."""
+
         ordering = ["-created_at"]
         verbose_name = "Instance"
         verbose_name_plural = "Instances"
@@ -172,7 +221,7 @@ class Instance(EntityBase):
         # admin introspection stay on the unfiltered manager.
         base_manager_name = "all_objects"
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.name} ({self.id})"
 
 
@@ -215,13 +264,15 @@ class App(EntityBase):
     )
 
     class Meta:
+        """Model metadata: ordering, verbose names, and base manager."""
+
         ordering = ["-created_at"]
         verbose_name = "App"
         verbose_name_plural = "Apps"
         # See Instance.Meta.base_manager_name for rationale.
         base_manager_name = "all_objects"
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.name} ({self.id})"
 
 
@@ -255,6 +306,8 @@ class Subnet(EntityBase):
     )
 
     class Meta:
+        """Model metadata: ordering, verbose names, and base manager."""
+
         ordering = ["-created_at"]
         verbose_name = "Subnet"
         verbose_name_plural = "Subnets"
@@ -284,9 +337,8 @@ class Subnet(EntityBase):
         Raises:
             pydantic.ValidationError: If data is invalid.
         """
-        from shared.schemas import SubnetSpec
 
-        spec_data: dict = {"name": self.name, **self.data}
+        spec_data: dict[str, Any] = {"name": self.name, **self.data}
         if self.id:
             spec_data["uuid"] = str(self.id)
         SubnetSpec.model_validate(spec_data)

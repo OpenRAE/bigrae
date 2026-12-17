@@ -9,9 +9,7 @@ evidence diverges, and refusal to rewrite a scope that already exists.
 
 The binding behavior itself -- taking a genuinely unbound pre-#1325 row and
 scoping it -- cannot be expressed against the current models, because
-``cms.0040`` / ``engine.0042`` make the scope columns non-null. That half is
-covered against the real historical schema in
-``test_backfill_migration_schema``.
+``cms.0040`` / ``engine.0042`` make the scope columns non-null.
 """
 
 from __future__ import annotations

@@ -15,6 +15,9 @@ from django.db import transaction
 from ctf.enums import ParticipantRole, ParticipantStatus
 from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
 from ctf.models import CTFParticipant
+from ctf.services.notification.live import request_position_reconcile
+from ctf.services.scoring._maintenance import recompute_team_score
+from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -41,12 +44,14 @@ def _locked_participant(participant_id: UUID) -> CTFParticipant:
         ) from None
 
 
-def _recompute_team(participant: CTFParticipant) -> None:
-    """Refresh the materialized team score after an eligibility-affecting change."""
-    if participant.team_id is not None:
-        from ctf.services.scoring import recompute_team_score
+def refresh_participant_standing(participant: CTFParticipant) -> None:
+    """Refresh the materialized team score after an eligibility-affecting change.
 
+    Eligibility changes who ranks, so board positions can move (CTF-802).
+    """
+    if participant.team_id is not None:
         recompute_team_score(participant.team_id)
+    request_position_reconcile(participant.event_id)
 
 
 def _restored_status() -> str:
@@ -73,7 +78,7 @@ def ban_participant(participant_id: UUID, reason: str | None = None) -> CTFParti
         participant.status = ParticipantStatus.BANNED.value
         participant.status_reason = (reason or "").strip()
         participant.save(update_fields=["status", "status_reason", "updated_at"])
-        _recompute_team(participant)
+        refresh_participant_standing(participant)
     logger.info("Banned participant %s", participant_id)
     return participant
 
@@ -87,7 +92,7 @@ def unban_participant(participant_id: UUID) -> CTFParticipant:
         participant.status = _restored_status()
         participant.status_reason = ""
         participant.save(update_fields=["status", "status_reason", "updated_at"])
-        _recompute_team(participant)
+        refresh_participant_standing(participant)
     logger.info("Unbanned participant %s", participant_id)
     return participant
 
@@ -107,8 +112,8 @@ def disqualify_participant(participant_id: UUID, reason: str | None = None) -> C
         participant.status = ParticipantStatus.DISQUALIFIED.value
         participant.status_reason = (reason or "").strip()
         participant.save(update_fields=["status", "status_reason", "updated_at"])
-        _recompute_team(participant)
-    logger.info("Disqualified participant %s: %s", participant_id, reason or "No reason provided")
+        refresh_participant_standing(participant)
+    logger.info("Disqualified participant %s: %s", participant_id, safe_log_value(reason or "No reason provided"))
     return participant
 
 
@@ -121,7 +126,7 @@ def requalify_participant(participant_id: UUID) -> CTFParticipant:
         participant.status = _restored_status()
         participant.status_reason = ""
         participant.save(update_fields=["status", "status_reason", "updated_at"])
-        _recompute_team(participant)
+        refresh_participant_standing(participant)
     logger.info("Requalified participant %s", participant_id)
     return participant
 
@@ -140,7 +145,7 @@ def set_participant_role(participant_id: UUID, role: str) -> CTFParticipant:
         if participant.role != role:
             participant.role = role
             participant.save(update_fields=["role", "updated_at"])
-            _recompute_team(participant)
+            refresh_participant_standing(participant)
     logger.info("Set participant %s role to %s", participant_id, role)
     return participant
 
@@ -152,6 +157,6 @@ def set_participant_hidden(participant_id: UUID, hidden: bool) -> CTFParticipant
         if participant.hidden != hidden:
             participant.hidden = hidden
             participant.save(update_fields=["hidden", "updated_at"])
-            _recompute_team(participant)
+            refresh_participant_standing(participant)
     logger.info("Set participant %s hidden=%s", participant_id, hidden)
     return participant

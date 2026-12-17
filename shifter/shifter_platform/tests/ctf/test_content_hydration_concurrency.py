@@ -17,14 +17,14 @@ from ctf.content_bundle import parse_ctf_content_bundle
 from ctf.enums import EventStatus
 from ctf.exceptions import CTFError
 from ctf.models import CTFChallenge, CTFContentHydrationReceipt, CTFEvent
-from ctf.services.challenge import update_challenge
+from ctf.services.challenge._challenge_write import update_challenge
 from ctf.services.content_hydration import (
     ContentHydrationResult,
     assert_event_content_hydration_ready,
     hydrate_event_ctf_content,
 )
 from ctf.services.content_resolution import HydrationSourceEvidence, ResolvedCtfContent
-from ctf.services.event import open_registration, start_event
+from ctf.services.event._lifecycle import open_registration, start_event
 from shared.schemas.ctf_content_reference import load_ctf_content_references_json
 
 pytestmark = [
@@ -158,11 +158,11 @@ def test_readiness_service_owns_its_postgres_lock_transaction(organizer_user) ->
         assert_event_content_hydration_ready(event)
 
 
-def test_activation_and_edit_never_commit_active_stale_content(organizer_user) -> None:
+def test_activation_and_edit_never_commit_active_stale_content(organizer_user, organizer_credential) -> None:
     event = _event(organizer_user)
     hydrate_event_ctf_content(event.pk, _resolved(), actor_id=organizer_user.pk)
     challenge = CTFChallenge.objects.get(event=event, source_id="challenge-one")
-    assert open_registration(event) is True
+    assert open_registration(event, actor=organizer_credential) is True
 
     barrier = threading.Barrier(2)
     with (

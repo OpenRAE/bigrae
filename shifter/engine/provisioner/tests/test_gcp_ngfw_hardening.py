@@ -10,9 +10,9 @@ Two behaviours are locked in here:
    in logs, never emitted in clear text.
 
 Per ADR-019-R1 these tests mock only true process/network/cloud boundaries: the
-Google Cloud SDK is injected via ``sys.modules`` (the import boundary, since it
-is not installed in the test venv) and ``boto3.client`` is stubbed for the
-secrets fetch. No first-party seams are patched.
+Google Cloud SDK modules are replaced where ``gdc.vmseries.assets`` looks them
+up (the SDK boundary) and ``boto3.client`` is stubbed for the secrets fetch. No
+first-party seams are patched.
 """
 
 import logging
@@ -25,21 +25,18 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import ngfw_runtime
 from config import resolve_ngfw_attachment_config
-from gdc_vmseries_assets import _delete_bootstrap_iso, _upload_bootstrap_iso
+from gdc.vmseries.assets import _delete_bootstrap_iso, _upload_bootstrap_iso
+from ngfw import runtime
 
 
 def _install_fake_gcs(storage_module: ModuleType, exceptions_module: ModuleType):
-    """Inject fake google SDK modules into sys.modules (the import boundary)."""
-    fake_modules = {
-        "google": ModuleType("google"),
-        "google.cloud": ModuleType("google.cloud"),
-        "google.cloud.storage": storage_module,
-        "google.api_core": ModuleType("google.api_core"),
-        "google.api_core.exceptions": exceptions_module,
-    }
-    return patch.dict(sys.modules, fake_modules)
+    """Replace the google SDK modules that ``gdc.vmseries.assets`` uses (the SDK boundary)."""
+    return patch.multiple(
+        "gdc.vmseries.assets",
+        storage=storage_module,
+        google_exceptions=exceptions_module,
+    )
 
 
 class TestNgfwProviderClassification:
@@ -119,7 +116,7 @@ class TestBootstrapIsoUrlRedaction:
         storage_module = self._storage_module()
         with (
             _install_fake_gcs(storage_module, self._exceptions_module()),
-            caplog.at_level(logging.INFO, logger="gdc_vmseries_assets"),
+            caplog.at_level(logging.INFO, logger="gdc.vmseries.assets"),
         ):
             url = _upload_bootstrap_iso(
                 config=self._config(),
@@ -141,7 +138,7 @@ class TestBootstrapIsoUrlRedaction:
         url = f"gs://{self._BUCKET}/bootstrap/ngfw/{self._INSTANCE}/bootstrap.iso"
         with (
             _install_fake_gcs(storage_module, self._exceptions_module()),
-            caplog.at_level(logging.INFO, logger="gdc_vmseries_assets"),
+            caplog.at_level(logging.INFO, logger="gdc.vmseries.assets"),
         ):
             _delete_bootstrap_iso(url)
         storage_module.Client.assert_called()
@@ -165,10 +162,10 @@ class TestNgfwRuntimeIpRedaction:
         monkeypatch.setenv("AWS_REGION", "us-east-2")
         with (
             patch("boto3.client", side_effect=RuntimeError("secrets boundary unavailable")),
-            caplog.at_level(logging.INFO, logger="ngfw_runtime"),
+            caplog.at_level(logging.INFO, logger="ngfw.runtime"),
             pytest.raises(RuntimeError),
         ):
-            ngfw_runtime.configure_ngfw_subnets(
+            runtime.configure_ngfw_subnets(
                 subnets=[{"cidr": "10.1.0.0/24"}],
                 range_id=42,
                 management_ip="10.200.0.20",

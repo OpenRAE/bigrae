@@ -6,14 +6,14 @@ Provides business logic for flag submission and scoring.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import Avg, Count, Q, QuerySet
 
-from ctf.enums import ScoringMode
+from ctf.enums import LiveNotificationKind, ScoringMode
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
 from ctf.models import (
     CTFChallenge,
@@ -21,23 +21,28 @@ from ctf.models import (
     CTFParticipant,
     CTFSubmission,
 )
-from ctf.services.challenge import verify_flag
+from ctf.services.challenge._access import assert_challenge_available_for_participant
+from ctf.services.challenge._flag_verify import verify_flag
+from ctf.services.notification.live import request_live_notice, request_position_reconcile
+from ctf.services.participant.queries import assert_participant_can_compete
+from ctf.services.scoring._maintenance import apply_dynamic_decay, recompute_participant_score, recompute_team_score
+from ctf.services.submission_gates import (
+    _check_attempt_limit_or_raise,
+    _check_submission_cooldown_or_raise,
+)
 from ctf.services.submission_receipts import (
     SubmissionDecision,
     consume_receipt,
     revalidate_receipt_for_commit,
     verify_and_score,
 )
+from ctf.services.webhook import emit_webhook
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
 _REDACTED_RECEIPT = "[signed receipt redacted]"
 
 # Pacing gates split out for size (python:S104); same-transaction semantics.
-from ctf.services.submission_gates import (  # noqa: E402
-    _check_attempt_limit_or_raise,
-    _check_submission_cooldown_or_raise,
-)
 
 
 def _validate_submitted_flag(submitted_flag: object) -> str:
@@ -95,16 +100,26 @@ def _record_submission_locked(
     challenge_id = challenge.id
     dynamic_mode = event.scoring_mode == ScoringMode.DYNAMIC.value
     with transaction.atomic():
-        locked_participant = CTFParticipant.objects.select_for_update().select_related("event").get(pk=participant.id)
+        # Lock only the participant and challenge rows, and with NO KEY UPDATE: the
+        # submission never changes their keys. A FOR UPDATE lock here blocked the
+        # key-share locks that an event-wide communication release takes on
+        # participant rows while it holds the event row, and the submission's own
+        # foreign-key checks then waited on that event row: a deadlock.
+        locked_participant = (
+            CTFParticipant.objects.select_for_update(no_key=True, of=("self",))
+            .select_related("event")
+            .get(pk=participant.id)
+        )
         # The challenge lock is the shared fence for receipt context and dynamic
         # scoring. Legacy static/regex/HTTP submissions retain the same behavior;
         # they simply gain a final availability check against the locked rows.
-        locked_challenge = CTFChallenge.objects.select_for_update().select_related("event").get(pk=challenge.pk)
+        locked_challenge = (
+            CTFChallenge.objects.select_for_update(no_key=True, of=("self",))
+            .select_related("event")
+            .get(pk=challenge.pk)
+        )
 
-        from ctf.services.challenge import assert_challenge_available_for_participant
-        from ctf.services.participant.queries import assert_participant_can_compete
-
-        assert_participant_can_compete(locked_participant)
+        assert_participant_can_compete(locked_participant, validate_team=True)
         assert_challenge_available_for_participant(locked_participant, locked_challenge)
         if decision.receipt_evidence is not None:
             revalidate_receipt_for_commit(decision.receipt_evidence, locked_participant, locked_challenge)
@@ -151,6 +166,8 @@ def _record_submission_locked(
             is_correct=decision.is_correct,
             dynamic_mode=dynamic_mode,
         )
+        if decision.is_correct:
+            _request_live_work(locked_challenge, first_blood=first_blood)
 
     _emit_solve_events(submission, participant, challenge, is_correct=decision.is_correct, first_blood=first_blood)
 
@@ -167,16 +184,19 @@ def _maintain_scores(
 ) -> bool:
     """Maintain leaderboard state and report whether this is first blood."""
     if dynamic_mode and is_correct:
-        from ctf.services.scoring import apply_dynamic_decay
-
         apply_dynamic_decay(challenge)
         submission.refresh_from_db(fields=["points_awarded"])
     elif is_correct:
-        from ctf.services.scoring import recompute_participant_score, recompute_team_score
-
         recompute_participant_score(participant.id)
         recompute_team_score(participant.team_id)
     return is_correct and CTFSubmission.objects.filter(challenge=challenge, is_correct=True).count() == 1
+
+
+def _request_live_work(challenge: CTFChallenge, *, first_blood: bool) -> None:
+    """Queue live notification work in the solve transaction (CTF-802, ADR-072)."""
+    request_position_reconcile(challenge.event_id)
+    if first_blood:
+        request_live_notice(challenge.event, LiveNotificationKind.FIRST_BLOOD, challenge.pk)
 
 
 def _emit_solve_events(
@@ -190,7 +210,6 @@ def _emit_solve_events(
     """Emit solve fanout after the authoritative transaction commits."""
     if not is_correct:
         return
-    from ctf.services.webhook import emit_webhook
 
     solve_data = {
         "challenge_id": str(challenge.pk),
@@ -201,17 +220,6 @@ def _emit_solve_events(
     }
     emit_webhook(challenge.event, "flag_solve", solve_data)
     if first_blood:
-        from ctf.services.notification import publish_event_notification
-
-        publish_event_notification(
-            challenge.event,
-            "first_blood",
-            {
-                "challenge_id": str(challenge.pk),
-                "challenge_name": challenge.name,
-                "participant_name": participant.name,
-            },
-        )
         emit_webhook(challenge.event, "first_blood", solve_data)
 
 
@@ -243,7 +251,7 @@ def submit_flag(
     """
     submitted_flag = _validate_submitted_flag(submitted_flag)
 
-    logger.info(
+    logger.debug(
         "Flag submission: participant=%s, challenge=%s",
         participant_id,
         safe_log_value(challenge_id),
@@ -252,17 +260,15 @@ def submit_flag(
     participant, challenge = _load_submission_entities(participant_id, challenge_id)
 
     # Compete gate before any flag verification work: refuses unregistered,
-    # disqualified, and banned rows plus observers (CTF-604/605/609).
-    from ctf.services.participant.queries import assert_participant_can_compete
-
-    assert_participant_can_compete(participant)
+    # disqualified, and banned rows plus observers (CTF-604/605/609). A teamless
+    # participant competes as an individual (#3000); validate_team only rejects a
+    # stale or cross-event team reference, never the absence of a team.
+    assert_participant_can_compete(participant, validate_team=True)
 
     # Issue #769: shared participant→challenge availability policy. Same
     # contract as use_hint(), so hints can never be easier to obtain than
     # flag submission. Covers event match, ACTIVE status, competition
     # window (CTF-702), visibility, release state, and prerequisites.
-    from ctf.services.challenge import assert_challenge_available_for_participant
-
     assert_challenge_available_for_participant(participant, challenge)
 
     decision = verify_and_score(
@@ -301,44 +307,47 @@ def get_participant_submissions(
     return qs.select_related("challenge").order_by("-submitted_at")
 
 
-def get_participant_solve_history(
-    participant_id: UUID,
-    freeze_at: datetime | None = None,
-) -> list[dict[str, Any]]:
-    """Participant-safe correct-solve history for scoreboard row drill-down.
+@dataclass(frozen=True)
+class SubmissionFilters:
+    """Typed organizer filters for one event's submission log (CTF-1305).
 
-    Returns only *correct* submissions, newest first, projected to non-secret
-    fields: challenge name, category, points awarded, and solve time. The
-    submitted flag, attempt IP address, and incorrect-attempt details are
-    deliberately excluded so this projection is safe to render on a
-    participant-visible surface (issue #521 / CTF-401). Ranking and tie-break
-    semantics (CTF-406) stay in ``ctf.services.scoring``; this is a display
-    read only.
-
-    Args:
-        participant_id: UUID of the participant whose solves to return.
-        freeze_at: When set, solves submitted at or after this cutoff are
-            excluded so the drill-down matches the frozen scoreboard's
-            visibility. Pass ``None`` (organizer view, or an unfrozen board)
-            to return the full correct-solve history.
-
-    Returns:
-        List of dicts with ``challenge_name``, ``category``, ``points``, and
-        ``solved_at`` (ISO-8601), ordered newest solve first.
+    ``search`` is literal text matched case-insensitively against the participant
+    display name, the challenge name, and the stored submitted value.
     """
-    solves = CTFSubmission.objects.filter(participant_id=participant_id, is_correct=True)
-    if freeze_at is not None:
-        solves = solves.filter(submitted_at__lt=freeze_at)
-    solves = solves.select_related("challenge").order_by("-submitted_at")
-    return [
-        {
-            "challenge_name": solve.challenge.name,
-            "category": solve.challenge.category,
-            "points": solve.points_awarded,
-            "solved_at": solve.submitted_at.isoformat(),
-        }
-        for solve in solves
-    ]
+
+    is_correct: bool | None = None
+    participant_id: UUID | None = None
+    challenge_id: UUID | None = None
+    submitted_after: datetime | None = None
+    submitted_before: datetime | None = None
+    search: str = ""
+
+
+def filter_event_submissions(event_id: UUID, filters: SubmissionFilters) -> QuerySet[CTFSubmission]:
+    """Return one event's submissions that match ``filters``, newest first.
+
+    Both the participant and the challenge of each row are constrained to the
+    event before any filter applies, so an ID from another event matches nothing.
+    The caller MUST have authorized submission review for ``event_id``.
+    """
+    qs = CTFSubmission.objects.filter(participant__event_id=event_id, challenge__event_id=event_id)
+    if filters.is_correct is not None:
+        qs = qs.filter(is_correct=filters.is_correct)
+    if filters.participant_id is not None:
+        qs = qs.filter(participant_id=filters.participant_id)
+    if filters.challenge_id is not None:
+        qs = qs.filter(challenge_id=filters.challenge_id)
+    if filters.submitted_after is not None:
+        qs = qs.filter(submitted_at__gte=filters.submitted_after)
+    if filters.submitted_before is not None:
+        qs = qs.filter(submitted_at__lte=filters.submitted_before)
+    if filters.search:
+        qs = qs.filter(
+            Q(participant__name__icontains=filters.search)
+            | Q(challenge__name__icontains=filters.search)
+            | Q(submitted_flag__icontains=filters.search)
+        )
+    return qs.select_related("participant", "challenge").order_by("-submitted_at", "-id")
 
 
 def get_challenge_submissions(challenge_id: UUID) -> QuerySet[CTFSubmission]:
@@ -414,8 +423,6 @@ def rate_challenge(
     # bypass the access predicate the views apply via
     # `is_active_participant`. The shared compete assert also enforces the
     # CTF-604 observer rule at this choke point.
-    from ctf.services.participant.queries import assert_participant_can_compete
-
     assert_participant_can_compete(participant)
 
     try:
@@ -467,7 +474,7 @@ def rate_challenge(
         "Challenge rated: participant=%s, challenge=%s, value=%d",
         participant_id,
         safe_log_value(challenge_id),
-        safe_log_value(value),
+        value,
     )
 
     return rating
@@ -482,8 +489,6 @@ def get_challenge_rating(challenge_id: UUID) -> dict[str, float | int | None]:
     Returns:
         Dict with 'average' (float or None) and 'count' (int).
     """
-    from django.db.models import Avg, Count
-
     result = CTFChallengeRating.objects.filter(challenge_id=challenge_id).aggregate(
         average=Avg("value"),
         count=Count("id"),

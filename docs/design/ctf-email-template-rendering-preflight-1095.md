@@ -42,7 +42,7 @@ mail-delivery redesign, or a new CTF authorization model.
 | Custom render entrypoint | `ctf.services.notification._render_email()` | Preserve the `(html_content, text_content, custom_subject)` contract and the `invitation` -> `invite` notification-type mapping. |
 | Custom template persistence | `CTFEmailTemplate`, `CTFBaseModel.save()` / `full_clean()` | Model-level `clean()` is the broadest guard for API, admin, and direct model saves; view-only validation is not enough. |
 | Organizer auth | `@login_required`, `@ctf_organizer_required`, `_resolve_owned_event_json()` | Keep event ownership checks at the view boundary for the JSON API. |
-| Service auth pattern | `ctf.services.authorization.assert_actor_owns_event()` | If template write behavior moves into services, apply the same defense-in-depth pattern used by organizer-owned CTF content. |
+| Service auth pattern | `ctf.services.authorization.assert_event_action()` | If template write behavior moves into services, apply the same defense-in-depth pattern used by organizer-owned CTF content. |
 | JSON body shape | `_parse_body_object()` and `_get_body_str()` in `ctf.views` | Reuse current 400-envelope parsing/type checks; do not add a second request parser or serializer only for templates. |
 | Domain errors | `ctf.exceptions.CTFValidationError` and existing view `JsonResponse({"error": ...})` patterns | Do not create a parallel template exception hierarchy or leak raw parser internals to clients. |
 | Logging | module loggers plus `shared.log_sanitize.safe_log_value()` | Log event/template ids, notification type, counts, and policy classes; never log raw HTML/text bodies, invite tokens, access URLs, participant emails without sanitization, or failure payloads. |

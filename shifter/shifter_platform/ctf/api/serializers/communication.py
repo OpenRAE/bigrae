@@ -11,9 +11,33 @@ recipient list.
 
 from __future__ import annotations
 
+from typing import Any
+
+from django.conf import settings
+from django.db.models import OuterRef, QuerySet, Subquery
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from ctf.models import CommunicationCampaign
+from ctf.api.serializers.communication_console import CommunicationTriggerProjectionSerializer
+from ctf.communication_contracts import (
+    MAX_AUDIENCE_IDS,
+    MAX_BODY_BYTES,
+    MAX_REF_CHARS,
+    MAX_SUBJECT_CODEPOINTS,
+    MAX_TARGET_EVENTS,
+    validate_audience_spec,
+    validate_message_content,
+    validate_trigger_spec,
+)
+from ctf.enums_communication import AcknowledgementPolicy, AudienceKind, CommunicationChannel, TriggerKind
+from ctf.exceptions import CTFCommunicationError
+from ctf.models import CommunicationCampaign, MessageRevision, RecipientSnapshot
+from ctf.services.communication.inbox import has_open_obligation
+from ctf.services.communication.reporting import trigger_projection
+from shared.api.closed_serializer import ClosedSerializer
+from shared.api.strict_json import ClosedJSONParser
+
+INVALID_VALUE = "Invalid value."
 
 
 class CommunicationInboxItemSerializer(serializers.Serializer):
@@ -32,7 +56,38 @@ class CommunicationInboxItemSerializer(serializers.Serializer):
     acknowledgement_policy = serializers.CharField(source="intent.acknowledgement_policy", read_only=True)
     read_at = serializers.DateTimeField(source="receipt.read_at", read_only=True, allow_null=True)
     acknowledged_at = serializers.DateTimeField(source="receipt.acknowledged_at", read_only=True, allow_null=True)
+    dismissed_at = serializers.DateTimeField(source="receipt.dismissed_at", read_only=True, allow_null=True)
+    action_required = serializers.SerializerMethodField(
+        help_text="True while the pinned policy still needs a read or an explicit acknowledgement"
+    )
     created_at = serializers.DateTimeField(source="intent.released_at", read_only=True, allow_null=True)
+
+    def get_action_required(self, snapshot: RecipientSnapshot) -> bool:
+        """Return whether the pinned policy still needs a participant action."""
+        return has_open_obligation(snapshot)
+
+
+def with_latest_revision(queryset: QuerySet[CommunicationCampaign]) -> QuerySet[CommunicationCampaign]:
+    """Annotate each campaign with its newest revision identity; never loads revision bodies."""
+    latest = MessageRevision.objects.filter(campaign=OuterRef("pk")).order_by("-revision_number")
+    return queryset.annotate(
+        latest_revision_id=Subquery(latest.values("id")[:1]),
+        latest_revision_number=Subquery(latest.values("revision_number")[:1]),
+    )
+
+
+class CommunicationTargetRefSerializer(serializers.Serializer):
+    """Target event identity and display name."""
+
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(read_only=True)
+
+
+class CommunicationRevisionRefSerializer(serializers.Serializer):
+    """Immutable revision identity."""
+
+    id = serializers.UUIDField(read_only=True)
+    revision_number = serializers.IntegerField(read_only=True)
 
 
 class CommunicationCampaignSummarySerializer(serializers.Serializer):
@@ -45,8 +100,143 @@ class CommunicationCampaignSummarySerializer(serializers.Serializer):
     channels = serializers.ListField(child=serializers.CharField(), read_only=True)
     acknowledgement_policy = serializers.CharField(read_only=True)
     target_event_count = serializers.SerializerMethodField()
+    target_events = serializers.SerializerMethodField()
+    latest_revision = serializers.SerializerMethodField()
+    trigger = serializers.SerializerMethodField()
     created_at = serializers.DateTimeField(read_only=True)
 
     def get_target_event_count(self, campaign: CommunicationCampaign) -> int:
-        """Return the number of events the campaign targets (no identities exposed)."""
-        return campaign.target_events.count()
+        """Return the number of events the campaign targets."""
+        return len(campaign.target_events.all())
+
+    @extend_schema_field(CommunicationTargetRefSerializer(many=True))
+    def get_target_events(self, campaign: CommunicationCampaign) -> list[dict[str, Any]]:
+        """Return the target events; callers authorize every target before projection."""
+        events = sorted(campaign.target_events.all(), key=lambda event: (event.name, str(event.pk)))
+        return [{"id": event.pk, "name": event.name} for event in events]
+
+    @extend_schema_field(CommunicationRevisionRefSerializer(allow_null=True))
+    def get_latest_revision(self, campaign: CommunicationCampaign) -> dict[str, Any] | None:
+        """Return the newest immutable revision identity for an explicit reviewed release."""
+        if hasattr(campaign, "latest_revision_id"):
+            # Collection queries annotate the identity (``with_latest_revision``).
+            revision_id, number = campaign.latest_revision_id, getattr(campaign, "latest_revision_number", None)
+        else:
+            latest = campaign.message_revisions.order_by("-revision_number").values("id", "revision_number").first()
+            revision_id, number = (latest["id"], latest["revision_number"]) if latest else (None, None)
+        return None if revision_id is None else {"id": revision_id, "revision_number": number}
+
+    @extend_schema_field(CommunicationTriggerProjectionSerializer)
+    def get_trigger(self, campaign: CommunicationCampaign) -> dict[str, Any]:
+        """Return the closed trigger kind and its UTC instant."""
+        return CommunicationTriggerProjectionSerializer(trigger_projection(campaign)).data
+
+
+# Write contracts deliberately enumerate every supported field. Domain validators
+# own the discriminated shapes and content semantics for HTTP and internal callers.
+
+
+class CommunicationJSONParser(ClosedJSONParser):
+    """Allow escaped max-size content and bounded references in one envelope."""
+
+    max_bytes = 1_048_576
+
+
+class CommunicationAudienceSerializer(ClosedSerializer):
+    """Closed audience variants; semantics remain in the domain contract."""
+
+    kind = serializers.ChoiceField(choices=[v.value for v in AudienceKind])
+    participant_ids = serializers.ListField(
+        child=serializers.UUIDField(), min_length=1, max_length=MAX_AUDIENCE_IDS, required=False
+    )
+    team_ids = serializers.ListField(
+        child=serializers.UUIDField(), min_length=1, max_length=MAX_AUDIENCE_IDS, required=False
+    )
+    event_ids = serializers.ListField(
+        child=serializers.UUIDField(), min_length=1, max_length=MAX_AUDIENCE_IDS, required=False
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        normalized = {
+            key: [str(v) for v in value] if isinstance(value, list) else value for key, value in attrs.items()
+        }
+        try:
+            return validate_audience_spec(normalized)
+        except CTFCommunicationError:
+            raise serializers.ValidationError(INVALID_VALUE) from None
+
+
+class CommunicationTriggerSerializer(ClosedSerializer):
+    """Typed trigger fields with UTC/reference rules delegated to the domain."""
+
+    kind = serializers.ChoiceField(choices=[v.value for v in TriggerKind])
+    due_at = serializers.CharField(max_length=64, required=False)
+    event_status = serializers.CharField(max_length=32, required=False)
+    declaration_ref = serializers.CharField(max_length=MAX_REF_CHARS, required=False)
+    occurrence_ref = serializers.CharField(max_length=MAX_REF_CHARS, required=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return validate_trigger_spec(attrs)
+        except CTFCommunicationError:
+            raise serializers.ValidationError(INVALID_VALUE) from None
+
+
+class CommunicationRevisionSerializer(ClosedSerializer):
+    """Append-only content revision input."""
+
+    subject = serializers.CharField(max_length=MAX_SUBJECT_CODEPOINTS, trim_whitespace=False)
+    body = serializers.CharField(max_length=MAX_BODY_BYTES, allow_blank=True, trim_whitespace=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        try:
+            content = validate_message_content(
+                {key: attrs[key] for key in ("subject", "body")},
+                allowed_link_hosts=settings.CTF_COMMUNICATION_ALLOWED_LINK_HOSTS,
+            )
+        except CTFCommunicationError:
+            raise serializers.ValidationError(INVALID_VALUE) from None
+        return {**attrs, "subject": content["subject"], "body": content["body"]}
+
+
+class CommunicationCreateSerializer(CommunicationRevisionSerializer):
+    """Organizer authoring input; actor and provenance are always server derived."""
+
+    account = serializers.UUIDField(required=False)
+    organization = serializers.UUIDField(required=False)
+    workspace = serializers.UUIDField(required=False)
+    title = serializers.CharField(max_length=200)
+    target_event_ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=MAX_TARGET_EVENTS)
+    audience_spec = CommunicationAudienceSerializer()
+    trigger_spec = CommunicationTriggerSerializer()
+    channels = serializers.ListField(
+        child=serializers.ChoiceField(choices=[v.value for v in CommunicationChannel]), min_length=1, max_length=2
+    )
+    acknowledgement_policy = serializers.ChoiceField(choices=[v.value for v in AcknowledgementPolicy], default="none")
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Validate the draft and require one explicit native campaign parent."""
+        attrs = super().validate(attrs)
+        if sum(name in attrs for name in ("account", "organization", "workspace")) != 1:
+            raise serializers.ValidationError(INVALID_VALUE)
+        return attrs
+
+
+class CommunicationReleaseSerializer(ClosedSerializer):
+    """Stable occurrence identity; scheduling time comes from the pinned trigger."""
+
+    occurrence_key = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$", max_length=MAX_REF_CHARS)
+    revision_id = serializers.UUIDField(required=False)
+
+
+class CommunicationEmptySerializer(ClosedSerializer):
+    """Actions with no caller-controlled state."""
+
+
+class CommunicationIntentSerializer(serializers.Serializer):
+    """Acceptance is distinct from channel delivery or participant interaction."""
+
+    id = serializers.UUIDField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    due_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    released_at = serializers.DateTimeField(read_only=True, allow_null=True)

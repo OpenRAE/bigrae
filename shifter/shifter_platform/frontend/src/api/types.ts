@@ -1,5 +1,8 @@
 /** Shared types re-exported from the generated OpenAPI schema. */
-import type { components } from "./schema";
+import type { components, operations } from "./schema";
+
+export type ContentScopeOption = components["schemas"]["ContentScopeOption"];
+export type ContentScopePage = components["schemas"]["ContentScopePage"];
 
 export type AuditLog = components["schemas"]["AuditLog"];
 export type PaginatedAuditLogList = components["schemas"]["PaginatedAuditLogList"];
@@ -16,9 +19,7 @@ export type DashboardSummary = components["schemas"]["DashboardSummary"];
  * `schema.d.ts` via `npm run gen:api` instead.
  */
 export type AdminUserListItem = components["schemas"]["AdminUserListItem"];
-export type AdminUserDetail = components["schemas"]["AdminUserDetail"];
 export type PaginatedAdminUserListItemList = components["schemas"]["PaginatedAdminUserListItemList"];
-export type OrganizerGrantResult = components["schemas"]["OrganizerGrantResult"];
 
 /**
  * User lifecycle administration types (#1943, PLAT-236). The `management`
@@ -28,11 +29,14 @@ export type OrganizerGrantResult = components["schemas"]["OrganizerGrantResult"]
  * `AdminUserDetail` are server-derived; the SPA never reconstructs transition or
  * reset-eligibility policy from them.
  */
-export type AccountLifecycleAction = components["schemas"]["LifecycleTransitionRequestActionEnum"];
-export type LifecycleTransitionRequest = components["schemas"]["LifecycleTransitionRequest"];
-export type TransferOwnershipRequest = components["schemas"]["TransferOwnershipRequest"];
-export type TransferOwnershipResult = components["schemas"]["TransferOwnershipResult"];
-export type TransferOwnershipResourceKind = components["schemas"]["TransferOwnershipRequest"]["resource_kinds"][number];
+
+/** Runtime Mission Control lease-policy administration contracts (#2169). */
+export type MissionControlLeasePolicy = components["schemas"]["LeasePolicy"];
+export type MissionControlLeasePolicyOverride = components["schemas"]["LeasePolicyOverride"];
+export type MissionControlLeasePolicyGroup = components["schemas"]["LeasePolicyGroupSettings"];
+export type MissionControlLeasePolicySettings = components["schemas"]["MissionControlLeasePolicySettings"];
+export type ReplaceMissionControlLeasePolicyRequest = components["schemas"]["ReplaceLeasePolicy"];
+export type ResetMissionControlLeasePolicyRequest = components["schemas"]["ResetLeasePolicy"];
 
 /**
  * Organization/workspace admin console types (#1938, PLAT-231), re-exported from
@@ -41,11 +45,6 @@ export type TransferOwnershipResourceKind = components["schemas"]["TransferOwner
  * rather than hand-copying. `role`/`capabilities` are advisory display data — the
  * `/api/v1/workspaces/` endpoints reauthorize every operation.
  */
-export type PrincipalWorkspaceContext = components["schemas"]["PrincipalWorkspaceContext"];
-export type PaginatedPrincipalWorkspaceContextList =
-  components["schemas"]["PaginatedPrincipalWorkspaceContextList"];
-export type OrganizationRef = components["schemas"]["OrganizationRef"];
-export type WorkspaceRole = components["schemas"]["WorkspaceRoleEnum"];
 
 /**
  * Organization profile & settings types (#1939, PLAT-232), re-exported from the
@@ -54,7 +53,6 @@ export type WorkspaceRole = components["schemas"]["WorkspaceRoleEnum"];
  */
 export type OrganizationProfile = components["schemas"]["OrganizationProfile"];
 export type OrganizationProfileUpdate = components["schemas"]["PatchedOrganizationProfileUpdate"];
-export type PaginatedOrganizationProfileList = components["schemas"]["PaginatedOrganizationProfileList"];
 
 /**
  * Workspace lifecycle types (#1940, PLAT-233), re-exported from the generated
@@ -63,19 +61,24 @@ export type PaginatedOrganizationProfileList = components["schemas"]["PaginatedO
  * hand-copying. Workspaces are addressed by their public UUID only.
  */
 export type Workspace = components["schemas"]["Workspace"];
-export type CreateWorkspaceRequest = components["schemas"]["CreateWorkspace"];
-export type TransferWorkspaceOwnershipRequest = components["schemas"]["TransferWorkspaceOwnership"];
 // Workspace network egress policy (#1945, PLAT-238). The workspace-selectable
 // subset of the canonical RangeEgressMode vocabulary; the server re-validates and
 // authorizes every change.
 export type WorkspaceEgressPolicy = components["schemas"]["EgressPolicyEnum"];
-export type SetWorkspaceEgressPolicyRequest = components["schemas"]["SetWorkspaceEgressPolicy"];
 // Workspace resource quotas & usage (#1946, PLAT-239). Read-only projection of
 // usage against configured limits plus recent quota decisions; policy authoring
 // is a superuser-only Django-admin escape hatch, never a SPA surface.
 export type WorkspaceQuota = components["schemas"]["WorkspaceQuota"];
 export type WorkspaceQuotaResource = components["schemas"]["WorkspaceQuotaResource"];
 export type WorkspaceQuotaDecision = components["schemas"]["WorkspaceQuotaDecision"];
+
+/** OpenFGA-backed workspace authorization administration contracts (#2315). */
+export type AuthorizationAction = components["schemas"]["AuthorizationAction"];
+export type PredefinedAuthorizationPolicy = components["schemas"]["PredefinedAuthorizationPolicy"];
+export type AuthorizationMetadata = components["schemas"]["AuthorizationMetadata"];
+export type AuthorizationMutation = components["schemas"]["AuthorizationMutation"];
+export type AuthorizationOperation = components["schemas"]["AuthorizationOperation"];
+export type AuthorizationEffect = components["schemas"]["EffectEnum"];
 
 /**
  * Workspace membership & roles types (#1941, PLAT-234), re-exported from the
@@ -85,13 +88,8 @@ export type WorkspaceQuotaDecision = components["schemas"]["WorkspaceQuotaDecisi
  * `user_id` the roster projection exposes; the closed `WorkspaceRole` vocabulary
  * is rendered as data/request values only and never used to reconstruct policy.
  */
-export type WorkspaceMembership = components["schemas"]["WorkspaceMembership"];
-export type AddWorkspaceMemberRequest = components["schemas"]["AddWorkspaceMember"];
-export type ChangeWorkspaceMemberRoleRequest = components["schemas"]["ChangeWorkspaceMemberRole"];
 
 /** Signed workspace invitation administration contracts (#1942, PLAT-235). */
-export type WorkspaceInvitation = components["schemas"]["WorkspaceInvitation"];
-export type IssueWorkspaceInvitationRequest = components["schemas"]["IssueWorkspaceInvitation"];
 
 /**
  * Range-to-workspace scope administration types (#1944, PLAT-237), re-exported
@@ -103,7 +101,6 @@ export type IssueWorkspaceInvitationRequest = components["schemas"]["IssueWorksp
  */
 export type RangeScopeBinding = components["schemas"]["RangeScopeBinding"];
 export type PaginatedRangeScopeBindingList = components["schemas"]["PaginatedRangeScopeBindingList"];
-export type RangeWorkspaceRebindRequest = components["schemas"]["RangeWorkspaceRebindRequest"];
 export type RangeWorkspaceRebindResult = components["schemas"]["RangeWorkspaceRebindResult"];
 
 /**
@@ -119,6 +116,7 @@ export type CurrentRangeResponse = components["schemas"]["CurrentRangeResponse"]
 export type RangeLease = components["schemas"]["RangeLease"];
 export type RangeLeaseResponse = components["schemas"]["RangeLeaseResponse"];
 export type LaunchRangeResponse = components["schemas"]["LaunchRangeResponse"];
+export type LaunchWorkspaceListResponse = components["schemas"]["LaunchWorkspaceListResponse"];
 export type SuccessResponse = components["schemas"]["SuccessResponse"];
 export type AgentListResponse = components["schemas"]["AgentListResponse"];
 export type AgentListItem = components["schemas"]["AgentListItem"];
@@ -185,13 +183,18 @@ export type CtfHint = components["schemas"]["ParticipantHint"];
 export type CtfChallengeFile = components["schemas"]["ParticipantChallengeFile"];
 export type CtfTeam = components["schemas"]["ParticipantTeam"];
 export type CtfTeamMember = components["schemas"]["ParticipantTeamMember"];
+export type CtfTeamRegenerateCodeRequest = components["schemas"]["TeamRegenerateCodeRequest"];
 export type CtfSubmitFlagResult = components["schemas"]["SubmitFlagResult"];
 export type CtfUseHintResult = components["schemas"]["UseHintResult"];
 export type CtfRateChallengeResult = components["schemas"]["RateChallengeResult"];
 export type CtfSubmissionList = components["schemas"]["SubmissionListResponse"];
+export type CtfChallengeAttemptList = components["schemas"]["ChallengeAttemptListResponse"];
 export type CtfRangeStatus = components["schemas"]["RangeStatusResponse"];
-export type CtfRangeAccess = components["schemas"]["RangeAccessResponse"];
 export type CtfScoreboard = components["schemas"]["PublicScoreboardResponse"];
+export type CtfScoreProgression = components["schemas"]["ScoreProgression"];
+export type CtfScoreboardKind = NonNullable<
+  NonNullable<operations["ctf_events_scoreboard_retrieve"]["parameters"]["query"]>["kind"]
+>;
 
 /**
  * CTF organizer workspace domain types (#1372), re-exported from the generated
@@ -234,6 +237,13 @@ export type CtfParticipantAdd = components["schemas"]["ParticipantAdd"];
 export type CtfParticipantImportResult = components["schemas"]["ParticipantImportResult"];
 export type CtfParticipantPasswordRequest = components["schemas"]["ParticipantPasswordRequest"];
 export type CtfParticipantPasswordResult = components["schemas"]["ParticipantPasswordResult"];
+export type CtfPublicRegistrationRequest = components["schemas"]["PublicRegistrationRequest"];
+export type CtfPublicRegistrationRequestListResponse =
+  components["schemas"]["PublicRegistrationRequestListResponse"];
+export type CtfPublicRegistrationDispositionAction =
+  components["schemas"]["PublicRegistrationDispositionActionEnum"];
+export type CtfPublicRegistrationDispositionResult =
+  components["schemas"]["PublicRegistrationDispositionResult"];
 export type CtfParticipantProfile = components["schemas"]["ParticipantProfile"];
 export type CtfProfileUpdateRequest = components["schemas"]["PatchedProfileUpdateRequest"];
 export type CtfEventStaffMember = components["schemas"]["EventStaffMember"];
@@ -246,40 +256,25 @@ export type CtfEventStaffListResponse = components["schemas"]["EventStaffListRes
 export type CtfEventStaffAssignRequest = components["schemas"]["EventStaffAssignRequest"];
 export type CtfAssignBracketRequest = components["schemas"]["AssignBracketRequest"];
 export type CtfAssignBracketResult = components["schemas"]["AssignBracketResult"];
-export type CtfNotificationListItem = components["schemas"]["NotificationListItem"];
-export type CtfAnnouncement = components["schemas"]["ParticipantAnnouncement"];
 export type CtfChallengeImportResult = components["schemas"]["ChallengeImportResult"];
 export type CtfWebhook = components["schemas"]["Webhook"];
 export type CtfWebhookListResponse = components["schemas"]["WebhookListResponse"];
 export type CtfWebhookWrite = components["schemas"]["WebhookWrite"];
 export type CtfEventPage = components["schemas"]["EventPage"];
 
-/** Analytics dashboard payload (CTF-1302); the endpoint is schemaless JSON. */
-export interface CtfEventAnalytics {
-  event_id: string;
-  score_distribution: Array<{ from: number; to: number; count: number }>;
-  solve_timeline: Array<{ hour: string | null; solves: number }>;
-  challenges: Array<{ name: string; points: number; solves: number; attempts: number; solve_rate: number }>;
-  engagement: {
-    registered: number;
-    active: number;
-    with_submissions: number;
-    avg_challenges_attempted: number;
-    hints_used: number;
-  };
-}
 export type CtfEventPagesResponse = components["schemas"]["EventPagesResponse"];
+export type CtfContentImages = components["schemas"]["ParticipantContentImages"];
+export type CtfOrganizerContentImages = components["schemas"]["OrganizerContentImagesResponse"];
 export type CtfEventPageWrite = components["schemas"]["EventPageWrite"];
-export type CtfAnnouncementListResponse = components["schemas"]["ParticipantAnnouncementList"];
-export type CtfNotificationListResponse = components["schemas"]["NotificationListResponse"];
-export type CtfNotificationAnnounceRequest = components["schemas"]["NotificationAnnounceRequest"];
-export type CtfNotificationSendResult = components["schemas"]["NotificationSendResult"];
 export type CtfRangeListItem = components["schemas"]["RangeListItem"];
 export type CtfRangeListResponse = components["schemas"]["RangeListResponse"];
 export type CtfRangeProvisionQueued = components["schemas"]["RangeProvisionQueued"];
 export type CtfParticipantRangeActionResult = components["schemas"]["ParticipantRangeActionResult"];
 export type CtfScoreTimelineResponse = components["schemas"]["ScoreTimelineResponse"];
 export type CtfOrganizerScoreboard = components["schemas"]["OrganizerScoreboardResponse"];
+export type CtfEventSubmissionSearch = components["schemas"]["EventSubmissionSearch"];
+export type CtfEventSubmissionPage = components["schemas"]["EventSubmissionPage"];
+export type CtfEventSubmissionRow = components["schemas"]["EventSubmissionRow"];
 
 /**
  * Runtime option lists for organizer forms/filters. Typed as plain strings (the
@@ -298,12 +293,3 @@ export const CTF_CHALLENGE_CATEGORIES: readonly string[] = [
   "network",
 ];
 export const CTF_CHALLENGE_DIFFICULTIES: readonly string[] = ["easy", "medium", "hard", "expert"];
-export const CTF_EVENT_STATUSES: readonly string[] = [
-  "draft",
-  "registration",
-  "active",
-  "paused",
-  "ended",
-  "cancelled",
-  "archived",
-];

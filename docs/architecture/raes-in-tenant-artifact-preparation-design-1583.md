@@ -1,6 +1,6 @@
 # In-tenant artifact preparation: implementation design
 
-Issue: [#1583](https://github.com/Brad-Edwards/shifter/issues/1583).
+Issue: [#1583](https://github.com/Brad-Edwards/bigrae/issues/1583).
 Status: the issue owner directed implementation on 2026-09-13 after adding
 post-setup private pack and adapter installation as essential acceptance criteria.
 This document describes the agreed direction and its implementation boundaries.
@@ -8,7 +8,7 @@ The operator procedure is [artifact preparation](../ops/artifact-preparation.md)
 observed tenant evidence is recorded in the
 [qualification record](../../shifter/packer/preparation/QUALIFICATION.md).
 
-The [repository-wide preflight](raes-in-tenant-artifact-preparation-preflight-1583.md)
+The [repository-wide preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-in-tenant-artifact-preparation-preflight-1583.md)
 qualifies this direction against the current code. In particular, deployment
 and internal authority remain distinct (ADR-054), private registration must
 reach runtime capability and Job admission without a platform rebuild, and the
@@ -255,7 +255,7 @@ and readback path.
 
 Tests exercise public-accessor parity, malformed presence, actual compiler
 transport round trips, missing/mismatched observations, stale generations,
-cleanup and warm activation. Shipped smoke, Polaris and validation SDL retain
+cleanup and warm activation. Shipped smoke and synthetic validation SDL retain
 their authored OS and VM requirements; associated-artifact digests are refreshed.
 
 These local checks do not certify native cloud effects. The generic published

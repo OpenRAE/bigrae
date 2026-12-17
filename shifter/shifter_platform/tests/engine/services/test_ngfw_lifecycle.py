@@ -10,7 +10,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import App, Instance, ProvisionerLaunchIntent, Request
 from engine.services import create_ngfw, start_ngfw, stop_ngfw
@@ -18,13 +17,6 @@ from shared.enums import RequestType, ResourceStatus
 from shared.schemas import InstanceSpec, NGFWAppSpec, RequestSpec
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-ngfwlife@example.com", email="engine-ngfwlife@example.com")
 
 
 def _request(user):

@@ -18,7 +18,6 @@ import json
 import pytest
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
-from django.contrib.auth import get_user_model
 
 from mission_control.consumers import SSHConsumer
 
@@ -27,7 +26,6 @@ from mission_control.consumers import SSHConsumer
 # django_db mark installs is not visible there (mirrors the guacamole API suite).
 pytestmark = pytest.mark.django_db(transaction=True)
 
-User = get_user_model()
 
 INSTANCE_UUID = "550e8400-e29b-41d4-a716-446655440000"
 
@@ -71,8 +69,10 @@ class FakeTerminal:
 
 
 @pytest.fixture
-def user(db):
-    return User.objects.create_user(username="term-factory@example.com", email="term-factory@example.com")
+def session_user(user, live_session_credential):
+    """The shared user with a live session credential."""
+    user.credential = live_session_credential(user)
+    return user
 
 
 @pytest.fixture(autouse=True)
@@ -91,12 +91,14 @@ async def _communicator(user, factory, *, instance_uuid=INSTANCE_UUID):
         f"/ws/terminal/{instance_uuid}/",
     )
     communicator.scope["user"] = user
+    communicator.scope["credential_context"] = user.credential
     communicator.scope["url_route"] = {"kwargs": {"instance_uuid": instance_uuid}}
     return communicator
 
 
 @pytest.mark.asyncio
-async def test_injected_factory_drives_an_accepted_session(user, range_ssh_instance, secrets_boundary):
+@pytest.mark.postgres
+async def test_injected_factory_drives_an_accepted_session(session_user, range_ssh_instance, secrets_boundary):
     """A fake transport is accepted and its output reaches the browser socket.
 
     The fake is only reached after real workspace + runtime authorization on a
@@ -109,10 +111,10 @@ async def test_injected_factory_drives_an_accepted_session(user, range_ssh_insta
         captured.update(kwargs)
         return fake
 
-    await database_sync_to_async(range_ssh_instance)(user, cloud_provider="aws")
+    await database_sync_to_async(range_ssh_instance)(session_user, cloud_provider="aws")
 
     with secrets_boundary():
-        communicator = await _communicator(user, factory)
+        communicator = await _communicator(session_user, factory)
         connected, _ = await communicator.connect()
         assert connected is True
 
@@ -128,7 +130,7 @@ async def test_injected_factory_drives_an_accepted_session(user, range_ssh_insta
 
 
 @pytest.mark.asyncio
-async def test_injected_factory_not_reached_when_authorization_fails(user):
+async def test_injected_factory_not_reached_when_authorization_fails(session_user):
     """No range exists, so authorization fails and the fake is never built."""
     called = False
 
@@ -137,7 +139,7 @@ async def test_injected_factory_not_reached_when_authorization_fails(user):
         called = True
         return FakeTerminal()
 
-    communicator = await _communicator(user, factory)
+    communicator = await _communicator(session_user, factory)
     connected, _code = await communicator.connect()
 
     assert connected is False

@@ -25,34 +25,25 @@ source "amazon-ebs" "windows" {
   // WinRM communicator for Windows provisioning
   communicator   = "winrm"
   winrm_username = "Administrator"
-  winrm_use_ssl  = false
-  winrm_insecure = true
-  winrm_timeout  = "30m"
+  // The per-build bootstrap password, set by user_data below. Supplying it
+  // keeps Packer from calling ec2:GetPasswordData; a missing value fails
+  // validation rather than falling back to that call.
+  winrm_password = var.winrm_bootstrap_password != "" ? var.winrm_bootstrap_password : file("winrm_bootstrap_password is required for Windows builds")
+  // HTTPS to the instance public DNS name. Packer verifies the per-build
+  // certificate (scripts/bake/winrm-tls.sh), so Basic auth reaches only this builder.
+  ssh_interface = "public_dns"
+  winrm_use_ssl = true
+  winrm_timeout = "30m"
 
-  // User data to enable WinRM for Packer
-  user_data = <<-EOF
-    <powershell>
-    # Enable WinRM for Packer provisioning
-    Set-ExecutionPolicy Unrestricted -Force
-
-    # Configure WinRM
-    winrm quickconfig -quiet
-    winrm set winrm/config/service '@{AllowUnencrypted="true"}'
-    winrm set winrm/config/service/auth '@{Basic="true"}'
-    winrm set winrm/config/winrs '@{MaxMemoryPerShellMB="1024"}'
-
-    # Open firewall for WinRM
-    netsh advfirewall firewall add rule name="WinRM HTTP" dir=in action=allow protocol=TCP localport=5985
-
-    # Restart WinRM
-    Restart-Service WinRM
-    </powershell>
-  EOF
+  // First-boot WinRM bootstrap (locals.pkr.hcl); it needs the per-build certificate.
+  user_data = var.winrm_tls_pfx != "" ? local.winrm_bootstrap_user_data : file("winrm_tls_pfx is required for Windows builds")
 
   vpc_id    = var.vpc_id != "" ? var.vpc_id : null
   subnet_id = var.subnet_id != "" ? var.subnet_id : null
 
   associate_public_ip_address = true
+  // Packer's temporary security group admits WinRM only from the builder's IP.
+  temporary_security_group_source_public_ip = true
 
   // Windows needs more time to boot
   pause_before_connecting = "1m"
@@ -77,12 +68,24 @@ build {
     script = "scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // Install services (XAMPP, IIS, FTP, OpenSSH)
   // Note: elevated_user required for Add-WindowsCapability to work via WinRM
   provisioner "powershell" {
     elevated_user     = "Administrator"
-    elevated_password = build.Password
+    elevated_password = var.winrm_bootstrap_password
     script            = "scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Install development tools (Python, Node.js, Git)

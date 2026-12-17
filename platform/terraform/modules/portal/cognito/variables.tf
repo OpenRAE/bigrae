@@ -80,42 +80,17 @@ variable "secrets_kms_key_arn" {
 
 # Client-secret rotation (#159)
 
-variable "portal_asg_name" {
-  description = "Name of the portal ASG the rotation Lambda refreshes after writing the new client to the bundle, so containers rehydrate OIDC_RP_CLIENT_ID/SECRET. Empty leaves consumers to pick up the new client on their next deploy."
-  type        = string
-  default     = ""
-}
-
-variable "enable_autoscaling" {
-  description = "Whether the portal runs on an ASG (root passes var.enable_autoscaling). Static gate for the rotation Lambda's ASG-refresh IAM policy."
-  type        = bool
-  default     = false
-}
-
-variable "alerts_topic_arn" {
-  description = "SNS topic ARN the scheduled rotation reminder publishes to (the portal alerts topic)."
-  type        = string
-  default     = ""
-}
-
-variable "enable_rotation_reminder" {
-  description = "Whether to create the scheduled EventBridge reminder that emails the admin when Cognito client-secret rotation is due. Root sets it to alarm_email != \"\"."
-  type        = bool
-  default     = false
-}
-
-variable "cognito_rotation_reminder_days" {
-  description = "Cadence (days) of the Cognito client-secret rotation reminder email."
-  type        = number
-  default     = 180
-
-  validation {
-    condition     = var.cognito_rotation_reminder_days >= 1 && var.cognito_rotation_reminder_days <= 365
-    error_message = "cognito_rotation_reminder_days must be between 1 and 365."
-  }
-}
-
 variable "permissions_boundary_arn" {
   description = "Permissions boundary ARN required on CI-created shifter-* roles"
   type        = string
+}
+
+variable "lambda_code_signing" {
+  description = "The signing output of the portal root's lambda-code-signing module (#2313)."
+  type = object({
+    bucket                  = string
+    kms_key_arn             = string
+    signing_profile_name    = string
+    code_signing_config_arn = string
+  })
 }

@@ -8,22 +8,12 @@ variable "environment" {
   type        = string
 }
 
-variable "name_prefix" {
-  description = "Prefix for resource names"
-  type        = string
-}
-
 variable "cloud_provider" {
   # Backend identity published to Parameter Store so the deploy script's
   # migrate/run containers receive the same CLOUD_PROVIDER the ASG boot path
   # sets (portal/ec2 user_data). Rendered from shifter.yaml's settings.backend
   # by shifter-config render-runtime; must not be hardcoded or defaulted here.
   description = "Backend identity for the portal container's CLOUD_PROVIDER env var"
-  type        = string
-}
-
-variable "aws_region" {
-  description = "AWS region"
   type        = string
 }
 
@@ -61,38 +51,9 @@ variable "db_secret_arn" {
   type        = string
 }
 
-variable "app_secret_arn" {
-  description = "ARN of application secret"
-  type        = string
-}
-
 variable "cognito_secret_arn" {
   description = "ARN of Cognito secret"
   type        = string
-}
-
-variable "guacamole_secret_arn" {
-  description = "ARN of Guacamole JSON auth secret for RDP integration"
-  type        = string
-  default     = ""
-}
-
-variable "dc_domain_password_secret_arn" {
-  description = "ARN of the Secrets Manager secret holding the prebaked DC Administrator password. The portal Django container resolves this at startup (entrypoint.sh) to populate the DC_DOMAIN_PASSWORD env var used by Windows-DC RDP credential display."
-  type        = string
-  default     = ""
-}
-
-variable "guacamole_base_url" {
-  description = "Public base URL for Guacamole (browser URL, e.g., https://domain.com/guacamole)"
-  type        = string
-  default     = ""
-}
-
-variable "guacamole_api_base_url" {
-  description = "Internal base URL for Guacamole API calls (e.g., http://guacamole-client.internal:8080/guacamole)"
-  type        = string
-  default     = ""
 }
 
 # ------------------------------------------------------------------------------
@@ -107,12 +68,6 @@ variable "domain_name" {
 variable "s3_bucket_name" {
   description = "S3 bucket name for user storage"
   type        = string
-}
-
-variable "ctfd_platform_url" {
-  description = "Public URL for the standalone CTFd platform"
-  type        = string
-  default     = ""
 }
 
 variable "ctf_content_bucket_name" {
@@ -152,30 +107,6 @@ variable "ctf_content_max_bytes" {
     condition     = var.ctf_content_max_bytes > 0 && var.ctf_content_max_bytes <= 8388608
     error_message = "ctf_content_max_bytes must be between 1 and 8388608."
   }
-}
-
-# ------------------------------------------------------------------------------
-# Engine Provisioner Configuration
-# ------------------------------------------------------------------------------
-
-variable "engine_ecs_cluster_arn" {
-  description = "ARN of ECS cluster for engine provisioner"
-  type        = string
-}
-
-variable "engine_task_definition_family" {
-  description = "ECS task definition family name for engine provisioner"
-  type        = string
-}
-
-variable "engine_ecs_security_group_id" {
-  description = "Security group ID for engine ECS tasks"
-  type        = string
-}
-
-variable "engine_private_subnet_ids" {
-  description = "Comma-separated list of private subnet IDs for engine ECS"
-  type        = string
 }
 
 # ------------------------------------------------------------------------------
@@ -239,12 +170,6 @@ variable "enable_db_host_override" {
   default     = false
 }
 
-variable "log_level" {
-  description = "Django log level (DEBUG, INFO, WARNING, ERROR). Use DEBUG in dev for detailed event tracing."
-  type        = string
-  default     = "INFO"
-}
-
 variable "email_backend" {
   description = "Django email backend (e.g., django_ses.SESBackend)"
   type        = string
@@ -260,22 +185,6 @@ variable "ctf_from_email" {
 variable "range_events_topic_id" {
   description = "SNS topic ARN for range events (RANGE_EVENTS_TOPIC_ID). The outbox drainer and reconciler fail closed without it."
   type        = string
-}
-
-# ------------------------------------------------------------------------------
-# ASG Lifecycle Hook Configuration
-# ------------------------------------------------------------------------------
-
-variable "lifecycle_hook_name" {
-  description = "Name of the ASG lifecycle hook (empty if not using lifecycle hooks)"
-  type        = string
-  default     = ""
-}
-
-variable "asg_name" {
-  description = "Name of the Auto Scaling Group (empty if single instance mode)"
-  type        = string
-  default     = ""
 }
 
 # ------------------------------------------------------------------------------

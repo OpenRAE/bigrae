@@ -16,9 +16,13 @@ from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
 
+from cms.services import authorize_range_status, get_range_by_request_id
+from cms.services import get_ngfw as cms_get_ngfw
+from shared.channels.groups import ngfw_event_group, range_event_group
 from shared.channels.payloads import NGFWStatusChannelEvent, RangeStatusChannelEvent
 from shared.enums import WebSocketCloseCode
-from shared.schemas import RangeRef
+from shared.exceptions import CMSError
+from shared.schemas import RangeContext, RangeRef
 
 logger = logging.getLogger(__name__)
 
@@ -40,30 +44,32 @@ class RangeStatusConsumer(AsyncWebsocketConsumer):
 
     async def connect(self) -> None:
         """Handle WebSocket connection - join range group and send initial state."""
-        from cms.services import get_range_by_request_id
-        from shared.channels.groups import range_event_group
-        from shared.exceptions import CMSError
-
         # Verify authentication
-        user = self.scope.get("user")
-        if not user or isinstance(user, AnonymousUser):
+        browser = self.scope.get("user")
+        browser = None if not browser or isinstance(browser, AnonymousUser) else browser
+        credential = self.scope.get("credential_context")
+        if browser is None and credential is None:
             logger.warning("Unauthenticated WebSocket connection attempt to range status")
             await self.close(code=WebSocketCloseCode.NOT_AUTHENTICATED)
             return
 
         # Get request_id from URL (UUID string)
-        self.request_id = self.scope["url_route"]["kwargs"]["request_id"]
-        self.group_name = range_event_group(self.request_id)
+        request_id: str = self.scope["url_route"]["kwargs"]["request_id"]
+        self.request_id = request_id
+        self.group_name = range_event_group(request_id)
 
-        # Verify user owns this range via CMS (handles ownership check)
+        def admitted_range() -> RangeContext:
+            """Use the same actor rule as each later socket recheck."""
+            actor = authorize_range_status(browser, request_id, credential=credential)
+            return get_range_by_request_id(actor, request_id)
+
         try:
-            range_instance = await sync_to_async(get_range_by_request_id)(user, self.request_id)
+            range_instance = await sync_to_async(admitted_range)()
         except CMSError:
             # CMSError covers both not found and permission denied
             logger.warning(
-                "Range with request_id %s not found or not owned by user %s",
+                "Range with request_id %s unavailable to status subscriber",
                 self.request_id,
-                user.id,
             )
             await self.close(code=WebSocketCloseCode.NOT_FOUND)
             return
@@ -114,6 +120,8 @@ class RangeStatusConsumer(AsyncWebsocketConsumer):
             request_id = str(event.get("request_id", ""))
             status = str(event.get("new_status", ""))
 
+        if request_id != self.request_id:
+            return
         await self.send(
             text_data=json.dumps(
                 {
@@ -144,12 +152,8 @@ class NGFWStatusConsumer(AsyncWebsocketConsumer):
 
     async def connect(self) -> None:
         """Handle WebSocket connection - join NGFW group and send initial state."""
-        from cms.services import get_ngfw as cms_get_ngfw
-        from shared.channels.groups import ngfw_event_group
-        from shared.exceptions import CMSError
-
         # Verify authentication
-        user = self.scope.get("user")
+        user = self.scope.get("credential_context", self.scope.get("user"))
         if not user or isinstance(user, AnonymousUser):
             logger.warning("Unauthenticated WebSocket connection attempt to NGFW status")
             await self.close(code=WebSocketCloseCode.NOT_AUTHENTICATED)
@@ -164,9 +168,8 @@ class NGFWStatusConsumer(AsyncWebsocketConsumer):
             ngfw = await sync_to_async(cms_get_ngfw)(user, self.app_id)
         except CMSError:
             logger.warning(
-                "NGFW app %s not found or not owned by user %s",
+                "NGFW app %s unavailable to status subscriber",
                 self.app_id,
-                user.id,
             )
             await self.close(code=WebSocketCloseCode.NOT_FOUND)
             return
@@ -206,6 +209,8 @@ class NGFWStatusConsumer(AsyncWebsocketConsumer):
 
         Called when a status update is broadcast to the NGFW group.
         """
+        if str(event.get("app_id", "")) != str(self.app_id):
+            return
         await self.send(
             text_data=json.dumps(
                 {

@@ -4,18 +4,18 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 /**
- * Accessibility-lint canary (#1880).
+ * Accessibility-lint canary (#1880, #2696).
  *
- * `eslint-plugin-jsx-a11y@6.10.2` reaches `minimatch` through a callable
- * default import. Any change that gives it `minimatch@10` — whose CommonJS
- * build exports only a named `minimatch` — clears the `brace-expansion`
- * advisory but kills accessibility linting with
- * `TypeError: (0 , _minimatch.default) is not a function`.
+ * `eslint-plugin-jsx-a11y@6.10.2` reached `minimatch` through a callable
+ * default import, so a fixed `minimatch` killed accessibility linting with
+ * `TypeError: (0 , _minimatch.default) is not a function`. The SPA now uses
+ * the maintained fork `eslint-plugin-jsx-a11y-x`, which imports the named
+ * `minimatch` export.
  *
- * That trade must never be made silently, so this canary runs the SPA's real
- * `eslint.config.js` and asserts both halves of it:
+ * A dependency change must never silence accessibility linting, so this
+ * canary runs the SPA's real `eslint.config.js` and asserts both halves of it:
  *
- *   - the `<img>` with no `alt` still produces `jsx-a11y/alt-text`, proving the
+ *   - the `<img>` with no `alt` still produces `jsx-a11y-x/alt-text`, proving the
  *     accessibility rules are loaded and firing rather than quietly inert;
  *   - the `<label>` wrapping an `<input>` drives `label-has-associated-control`
  *     through `mayContainChildComponent` -> `minimatch`, which is the exact
@@ -36,17 +36,22 @@ const CANARY_SOURCE = `export function LintCanary() {
 }
 `;
 
-// Vitest runs with the SPA package root as its working directory, which is
-// also where `eslint.config.js` lives, so ESLint resolves the real config.
+// ESLint runs from the common platform root (`shifter/shifter_platform`)
+// with `frontend/eslint.config.js` so one config covers both `frontend/src`
+// and `static/js`.
 const FRONTEND_ROOT = process.cwd();
+const PLATFORM_ROOT = path.resolve(FRONTEND_ROOT, "..");
 
-// Never written to disk. The path only has to match the `src/**/*.{ts,tsx}`
+// Never written to disk. The path only has to match the `frontend/src/**/*.{ts,tsx}`
 // block in `eslint.config.js` so the fixture picks up the accessibility rules.
 const FIXTURE_PATH = path.join(FRONTEND_ROOT, "src", "lint-canary-fixture.tsx");
 
 describe("jsx-a11y lint canary", () => {
   it("keeps accessibility rules firing under the SPA's real ESLint config", async () => {
-    const eslint = new ESLint({ cwd: FRONTEND_ROOT });
+    const eslint = new ESLint({
+      cwd: PLATFORM_ROOT,
+      overrideConfigFile: path.join(FRONTEND_ROOT, "eslint.config.js"),
+    });
 
     let results: ESLint.LintResult[];
     try {
@@ -57,8 +62,8 @@ describe("jsx-a11y lint canary", () => {
       throw new Error(
         "ESLint crashed while linting the accessibility canary, so accessibility " +
           "linting is broken repository-wide. This is the failure mode described in " +
-          `issue #1880 — check whether minimatch was upgraded under ` +
-          `eslint-plugin-jsx-a11y. Original error: ${(error as Error).message}`,
+          `issue #1880 — check the minimatch version under ` +
+          `eslint-plugin-jsx-a11y-x. Original error: ${(error as Error).message}`,
       );
     }
 
@@ -68,6 +73,6 @@ describe("jsx-a11y lint canary", () => {
     // A parse or config failure would otherwise masquerade as "no violations".
     expect(result.messages.filter((message) => message.fatal)).toEqual([]);
 
-    expect(result.messages.map((message) => message.ruleId)).toEqual(["jsx-a11y/alt-text"]);
+    expect(result.messages.map((message) => message.ruleId)).toEqual(["jsx-a11y-x/alt-text"]);
   }, 30_000);
 });

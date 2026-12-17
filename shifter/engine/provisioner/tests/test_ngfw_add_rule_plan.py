@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from plans.ngfw_add_rule import NGFWAddRulePlan
+from plans.ngfw.add_rule import NGFWAddRulePlan
 
 
 @dataclass

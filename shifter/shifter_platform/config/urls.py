@@ -1,12 +1,12 @@
 """Root URL configuration for the Shifter platform Django project."""
 
 from django.conf import settings
-from django.contrib import admin
 from django.http import HttpRequest, HttpResponse
 from django.urls import include, path, re_path
 from django.views.decorators.http import require_safe
 
-from config import api_urls
+from config import api_urls, api_v2_urls
+from config.admin_login import admin_login
 from config.csp_report import csp_report
 from config.dev_auth import dev_login, dev_logout
 from config.health import CoarseHealthCheckView
@@ -14,6 +14,7 @@ from config.password_reset_views import (
     PlatformPasswordResetCompleteView,
     PlatformPasswordResetConfirmView,
 )
+from config.policy_admin_site import policy_admin_site
 from config.views import (
     dashboard_router,
     identity_platform_session,
@@ -45,6 +46,7 @@ def _administer_page(request: HttpRequest, *args: object, **kwargs: object) -> H
 
 urlpatterns = [
     path("", _root_page, name="home"),
+    path("access-credentials/", platform_spa_host, name="access_credentials"),
     path("privacy/", privacy_notice, name="privacy_notice"),
     path("", include("workspaces.public_urls")),
     # Same-origin CSP violation report collector (ADR-036-R3). POST-only,
@@ -80,16 +82,21 @@ urlpatterns = [
     path("administer/", _administer_page, name="administer"),
     re_path(r"^administer/.*$", _administer_page),
     path("api/v1/", include((api_urls.urlpatterns, api_urls.app_name), namespace="v1")),
+    path("api/v2/", include((api_v2_urls.urlpatterns, api_v2_urls.app_name), namespace="v2")),
     path("ctf/", include("ctf.urls")),
-    path("admin/", admin.site.urls),
+    # Django admin sign-in uses the MFA-backed provider login, never the stock
+    # password form (#2617). Listed before the admin site so this view serves
+    # /admin/login/, the target of admin:login.
+    path("admin/login/", admin_login, name="admin_login_provider"),
+    path("admin/", policy_admin_site.urls),
     # /health and /health/ both resolve to the same dependency-aware probe
     # view. The no-trailing-slash variant is for the AWS ALB target group
     # (``platform/terraform/environments/{dev,prod}/portal/terraform.tfvars``
     # ``health_check_path = "/health"``) which does not follow 3xx redirects;
     # the trailing-slash variant is the canonical URL used by the GCP
     # readiness/liveness probes, the Docker HEALTHCHECK, and the
-    # ``shifter/installation`` backend bundle contract. See issue #477 and
-    # ``docs/architecture/portal-health-readiness-preflight-477.md``.
+    # ``shifter/installation`` backend bundle contract. See the issue #477
+    # architecture preflight.
     path("health/", CoarseHealthCheckView.as_view(), name="portal_health"),
     path("health", CoarseHealthCheckView.as_view(), name="portal_health_no_slash"),
 ]

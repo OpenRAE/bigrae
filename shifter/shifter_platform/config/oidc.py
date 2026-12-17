@@ -17,10 +17,12 @@ from config.bootstrap_admin import apply_bootstrap_admin_flags
 from config.cognito_groups import sync_cognito_groups_from_claims
 from config.organizer_authority import reconcile_provider_privileged_groups
 from config.user_type_sync import sync_user_type
+from config.workspace_invitation_auth import attach_fresh_verified_identity
 from management.services import (
     BindingConflictError,
     BindOutcome,
     bind_provider_identity,
+    is_temporary_ctf_account,
     resolve_user_by_provider_identity,
 )
 from shared.audit import (
@@ -118,6 +120,7 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
         # every hook below fails closed when it is absent.
         self._verified_issuer: str | None = None
         self._verified_subject: str | None = None
+        self._verified_auth_time: int | None = None
         self._last_verified_identity: VerifiedIdentity | None = None
 
     def get_user(self, user_id: int) -> Any:
@@ -154,6 +157,24 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
         if not expected_issuer or not issuer or issuer != expected_issuer:
             raise SuspiciousOperation("OIDC ID token issuer does not match the expected issuer")
 
+        self._require_client_binding(payload)
+
+        subject = payload.get("sub")
+        if not subject:
+            raise SuspiciousOperation("OIDC ID token is missing a subject")
+
+        # Session assurance measures the absolute limit from authentication time.
+        auth_time = payload.get("auth_time")
+        if type(auth_time) is not int or auth_time < 0:
+            raise SuspiciousOperation("OIDC ID token is missing an authentication time")
+
+        self._verified_issuer = issuer
+        self._verified_subject = subject
+        self._verified_auth_time = auth_time
+        return payload
+
+    def _require_client_binding(self, payload: dict[str, Any]) -> None:
+        """Require this deployment's client as an audience and as any authorized party."""
         client_id = self.OIDC_RP_CLIENT_ID
         audience = payload.get("aud")
         audience_values = audience if isinstance(audience, list) else [audience]
@@ -163,14 +184,6 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
         authorized_party = payload.get("azp")
         if authorized_party is not None and authorized_party != client_id:
             raise SuspiciousOperation("OIDC ID token authorized party does not match the configured client")
-
-        subject = payload.get("sub")
-        if not subject:
-            raise SuspiciousOperation("OIDC ID token is missing a subject")
-
-        self._verified_issuer = issuer
-        self._verified_subject = subject
-        return payload
 
     def verify_claims(self, claims: dict[str, Any]) -> bool:
         """Require present email/sub and a verified email.
@@ -252,8 +265,6 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
         ``transaction.atomic()`` so a binding conflict or strict-audit failure
         leaves no partial mutation on the existing account (issue #1521).
         """
-        from management.services import is_temporary_ctf_account
-
         if is_temporary_ctf_account(user):
             raise SuspiciousOperation("Temporary CTF accounts cannot use platform authentication")
         identity = self._verified_identity(claims)
@@ -312,10 +323,15 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
             return None
 
         if user:
-            from config.workspace_invitation_auth import attach_fresh_verified_identity
-
             if self._last_verified_identity is not None:
                 attach_fresh_verified_identity(request, self._last_verified_identity)
+            if request is not None and self._verified_auth_time is not None:
+                # The login signal stores only this verified evidence, never the token.
+                request.verified_session_claims = {  # type: ignore[attr-defined]
+                    "iss": self._verified_issuer,
+                    "sub": self._verified_subject,
+                    "auth_time": self._verified_auth_time,
+                }
             # Successful authentication
             audit_auth_event(
                 action=AuditAction.LOGIN,

@@ -1,17 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import { ApiError } from "@/api/errors";
 
+import { ContentImageProvider } from "./contentImages";
 import { EventHomePage } from "./EventHomePage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function currentEvent(participant: Record<string, unknown> = {}) {
   return {
@@ -44,7 +44,9 @@ function currentEvent(participant: Record<string, unknown> = {}) {
   };
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 function withSchedule() {
   const base = currentEvent() as { event: Record<string, unknown>; participant: Record<string, unknown> };
@@ -54,25 +56,33 @@ function withSchedule() {
   return base;
 }
 
-describe("EventHomePage", () => {
-  it("lists past announcements", async () => {
-    mockApi.mockImplementation((...args: unknown[]) =>
-      Promise.resolve(
-        String(args[0] ?? "").includes("/me/announcements/")
-          ? {
-              announcements: [
-                { id: "a1", subject: "Bridge is open", body: "Go **fast**.", sent_at: "2026-08-01T10:00:00Z" },
-              ],
-            }
-          : currentEvent(),
-      ),
+describe("EventHomePage logo under the enforced CSP (#2090)", () => {
+  function withLogo() {
+    const base = currentEvent() as { event: Record<string, unknown>; participant: Record<string, unknown> };
+    base.event = { ...base.event, logo_url: "https://cdn.example.test/logo.png" };
+    return base;
+  }
+
+  it("shows the first-party copy of an external logo", async () => {
+    mockApi.mockResolvedValue(withLogo());
+    renderRoute(
+      <ContentImageProvider images={[{ source_url: "https://cdn.example.test/logo.png", url: "/api/v1/ctf/content-images/9/" }]}>
+        <EventHomePage />
+      </ContentImageProvider>,
     );
-    renderRoute(<EventHomePage />);
-    expect(await screen.findByText("Announcements")).toBeInTheDocument();
-    expect(screen.getByText("Bridge is open")).toBeInTheDocument();
-    expect(screen.getByText("fast")).toBeInTheDocument();
+    const logo = await screen.findByAltText("Spring CTF logo");
+    expect(logo).toHaveAttribute("src", "/api/v1/ctf/content-images/9/");
   });
 
+  it("shows no logo while the external logo has no ready copy", async () => {
+    mockApi.mockResolvedValue(withLogo());
+    renderRoute(<EventHomePage />);
+    expect(await screen.findByText("Spring CTF")).toBeInTheDocument();
+    expect(screen.queryByAltText("Spring CTF logo")).toBeNull();
+  });
+});
+
+describe("EventHomePage", () => {
   it("shows the countdown, schedule, and rules", async () => {
     mockApi.mockResolvedValue(withSchedule());
     renderRoute(<EventHomePage />);
@@ -118,7 +128,6 @@ describe("EventHomePage", () => {
     return (...args: unknown[]) => {
       const url = String(args[0] ?? "");
       if (url.includes("/me/briefing/")) return Promise.resolve(briefing);
-      if (url.includes("/me/announcements/")) return Promise.resolve({ announcements: [] });
       return Promise.resolve(currentEvent());
     };
   }
@@ -145,7 +154,6 @@ describe("EventHomePage", () => {
       if (url.includes("/me/briefing/")) {
         return Promise.reject(new ApiError(500, { code: "server_error", message: "boom" }));
       }
-      if (url.includes("/me/announcements/")) return Promise.resolve({ announcements: [] });
       return Promise.resolve(currentEvent());
     });
     renderRoute(<EventHomePage />);

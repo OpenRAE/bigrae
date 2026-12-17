@@ -15,33 +15,55 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.utils.cache import add_never_cache_headers
 from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.bridges as ctf_bridges
+import ctf.services.principal_participation as principal_participation
 from ctf.api import projections
-from ctf.api._base import CTF_PARTICIPANT_PERMISSIONS, _CtfApiError, ctf_actor_user
+from ctf.api._base import (
+    CTF_PARTICIPANT_PERMISSIONS,
+    NeverCachedAPIView,
+    _CtfApiError,
+    ctf_actor_user,
+)
 from ctf.api.serializers import (
+    ChallengeAttemptListResponseSerializer,
+    ChallengeAttemptQuerySerializer,
     EventPageSerializer,
     EventPagesResponseSerializer,
-    ParticipantAnnouncementListSerializer,
     ParticipantChallengeDetailSerializer,
     ParticipantChallengeListItemSerializer,
     ParticipantCurrentEventSerializer,
     ParticipantProfileSerializer,
     ParticipantTeamSerializer,
     ProfileUpdateRequestSerializer,
+    SubmissionListResponseSerializer,
     UsernameChangeRequestSerializer,
 )
+from ctf.exceptions import CTFError, CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.services.challenge._access import assert_challenge_readable_for_participant
+from ctf.services.challenge._challenge_read import get_challenge
+from ctf.services.content_images import participant_image_state
+from ctf.services.event.pages import get_active_briefing, list_active_pages
+from ctf.services.participant.accounts import rename_own_participant_username
+from ctf.services.participant.profile import update_own_profile
+from ctf.services.participant.queries import get_participant_by_user, get_viewing_participant_by_user
 from shared.api.errors import api_error_response
+from shared.api.principals import authenticated_credential
+from shared.api.schema import ApiErrorSerializer
 from shared.api_tokens import scopes
+from shared.credentials import CredentialUnavailable
+from shared.exceptions import CMSError
 
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from ctf.models import CTFParticipant
+    from ctf.models import CTFChallenge, CTFParticipant
 
 _NO_ACTIVE_EVENT = "No active CTF event for this participant."
 _FORBIDDEN = "Forbidden"
@@ -60,15 +82,43 @@ def _resolve_active_participant(request: Request) -> CTFParticipant | None:
     actor = ctf_actor_user(request)
     if actor is None:
         return None
-    from ctf.bridges import get_user_role
-    from ctf.services.participant import get_viewing_participant_by_user
 
-    role = get_user_role(actor)
+    role = ctf_bridges.get_user_role(actor)
     if role.active_ctf_event is None:
         return None
     # View-predicate resolution (CTF-609): disqualified participants read the
     # me-surface; mutation services re-assert compete eligibility themselves.
     return get_viewing_participant_by_user(actor, event_id=role.active_ctf_event.id)
+
+
+def _require_admitted_participant(request: Request) -> CTFParticipant:
+    """Resolve the active-event participant, then admit it under the current credential.
+
+    Raises ``_CtfApiError``: 404 without an active-event participant, otherwise as
+    :func:`_admit_participant`.
+    """
+    participant = _resolve_active_participant(request)
+    if participant is None:
+        raise _CtfApiError(code="not_found", message=_NO_ACTIVE_EVENT, status_code=status.HTTP_404_NOT_FOUND)
+    return _admit_participant(request, participant.event_id)
+
+
+def _admit_participant(request: Request, event_id: UUID) -> CTFParticipant:
+    """Admit the current credential's own participant in ``event_id`` for a viewing read.
+
+    ``viewing_participant_for_credential`` rechecks current proof, the exact event,
+    the credential ceiling, and live policy. Raises ``_CtfApiError``: 404 without
+    exact participation, 503 when the authority is unavailable (fail closed).
+    """
+    try:
+        return principal_participation.viewing_participant_for_credential(authenticated_credential(request), event_id)
+    except CredentialUnavailable:
+        # Subclasses ValueError, so it must be caught before the denial branch.
+        raise _CtfApiError(code="dependency_unavailable", message="Service unavailable", status_code=503) from None
+    except (ValueError, CTFPermissionError):
+        raise _CtfApiError(code="not_found", message=_NO_ACTIVE_EVENT, status_code=status.HTTP_404_NOT_FOUND) from None
+    except CTFError:
+        raise _CtfApiError(code="dependency_unavailable", message="Service unavailable", status_code=503) from None
 
 
 class ParticipantCurrentEventView(APIView):
@@ -137,7 +187,11 @@ class ParticipantTeamView(APIView):
                 status_code=status.HTTP_404_NOT_FOUND,
                 request=request,
             )
-        return Response(ParticipantTeamSerializer(team).data)
+        # The captain projection carries the invite code, a join secret, so the
+        # read is never cached (CTF-504).
+        response = Response(ParticipantTeamSerializer(team).data)
+        add_never_cache_headers(response)
+        return response
 
 
 class ParticipantChallengeDetailView(APIView):
@@ -146,15 +200,11 @@ class ParticipantChallengeDetailView(APIView):
     permission_classes = CTF_PARTICIPANT_PERMISSIONS
     required_read_scopes = _PLAY_READ
 
-    @extend_schema(responses=ParticipantChallengeDetailSerializer)
+    @extend_schema(responses={200: ParticipantChallengeDetailSerializer, 503: ApiErrorSerializer})
     def get(self, request: Request, challenge_id: UUID) -> Response:
         """Return the challenge detail, or 404/403 per the read-availability policy."""
         # Boundary failures raise ``_CtfApiError``, which the single ``except``
         # renders to the exact legacy status code and message.
-        from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
-        from ctf.services.challenge import assert_challenge_readable_for_participant, get_challenge
-        from ctf.services.participant import get_participant_by_user
-
         try:
             actor = ctf_actor_user(request)
             if actor is None:
@@ -180,8 +230,17 @@ class ParticipantChallengeDetailView(APIView):
                 ) from exc
             return Response(
                 ParticipantChallengeDetailSerializer(
-                    projections.participant_challenge_detail(participant, challenge)
+                    projections.participant_challenge_detail(
+                        participant, challenge, credential=authenticated_credential(request)
+                    )
                 ).data
+            )
+        except CMSError as exc:
+            return api_error_response(
+                code="range_targets_unavailable",
+                message="Range targets are unavailable.",
+                status_code=503 if exc.details.get("code") == "authority-unavailable" else 403,
+                request=request,
             )
         except _CtfApiError as exc:
             return exc.to_response(request)
@@ -204,10 +263,7 @@ class ParticipantProfileView(APIView):
 
     @extend_schema(request=ProfileUpdateRequestSerializer, responses=ParticipantProfileSerializer)
     def patch(self, request: Request) -> Response:
-        """Update display name and/or affiliation; omitted fields stay put."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services.participant import update_own_profile
-
+        """Update display name, affiliation, and/or time zone; omitted fields stay put."""
         participant = _resolve_active_participant(request)
         actor = ctf_actor_user(request)
         if participant is None or actor is None:
@@ -220,10 +276,11 @@ class ParticipantProfileView(APIView):
                 actor=actor,
                 name=serializer.validated_data.get("name"),
                 affiliation=serializer.validated_data.get("affiliation"),
+                time_zone=serializer.validated_data.get("time_zone"),
             )
         except CTFValidationError as exc:
             return api_error_response(
-                code="invalid", message=str(exc), status_code=status.HTTP_400_BAD_REQUEST, request=request
+                code="invalid", message=exc.message, status_code=status.HTTP_400_BAD_REQUEST, request=request
             )
         return Response(ParticipantProfileSerializer(projections.participant_profile(updated)).data)
 
@@ -237,9 +294,6 @@ class ParticipantUsernameSelfView(APIView):
     @extend_schema(request=UsernameChangeRequestSerializer, responses=ParticipantProfileSerializer)
     def post(self, request: Request) -> Response:
         """Validate, apply, and audit the self-rename; return the fresh profile."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services.participant import rename_own_participant_username
-
         participant = _resolve_active_participant(request)
         actor = ctf_actor_user(request)
         if participant is None or actor is None:
@@ -254,7 +308,7 @@ class ParticipantUsernameSelfView(APIView):
             )
         except CTFValidationError as exc:
             return api_error_response(
-                code="invalid", message=str(exc), status_code=status.HTTP_400_BAD_REQUEST, request=request
+                code="invalid", message=exc.message, status_code=status.HTTP_400_BAD_REQUEST, request=request
             )
         return Response(ParticipantProfileSerializer(projections.participant_profile(updated)).data)
 
@@ -267,38 +321,6 @@ def _no_active_event_response(request: Request) -> Response:
         status_code=status.HTTP_404_NOT_FOUND,
         request=request,
     )
-
-
-class ParticipantAnnouncementsView(APIView):
-    """List sent announcements for the participant's active event (GET, CTF-803)."""
-
-    permission_classes = CTF_PARTICIPANT_PERMISSIONS
-    required_read_scopes = _PLAY_READ
-
-    @extend_schema(responses=ParticipantAnnouncementListSerializer)
-    def get(self, request: Request) -> Response:
-        """Return sent announcements, newest first."""
-        from ctf.enums import NotificationStatus, NotificationType
-        from ctf.models import CTFNotification
-
-        participant = _resolve_active_participant(request)
-        if participant is None:
-            return _no_active_event_response(request)
-        announcements = CTFNotification.objects.filter(
-            event_id=participant.event_id,
-            notification_type=NotificationType.ANNOUNCEMENT.value,
-            status=NotificationStatus.SENT.value,
-        ).order_by("-sent_at")[:50]
-        data = [
-            {
-                "id": str(a.id),
-                "subject": a.subject,
-                "body": a.body,
-                "sent_at": a.sent_at,
-            }
-            for a in announcements
-        ]
-        return Response({"announcements": data})
 
 
 class ParticipantPagesView(APIView):
@@ -315,8 +337,6 @@ class ParticipantPagesView(APIView):
         briefing surface (``ParticipantBriefingView``) and must not appear a
         second time in the generic event-pages list (#1854).
         """
-        from ctf.services.event.pages import list_active_pages
-
         participant = _resolve_active_participant(request)
         if participant is None:
             return _no_active_event_response(request)
@@ -326,6 +346,42 @@ class ParticipantPagesView(APIView):
                 "pages": [
                     {"id": str(p.id), "title": p.title, "slug": p.slug, "body": p.body, "order": p.order} for p in pages
                 ]
+            }
+        )
+
+
+class ContentImageMapEntrySerializer(serializers.Serializer):
+    """One external image URL and its first-party copy."""
+
+    source_url = serializers.URLField()
+    url = serializers.CharField()
+
+
+class ParticipantContentImagesSerializer(serializers.Serializer):
+    """Ready image copies for content the participant can read (#2090)."""
+
+    images = ContentImageMapEntrySerializer(many=True)
+    pending = serializers.IntegerField(min_value=0, help_text="Visible images whose copies are not ready yet")
+
+
+class ParticipantContentImagesView(APIView):
+    """Map external image URLs to first-party copies for the participant (GET, #2090)."""
+
+    permission_classes = CTF_PARTICIPANT_PERMISSIONS
+    required_read_scopes = _PLAY_READ
+
+    @extend_schema(responses=ParticipantContentImagesSerializer)
+    def get(self, request: Request) -> Response:
+        """Return ready copies of images in content the participant can read now."""
+        try:
+            participant = _require_admitted_participant(request)
+        except _CtfApiError as exc:
+            return exc.to_response(request)
+        mapping, pending = participant_image_state(participant)
+        return Response(
+            {
+                "images": [{"source_url": src, "url": url} for src, url in sorted(mapping.items())],
+                "pending": pending,
             }
         )
 
@@ -355,8 +411,6 @@ class ParticipantBriefingView(APIView):
     )
     def get(self, request: Request) -> Response:
         """Return the reserved briefing page for the active event, or 404."""
-        from ctf.services.event.pages import get_active_briefing
-
         participant = _resolve_active_participant(request)
         if participant is None:
             return _no_active_event_response(request)
@@ -379,3 +433,88 @@ class ParticipantBriefingView(APIView):
                 }
             ).data
         )
+
+
+class SubmissionListView(NeverCachedAPIView):
+    """List the requesting participant's own submission history (#3002).
+
+    Correct rows carry the participant's own stored submitted value, so the
+    response is admitted under the current credential and is never cached.
+    """
+
+    permission_classes = CTF_PARTICIPANT_PERMISSIONS
+    required_read_scopes = _PLAY_READ
+
+    @extend_schema(responses={200: SubmissionListResponseSerializer, 503: ApiErrorSerializer})
+    def get(self, request: Request) -> Response:
+        """Return the admitted participant's own submissions, newest first.
+
+        The rows are empty when the event turns participant history off (CTF-1305).
+        """
+        try:
+            participant = _require_admitted_participant(request)
+        except _CtfApiError as exc:
+            return exc.to_response(request)
+        rows = projections.participant_submissions(participant) if _history_visible(participant) else []
+        return Response(SubmissionListResponseSerializer({"submissions": rows, "total": len(rows)}).data)
+
+
+def _history_visible(participant: CTFParticipant) -> bool:
+    """Return whether the participant's event lets participants see their own history."""
+    return participant.event.submission_history_visible
+
+
+class ChallengeSubmissionListView(NeverCachedAPIView):
+    """List the requesting participant's own attempts on one challenge (CTF-1305, ADR-028-R4).
+
+    Rows carry the participant's own stored values, including incorrect ones,
+    so the response is admitted under the current credential and never cached.
+    """
+
+    permission_classes = CTF_PARTICIPANT_PERMISSIONS
+    required_read_scopes = _PLAY_READ
+
+    @extend_schema(
+        parameters=[ChallengeAttemptQuerySerializer],
+        responses={
+            200: ChallengeAttemptListResponseSerializer,
+            400: ApiErrorSerializer,
+            404: ApiErrorSerializer,
+            503: ApiErrorSerializer,
+        },
+    )
+    def get(self, request: Request, challenge_id: UUID) -> Response:
+        """Return one page of own attempts, or 404/403/503 per challenge and admission policy.
+
+        ``history_visible`` carries the challenge event's setting; when it is off
+        the page has no rows and a zero total (CTF-1305).
+        """
+        try:
+            participant, challenge = self._resolve(request, challenge_id)
+        except _CtfApiError as exc:
+            return exc.to_response(request)
+        query = ChallengeAttemptQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        if _history_visible(participant):
+            payload = projections.challenge_attempts(participant, challenge, query.validated_data["page"])
+        else:
+            payload = {"submissions": [], "total": 0, "page": 1, "next_page": None, "history_visible": False}
+        return Response(ChallengeAttemptListResponseSerializer(payload).data)
+
+    @staticmethod
+    def _resolve(request: Request, challenge_id: UUID) -> tuple[CTFParticipant, CTFChallenge]:
+        """Resolve the live challenge, admit its event's participant, and apply the read gate."""
+        try:
+            challenge = get_challenge(challenge_id)
+        except CTFNotFoundError:
+            raise _CtfApiError(
+                code="not_found", message=_CHALLENGE_NOT_FOUND, status_code=status.HTTP_404_NOT_FOUND
+            ) from None
+        participant = _admit_participant(request, challenge.event_id)
+        try:
+            assert_challenge_readable_for_participant(participant, challenge)
+        except (CTFStateError, CTFValidationError):
+            raise _CtfApiError(
+                code="permission_denied", message=_FORBIDDEN, status_code=status.HTTP_403_FORBIDDEN
+            ) from None
+        return participant, challenge

@@ -1,0 +1,48 @@
+"""Compose domain-owned scalar ancestry without cross-domain model access."""
+
+from __future__ import annotations
+
+from django.contrib.auth.models import User
+
+from cms.services import range_credential_scope, range_identity_present
+from ctf.services.credential_scope import event_credential_scope
+from ctf.services.participant.queries import live_participant_for_user
+from engine.services import worker_credential_scope
+from shared.authorization import CredentialCeiling, TargetRef
+from shared.credentials import CredentialContext
+from shared.identity_scope import ResourceScope
+from shared.principal_port import principal_for_user
+from workspaces.services import hierarchy_target_scope
+
+
+def temporary_participant_credential(user: object) -> CredentialContext:
+    """Bind temporary proof to the exact CTF-owned live event lifecycle."""
+    if not isinstance(user, User):
+        raise ValueError("Temporary credential unavailable")
+    participant = live_participant_for_user(user)
+    if participant is None:
+        raise ValueError("Temporary credential unavailable")
+    event_uuid = participant.event_id
+    return CredentialContext(
+        principal=principal_for_user(user),
+        kind="temporary",
+        credential_uuid=participant.pk,
+        ceiling=CredentialCeiling(frozenset({"event.read", "event.participate"}), TargetRef("event", event_uuid)),
+        scopes=frozenset(),
+        event_uuid=event_uuid,
+    )
+
+
+def credential_target_scope(target: TargetRef) -> ResourceScope:
+    """Resolve concrete target ancestry; never trust caller-supplied ancestry."""
+    target_uuid = target.uuid
+    if target_uuid is None:
+        raise ValueError("Customer credential target requires an identity")
+    if target.type == "event":
+        return event_credential_scope(target_uuid)
+    if target.type == "range":
+        scope = worker_credential_scope(target_uuid)
+        if scope is not None and range_identity_present(target_uuid):
+            raise ValueError("Range identity is ambiguous")
+        return scope if scope is not None else range_credential_scope(target_uuid)
+    return hierarchy_target_scope(target.type, target_uuid)

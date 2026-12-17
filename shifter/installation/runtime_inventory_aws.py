@@ -3,7 +3,7 @@
 Split out of ``runtime_inventory`` for GCP symmetry (its GCP counterpart lives in
 ``runtime_inventory_gcp``) and so that module stays within the file-size budget
 (SonarCloud S104). These frozensets are re-exported by ``runtime_inventory`` for
-its existing public import surface (``scripts/bootstrap/aws_eks.py`` and
+its existing public import surface (``scripts/bootstrap/aws_rollout.py`` and
 ``engine.ecs`` import the required/forwarded sets from there); the registry and
 the AWS bundle parity test import the full AWS set directly from this module.
 
@@ -49,7 +49,7 @@ AWS_EKS_REQUIRED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         # ENGINE_TASK_* ECS coordinates are retired (#1826). The AWS provisioner
         # dispatches as a Kubernetes Job: ENGINE_TASK_NAMESPACE and
         # ENGINE_TASK_SERVICE_ACCOUNT_NAME are set by the chart, ENGINE_TASK_IMAGE
-        # is renderer-generated (aws_eks.render_aws_values), and the range/portal
+        # is renderer-generated (aws_rollout.render_aws_values), and the range/portal
         # provisioner env is assembled by the eks-provisioner-env Terraform module
         # (AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS), not required as a deploy
         # tooling input here.
@@ -68,30 +68,75 @@ AWS_EKS_REQUIRED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
     }
 )
 
-# Runtime-env keys the AWS renderer sets itself (aws_eks._runtime_env). The
+# Runtime-env keys the AWS renderer sets itself (aws_rollout._runtime_env). The
 # renderer forbids the Terraform ``runtime_env`` output from supplying these, so
 # they are guaranteed present in the rendered runtime env. This is the single
-# source of truth for the renderer-owned set: ``aws_eks.py`` imports it, and the
+# source of truth for the renderer-owned set: ``aws_rollout.py`` imports it, and the
 # backend bundle's generated-output projection is built from it, so the renderer
 # and the published contract cannot drift.
 AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
     {
+        "AUDIT_DEPLOYMENT_SCOPE",
         "AUTH_PROVIDER",
+        # AWS native identity (#2313): the STS outbound web identity issuer, the
+        # installation audience and the account that owns the issuer.
+        "AWS_ACCOUNT_ID",
+        "AWS_SERVICE_TOKEN_AUDIENCE",
+        "AWS_SERVICE_TOKEN_ISSUER",
+        # Verified TLS to RDS (#2313): verify-full and the region's public RDS CA
+        # bundle, which the entrypoint and the provisioner write to a file.
+        "DB_SSLMODE",
+        "DB_SSL_ROOT_CERT_PEM_B64",
+        # Guacamole gateway renewal on AWS (#2313): the STS audience and the exact
+        # IAM role ARN of the gateway's IRSA identity.
+        "GUACAMOLE_CONTROL_AUDIENCE",
+        "GUACAMOLE_CONTROL_IDENTITY",
+        "GUACAMOLE_CONTROL_URL",
+        "GUACAMOLE_CONTROLLER_ROLE_ARN",
         "CLOUD_PROVIDER",
+        # The AWS infrastructure environment name (dev/prod), equal to the
+        # Terraform/IAM environment. The standalone provisioner tags and scopes range
+        # resources with this (not the Django ENVIRONMENT=development/production), so it
+        # matches the provisioner-iam tag conditions and resource/secret ARNs (#1826).
+        "DEPLOYMENT_ENVIRONMENT",
         "DJANGO_ALLOWED_HOSTS",
         "DJANGO_CSRF_TRUSTED_ORIGINS",
         # ENGINE_TASK_IMAGE is generated from the attested provisioner image
         # digest (mirrors GCP's render_runtime_env.py); the Terraform runtime_env
         # must not supply it.
         "ENGINE_TASK_IMAGE",
+        # Platform image for isolated feature-artifact acquisition Jobs (#2463);
+        # generated from the attested platform digest, empty where the environment
+        # does not define the artifactAcquirer identity.
+        "FEATURE_ARTIFACT_JOB_IMAGE",
+        # Provisioner-Job admission contract (restrict-provisioner-jobs, #1826): the
+        # policy pins the Job's imagePullPolicy and DB_USER to these renderer-owned
+        # values, which the launcher also applies when building the Job.
+        "ENGINE_TASK_IMAGE_PULL_POLICY",
+        "PROVISIONER_DB_USER",
+        # Deployed pods run outside build/dev-default mode, so config._email requires
+        # EMAIL_BACKEND; the renderer defaults it to the console backend.
+        "EMAIL_BACKEND",
         "ENVIRONMENT",
+        # Migrations run once in the dedicated pre-helm migration Job; the renderer
+        # sets SKIP_MIGRATIONS=1 so deployed pods skip per-pod startup migrations
+        # (which crash-looped the launcher under DB load). See #1826.
+        "SKIP_MIGRATIONS",
+        # Guacamole data-plane wiring (aws_rollout.render_aws_values): the PostgreSQL
+        # host/port come from the shared portal RDS bundle output, the database
+        # name is the dedicated guacamole database, and GUACAMOLE_SECRET_ID points
+        # at the eks-owned guacamole-json-auth container the portal entrypoint
+        # hydrates into GUACAMOLE_JSON_AUTH_SECRET.
+        "GUACAMOLE_POSTGRESQL_DATABASE",
+        "GUACAMOLE_POSTGRESQL_HOSTNAME",
+        "GUACAMOLE_POSTGRESQL_PORT",
+        "GUACAMOLE_SECRET_ID",
         # Mission Control lease policy (#27): rendered from the validated
         # settings.mission_control_leases block, not the Terraform runtime_env.
         "MISSION_CONTROL_LEASE_POLICY_JSON",
-        "MODEL_ACCESS_CATALOG_DIGEST",
-        "MODEL_ACCESS_CATALOG_PATH",
-        "MODEL_ACCESS_ENABLED",
         "SITE_URL",
+        # Follows the presence of a shared Redis channel layer (ADR-072).
+        "WEBSOCKET_NOTIFICATIONS_ENABLED",
     }
 )
 
@@ -102,18 +147,23 @@ AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
 # the Django platform), so the set is declared here as data; a platform-side
 # parity test (``tests/shared/cloud/test_aws_runtime_role_parity.py``) fails if it
 # drifts from the authoritative forwarding list ``engine.ecs._AWS_PROVISIONER_ENV_KEYS``.
-# It mirrors the environment the AWS provisioner previously received from its ECS
-# task definition (``platform/terraform/modules/engine-provisioner/task_definition.tf``).
+# It mirrors the environment the AWS provisioner receives; on EKS that environment
+# is assembled by the ``portal/eks-provisioner-env`` Terraform module and forwarded
+# through the Kubernetes Job's runtimeEnv.
 AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
     {
         "CLOUD_PROVIDER",
         "ENVIRONMENT",
+        "DEPLOYMENT_ENVIRONMENT",
         "AWS_REGION",
+        "AWS_ACCOUNT_ID",
         "SECRETS_KMS_KEY_ARN",
         "DB_HOST",
         "DB_PORT",
         "DB_NAME",
         "DB_USER",
+        "DB_SSLMODE",
+        "DB_SSL_ROOT_CERT_PEM_B64",
         "STATE_BUCKET_URL",
         "RANGE_VPC_ID",
         "RANGE_VPC_CIDR",
@@ -133,10 +183,16 @@ AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         "KALI_INSTANCE_TYPE",
         "VICTIM_INSTANCE_TYPE",
         "AGENT_S3_BUCKET",
+        # Source-backed RAES content delivery downloads payloads from the platform
+        # storage bucket (provisioner config RAES_CONTENT_DELIVERY_BUCKET, falling
+        # back to STORAGE_BUCKET_NAME), at parity with the GCP provisioner.
+        "STORAGE_BUCKET_NAME",
         "S3_ENDPOINT_ID",
         "FIREWALL_ENDPOINT_ID",
         "SSM_ENDPOINTS_SUBNET_CIDR",
         "PORTAL_VPC_CIDR",
+        "PORTAL_NETWORK_CIDRS",
+        "ACCESS_NETWORK_CIDRS",
         "PORTAL_VPC_PEERING_ID",
         "NGFW_AMI_ID",
         "NGFW_INSTANCE_TYPE",
@@ -147,17 +203,23 @@ AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         "NGFW_SUBNET_CIDR",
         "NGFW_BOOTSTRAP_BUCKET",
         "NGFW_INSTANCE_PROFILE_NAME",
-        "AWS_POLARIS_AGENT_REGION",
-        "AWS_POLARIS_AGENT_MAIN_MODEL_ID",
-        "AWS_POLARIS_AGENT_SMALL_MODEL_ID",
-        "AWS_POLARIS_AGENT_MAIN_INFERENCE_PROFILE_ARN",
-        "AWS_POLARIS_AGENT_SMALL_INFERENCE_PROFILE_ARN",
-        "AWS_POLARIS_AGENT_MAIN_BACKING_MODEL_ARNS",
-        "AWS_POLARIS_AGENT_SMALL_BACKING_MODEL_ARNS",
-        "AWS_POLARIS_AGENT_STS_SESSION_DURATION_SECONDS",
-        "AWS_POLARIS_AGENT_REFRESH_WINDOW_SECONDS",
-        "AWS_POLARIS_AGENT_PERMISSIONS_BOUNDARY_ARN",
         "DC_DOMAIN_PASSWORD",
+    }
+)
+
+# Django Channels posture that the EKS root reads from the portal stack's SSM
+# parameters (modules/portal/eks/portal_channels.tf; ADR-018, ADR-044-R6, ADR-072).
+# CHANNEL_LAYER_BACKEND is always present; the REDIS_* keys are present only when
+# the portal stack runs Redis. REDIS_SECRET_ID is a reference: entrypoint.sh
+# hydrates the AUTH token from it, so no secret value enters the ConfigMap.
+AWS_CHANNEL_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        "CHANNEL_LAYER_BACKEND",
+        "REDIS_CA_MODE",
+        "REDIS_HOST",
+        "REDIS_PORT",
+        "REDIS_SECRET_ID",
+        "REDIS_TLS",
     }
 )
 
@@ -172,12 +234,13 @@ AWS_PROVISIONER_HYDRATED_SECRET_KEYS: frozenset[str] = frozenset({"DC_DOMAIN_PAS
 # The complete set of keys render_aws_values emits into the ConfigMap-bound runtime
 # env. It mirrors the Terraform merged_runtime_env (var.runtime_env carrying the
 # required bindings, the eks-provisioner-env provisioner_env range/portal topology,
-# and deployment extras such as AWS_POLARIS_AGENT_*) plus the renderer-owned keys,
+# and non-secret deployment extras) plus the renderer-owned keys,
 # minus the hydrated-secret keys that flow as references. The bundle's generated
 # outputs are derived from this so the published contract and the renderer cannot
 # drift; an oracle test asserts a representative render emits exactly this set.
 AWS_GENERATED_RUNTIME_ENV_KEYS: frozenset[str] = (
     AWS_EKS_REQUIRED_RUNTIME_ENV_KEYS
     | AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS
+    | AWS_CHANNEL_RUNTIME_ENV_KEYS
     | (AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS - AWS_PROVISIONER_HYDRATED_SECRET_KEYS)
 )

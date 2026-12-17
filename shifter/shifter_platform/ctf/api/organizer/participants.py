@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from uuid import UUID
+from uuid import UUID as _UUID
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
 from drf_spectacular.utils import extend_schema
@@ -13,6 +16,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.services as ctf_services
+import ctf.views._access as access_views
 from ctf.api._base import CTF_ORGANIZER_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._audit import (
     admin_external_audit,
@@ -20,13 +25,15 @@ from ctf.api.organizer._audit import (
 )
 from ctf.api.organizer._base import (
     _BRACKET_NOT_FOUND,
+    _EVENT_NOT_FOUND,
     _EVENT_READ,
     _EVENT_WRITE,
     _INVALID_PARTICIPANT_REQUEST,
     _PARTICIPANT_NOT_FOUND,
-    _actor,
+    _credential,
     _pagination_window,
     _participant_detail_payload,
+    _participant_management_errors,
     _raise_bad_request,
     _raise_forbidden,
     _raise_not_found,
@@ -46,13 +53,13 @@ from ctf.api.serializers import (
     ParticipantListResponseSerializer,
     ParticipantPasswordRequestSerializer,
     ParticipantPasswordResultSerializer,
-    ResendLoginInfoResultSerializer,
 )
-from shared.audit import AuditAction
+from ctf.exceptions import CTFNotFoundError, CTFValidationError
+from ctf.models import CTFBracket
+from ctf.services import add_participant, delete_participant, list_participants_for_event
+from ctf.services.bracket import assign_participant_bracket, remove_participant_bracket
+from shared.audit import AuditAction, RequestAudit, get_client_ip, get_request_id
 from shared.log_sanitize import safe_log_value
-
-if TYPE_CHECKING:
-    from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +74,6 @@ class ParticipantListView(APIView):
     @extend_schema(responses=ParticipantListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the participants of an owned event, optionally filtered by status."""
-        from ctf.services import list_participants_for_event
-
         try:
             _resolve_owned_event(request, event_id, capability="participants")
         except _CtfApiError as exc:
@@ -86,6 +91,7 @@ class ParticipantListView(APIView):
                 "id": str(p.id),
                 "name": p.name,
                 "email": p.email,
+                "username": p.user.username if p.user is not None else None,
                 "status": p.status,
                 "role": p.role,
                 "hidden": p.hidden,
@@ -100,19 +106,20 @@ class ParticipantListView(APIView):
     @extend_schema(request=ParticipantAddSerializer, responses={201: ParticipantAddResultSerializer})
     def post(self, request: Request, event_id: UUID) -> Response:
         """Invite a single participant to an owned event."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services import add_participant
-
         try:
             _resolve_owned_event(request, event_id, capability="participants")
             serializer = ParticipantAddSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             name = serializer.validated_data["name"]
             email = serializer.validated_data["email"]
+            username = serializer.validated_data.get("username") or None
             try:
                 # Non-rollbackable invite (may trigger provisioning): intent then outcome.
-                with admin_external_audit(request, "participant.add", action=AuditAction.CREATE):
-                    participant = add_participant(event_id, email, name)
+                with (
+                    _participant_management_errors(_EVENT_NOT_FOUND),
+                    admin_external_audit(request, "participant.add", action=AuditAction.CREATE),
+                ):
+                    participant = add_participant(event_id, email, name, username=username, actor=_credential(request))
             except CTFValidationError:
                 _raise_bad_request(_INVALID_PARTICIPANT_REQUEST)
             return Response(
@@ -139,19 +146,20 @@ class ParticipantImportView(APIView):
         """Validate the import body and invite each row, collecting per-row errors."""
         try:
             _resolve_owned_event(request, event_id, capability="participants")
+            serializer = ParticipantImportSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            with (
+                _participant_management_errors(_EVENT_NOT_FOUND),
+                admin_external_audit(request, "participant.import", action=AuditAction.CREATE),
+            ):
+                return self._import(event_id, serializer.validated_data["participants"], actor=_credential(request))
         except _CtfApiError as exc:
             return exc.to_response(request)
-        serializer = ParticipantImportSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        with admin_external_audit(request, "participant.import", action=AuditAction.CREATE):
-            return self._import(event_id, serializer.validated_data["participants"])
 
     @staticmethod
-    def _import(event_id: UUID, participants_data: list[object]) -> Response:
+    @transaction.atomic
+    def _import(event_id: UUID, participants_data: list[object], *, actor: object) -> Response:
         """Invite each row, mirroring the legacy per-item validation and error shapes."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services import add_participant
-
         imported: list[dict[str, str]] = []
         errors: list[dict[str, object]] = []
         for idx, p_data in enumerate(participants_data):
@@ -166,8 +174,9 @@ class ParticipantImportView(APIView):
             if not name or not email:
                 errors.append({"index": idx, "error": "name and email are required"})
                 continue
+            username = p_data.get("username") or None
             try:
-                participant = add_participant(event_id, email, name)
+                participant = add_participant(event_id, email, name, username=username, actor=actor)
                 imported.append(
                     {
                         "id": str(participant.id),
@@ -202,48 +211,15 @@ class ParticipantDetailView(APIView):
     @extend_schema(responses=ParticipantDeleteResultSerializer)
     def delete(self, request: Request, participant_id: UUID) -> Response:
         """Soft-delete an owned participant."""
-        from ctf.exceptions import CTFNotFoundError
-        from ctf.services import delete_participant
-
         try:
             _resolve_owned_participant(request, participant_id, capability="participants")
-            try:
-                # Non-rollbackable delete (range teardown): intent then outcome.
-                with admin_external_audit(request, "participant.delete", action=AuditAction.DELETE):
-                    delete_participant(participant_id)
-            except CTFNotFoundError:
-                _raise_not_found(_PARTICIPANT_NOT_FOUND)
-            return Response({"deleted": True, "id": str(participant_id)})
-        except _CtfApiError as exc:
-            return exc.to_response(request)
-
-
-class ParticipantResendLoginInfoView(APIView):
-    """Deprecated invitation-information resend (POST, no credential mutation)."""
-
-    permission_classes = CTF_ORGANIZER_PERMISSIONS
-    required_write_scopes = _EVENT_WRITE
-
-    @extend_schema(request=None, responses=ResendLoginInfoResultSerializer, deprecated=True)
-    def post(self, request: Request, participant_id: UUID) -> Response:
-        """Rate-limit, enforce ownership, then resend non-secret login information."""
-        from ctf.exceptions import CTFStateError, CTFValidationError
-        from ctf.services import resend_login_info
-        from ctf.views._access import _check_credential_delivery_rate_limit
-
-        try:
-            if not _check_credential_delivery_rate_limit(_actor(request).pk):
-                _raise_throttled("Too many invitations. Try again later.")
-            _resolve_owned_participant(request, participant_id, capability="participants")
-            try:
-                with admin_external_audit(request, "participant.resend_login"):
-                    updated = resend_login_info(participant_id)
-            except (CTFStateError, CTFValidationError):
-                # CTFValidationError covers the fail-closed bootstrap-credential path
-                # (issue #1665): an unavailable/invalid configured source must surface
-                # as a controlled 400, never an uncaught 500.
-                _raise_bad_request(_INVALID_PARTICIPANT_REQUEST)
-            return Response({"success": True, "id": str(updated.id)})
+            # Non-rollbackable delete (range teardown): intent then outcome.
+            with (
+                _participant_management_errors(_PARTICIPANT_NOT_FOUND),
+                admin_external_audit(request, "participant.delete", action=AuditAction.DELETE),
+            ):
+                delete_participant(participant_id, actor=_credential(request))
+            return Response(status=204)
         except _CtfApiError as exc:
             return exc.to_response(request)
 
@@ -261,16 +237,15 @@ class ParticipantPasswordView(APIView):
     )
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Authorize, rate-limit, issue, and return the password once."""
-        from ctf.exceptions import CTFNotFoundError, CTFValidationError
-        from ctf.services import reset_participant_password
-        from ctf.views._access import _check_credential_delivery_rate_limit
-        from shared.audit import RequestAudit, get_client_ip, get_request_id
-
         try:
             _resolve_owned_participant(request, participant_id, capability="participants")
             try:
-                allowed = _check_credential_delivery_rate_limit(_actor(request).pk)
+                allowed = access_views._check_credential_delivery_rate_limit(_credential(request).principal.uuid)
             except Exception as exc:
+                logger.exception(
+                    "CTF credential delivery rate limiter unavailable participant_id=%s",
+                    safe_log_value(participant_id),
+                )
                 raise _CtfApiError(
                     code="service_unavailable",
                     message="Credential service is temporarily unavailable.",
@@ -283,9 +258,9 @@ class ParticipantPasswordView(APIView):
             try:
                 # Non-rollbackable credential issuance/delivery: intent then outcome.
                 with admin_external_audit(request, "participant.password_reset"):
-                    issuance = reset_participant_password(
+                    issuance = ctf_services.reset_participant_password(
                         participant_id,
-                        actor=_actor(request),
+                        actor=_credential(request),
                         kind=serializer.validated_data["kind"],
                         password=serializer.validated_data.get("password"),
                         request_audit=RequestAudit(
@@ -339,17 +314,8 @@ class AssignBracketView(APIView):
     def _set_bracket(participant_id: UUID, bracket_id: object) -> Response:
         """Assign (bracket_id given) or remove (bracket_id None) a participant's bracket."""
         if bracket_id is None:
-            from ctf.services.bracket import remove_participant_bracket
-
             remove_participant_bracket(participant_id)
             return Response({"status": "ok", "bracket": None})
-
-        from uuid import UUID as _UUID
-
-        from django.core.exceptions import ValidationError
-
-        from ctf.models import CTFBracket
-        from ctf.services.bracket import assign_participant_bracket
 
         try:
             bracket_uuid = _UUID(str(bracket_id))

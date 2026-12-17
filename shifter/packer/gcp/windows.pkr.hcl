@@ -15,14 +15,12 @@ source "googlecompute" "windows" {
   disk_size               = 100
 
   // WinRM over TLS only: encrypted transport on 5986, no plaintext 5985, no
-  // Basic-over-HTTP. winrm_insecure skips validation of the builder's
-  // self-signed cert (the transport is still encrypted) since the VM is
-  // ephemeral and discarded after sysprep.
+  // Basic-over-HTTP.
   communicator   = "winrm"
   winrm_username = "packer_user"
   winrm_password = var.winrm_bootstrap_password
-  winrm_insecure = true
-  winrm_use_ssl  = true
+  // Packer verifies the per-build certificate (scripts/bake/winrm-tls.sh).
+  winrm_use_ssl = true
   // NTLM (via Negotiate) instead of packer's default Basic auth: the bootstrap
   // disables Basic on the WinRM service (and GCE's built-in listener defaults to
   // Basic=false too), so Basic auth is rejected and packer otherwise hangs until
@@ -30,26 +28,31 @@ source "googlecompute" "windows" {
   winrm_use_ntlm = true
   winrm_timeout  = "30m"
 
-  network               = var.network
-  subnetwork            = var.subnetwork
-  service_account_email = var.service_account_email
-  scopes                = ["https://www.googleapis.com/auth/cloud-platform"]
+  network    = var.network
+  subnetwork = var.subnetwork
+  // The builder VM runs as a service account with no IAM role (#3063), so a
+  // metadata-server token reaches no Google Cloud resource. The image-build
+  // firewall rules select builder VMs by this identity.
+  service_account_email = var.builder_service_account_email
+  scopes                = ["https://www.googleapis.com/auth/userinfo.email"]
 
-  use_internal_ip  = var.use_internal_ip
-  omit_external_ip = var.use_internal_ip
-  // Tunnel WinRM (5986) through IAP when building without an external IP, so the
-  // CI runner reaches the builder's internal IP the same way the Linux builds
-  // tunnel SSH. Without this packer connects straight to the unroutable
-  // internal IP and hangs until winrm_timeout.
-  use_iap = var.use_internal_ip
+  // WinRM always goes through IAP: Packer dials "localhost", the name in the
+  // per-build certificate. The builder has no external IP.
+  use_internal_ip  = true
+  omit_external_ip = true
+  use_iap          = true
 
   // Create the build-time WinRM admin and open an HTTPS WinRM listener on first
   // boot. Runs on the builder VM only; sysprep removes it before capture. The
-  // listener is bound to a self-signed cert and unencrypted transport is
-  // disabled, so the bootstrap password never crosses the wire in cleartext.
+  // listener is bound to the per-build certificate and unencrypted transport is
+  // disabled, so the bootstrap password goes only to this builder.
   metadata = {
-    windows-startup-script-ps1 = local.winrm_https_bootstrap_ps1
+    windows-startup-script-ps1 = var.winrm_tls_pfx != "" ? local.winrm_https_bootstrap_ps1 : file("winrm_tls_pfx is required for Windows builds")
   }
+
+  // A run that does not publish deletes this VM, its disk (Packer names the disk
+  // after the VM), and the image with its build-run label (#2747).
+  instance_name = "packer-${var.build_id}"
 
   image_name        = "${var.image_prefix}-windows-{{timestamp}}"
   image_family      = "${var.image_prefix}-windows"
@@ -59,6 +62,7 @@ source "googlecompute" "windows" {
     managed-by      = "packer"
     image-type      = "windows"
     source-revision = var.source_revision
+    build-run       = var.build_id
   }
 }
 
@@ -70,12 +74,24 @@ build {
     script = "../scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "../scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // Install services (XAMPP, IIS, FTP, OpenSSH)
   // elevated_user required for Add-WindowsCapability to work via WinRM
   provisioner "powershell" {
     elevated_user     = "packer_user"
     elevated_password = var.winrm_bootstrap_password
     script            = "../scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "../scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Install development tools (Python, Node.js, Git)

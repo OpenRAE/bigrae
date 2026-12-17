@@ -16,7 +16,9 @@ from uuid import UUID
 from django.db.models import Sum
 from django.db.models.functions import Coalesce
 
-from ctf.models import CTFAward, CTFParticipant, CTFSubmission
+from ctf.models import CTFAward, CTFChallenge, CTFEvent, CTFParticipant, CTFSubmission
+from ctf.models.participant_eligibility import eligible_participant_q
+from ctf.services.scoring._read import get_scoreboard
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -34,19 +36,20 @@ def get_challenge_statistics(challenge_id: UUID) -> dict[str, Any]:
     Returns:
         Dict with solve count, attempt count, first blood, etc.
     """
-    from ctf.models import CTFChallenge
-
     try:
         challenge = CTFChallenge.objects.get(pk=challenge_id)
     except CTFChallenge.DoesNotExist:
         return {}
 
     submissions = CTFSubmission.objects.filter(challenge=challenge)
-    correct = submissions.filter(is_correct=True)
+    # Credited solves and first blood exclude disqualified solvers (CTF-609);
+    # attempt history keeps every submission. A tie on ``submitted_at`` breaks
+    # by submission ``id`` so the holder is deterministic, as team attribution does.
+    correct = submissions.filter(is_correct=True).filter(eligible_participant_q("participant__"))
     solve_count = correct.count()
     participant_count = CTFParticipant.objects.filter(event_id=challenge.event_id).count()
 
-    first_blood = correct.order_by("submitted_at").first()
+    first_blood = correct.order_by("submitted_at", "id").first()
 
     return {
         "challenge_id": str(challenge_id),
@@ -153,12 +156,6 @@ def get_event_statistics(event_id: UUID) -> dict[str, Any]:
     Returns:
         Dict with participant count, submission count, score stats, etc.
     """
-    from ctf.models import CTFChallenge, CTFEvent
-
-    # Late import via the package so a patched ``ctf.services.scoring.get_scoreboard``
-    # is honoured (test seam preserved across the package split).
-    from ctf.services.scoring import get_scoreboard
-
     try:
         event = CTFEvent.objects.get(pk=event_id)
     except CTFEvent.DoesNotExist:

@@ -93,12 +93,12 @@ class Command(BaseCommand):
         if user is not None:
             return user
         user = user_model.objects.create_user(username=email, email=email, password=get_random_string(32))
-        logger.info("run_raes_backend_validation: created user id=%s email=%s", user.id, safe_log_value(email))
+        logger.info("run_raes_backend_validation: created user id=%s", user.id)
         return user
 
     def _launch(self, user: User, scenario: str) -> UUID:
         """Launch the RAES package through the product dispatch (routes to native)."""
-        context = cms_services.create_range_dispatch(user, scenario, {}, range_source=RangeSource.MISSION_CONTROL)
+        context = cms_services.create_range_dispatch(user, scenario, range_source=RangeSource.MISSION_CONTROL)
         if context.request_id is None:
             raise CommandError("launch returned no request_id")
         request_id = UUID(str(context.request_id))
@@ -137,7 +137,7 @@ class Command(BaseCommand):
     def _teardown(self, user: User, request_id: UUID) -> None:
         """Tear the validation range down by request_id (best effort)."""
         try:
-            cms_services.destroy_range_by_request_id(user, str(request_id))
+            cms_services.destroy_validation_range(user, request_id)
             self.stdout.write(f"destroy requested for request_id={request_id}")
         except Exception:
             logger.exception("RAES backend validation cleanup failed for request_id=%s", request_id)

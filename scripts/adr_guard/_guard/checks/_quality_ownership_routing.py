@@ -1,26 +1,26 @@
 """Routing-reachability invariant of the quality-ownership check (ADR-004-R24).
 
 Proves, against the real `_quality.yml`, that a representative change to each
-quality unit makes its declared jobs (and matrix members) run and that a
+quality unit makes its declared jobs run and that a
 docs-only change selects none of them. Split out of ``quality_ownership.py`` to
 keep each module under the file-length limit; every public name here is
 re-imported by that module so the package surface is unchanged.
 """
+
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from types import ModuleType
 
 from .._common import Violation
 from .._workflow_model import (
-    _DwExprError,
-    _DwParser,
-    _DwShapeError,
     _dw_job_if,
     _dw_normalize_expr,
     _dw_tokenize,
     _dw_truthy,
+    _DwExprError,
+    _DwParser,
+    _DwShapeError,
 )
 from ._quality_ownership_model import (
     _QUALITY_CONTRACT_REL,
@@ -82,9 +82,7 @@ def _quality_eval_if(if_expr: object, outputs: dict[str, str]) -> bool:
     expr = _quality_strip_if(if_expr)
     if not expr:
         return True
-    parser = _DwParser(
-        _dw_tokenize(expr), lambda pathstr: _quality_resolve_operand(pathstr, outputs)
-    )
+    parser = _DwParser(_dw_tokenize(expr), lambda pathstr: _quality_resolve_operand(pathstr, outputs))
     return _dw_truthy(parser.evaluate())
 
 
@@ -95,8 +93,8 @@ def _quality_job_reachable(
     seen: set[str] | None = None,
 ) -> bool:
     """A job runs iff its own ``if:`` is true AND every job it ``needs`` runs
-    (transitively) - the real GitHub gating semantics, so a matrix generator or
-    other upstream gate is honoured."""
+    (transitively) - the real GitHub gating semantics, so an upstream gate is
+    honoured."""
     seen = seen or set()
     job = jobs.get(job_id)
     if job is None or job_id in seen:
@@ -106,60 +104,7 @@ def _quality_job_reachable(
     needs = job.get("needs") or []
     if isinstance(needs, str):
         needs = [needs]
-    return all(
-        _quality_job_reachable(jobs, need, outputs, seen | {job_id}) for need in needs
-    )
-
-
-_QUALITY_MATRIX_OUTPUT = {"mcp-lint": "mcp_lint_packages", "mcp-tests": "mcp_test_packages"}
-
-
-def _quality_matrix_reachable(
-    ref: _QualityJobRef,
-    resp: str,
-    unit: _QualityUnit,
-    outputs: dict[str, str],
-    jobs: _QualityJobs,
-    viol: _QualityViol,
-) -> list[Violation]:
-    """Verify a declared matrix member is selected for the unit's probe change,
-    and that the real job drives its matrix from the declared classifier output."""
-    matrix = dict(ref.matrix)
-    package = matrix.get("package")
-    key = _QUALITY_MATRIX_OUTPUT.get(ref.job)
-    if key is None:
-        return []
-    violations = []
-    try:
-        selected = json.loads(outputs.get(key, "[]"))
-    except json.JSONDecodeError:
-        selected = []
-    if package not in selected:
-        violations.append(
-            viol(
-                _QUALITY_WORKFLOW_REL,
-                f"quality unit {unit.id!r} {resp} matrix member package={package!r} "
-                f"is not selected in {key} when {unit.id!r} changes",
-            )
-        )
-    # Verify the real job actually consumes that output as its matrix source, so
-    # a job wired to the wrong JSON output (or a hard-coded matrix) is caught
-    # rather than trusting the classifier value alone.
-    matrix_key = next(iter(matrix), None)
-    job = jobs.get(ref.job) or {}
-    strategy = job.get("strategy") or {}
-    matrix_spec = strategy.get("matrix") or {}
-    matrix_source = str(matrix_spec.get(matrix_key, "")) if matrix_key else ""
-    if "fromjson" not in matrix_source.lower() or f"needs.paths.outputs.{key}" not in matrix_source:
-        violations.append(
-            viol(
-                _QUALITY_WORKFLOW_REL,
-                f"job {ref.job!r} strategy.matrix.{matrix_key} must consume "
-                f"fromJSON(needs.paths.outputs.{key}) (found {matrix_source!r}); "
-                "the matrix must be driven by the declared output, not a fixed list",
-            )
-        )
-    return violations
+    return all(_quality_job_reachable(jobs, need, outputs, seen | {job_id}) for need in needs)
 
 
 def _quality_output_wiring_violations(
@@ -199,8 +144,7 @@ def _quality_output_wiring_violations(
             violations.append(
                 viol(
                     _QUALITY_WORKFLOW_REL,
-                    f"paths output {key!r} is sourced from the classifier but is not an "
-                    "emitted contract output",
+                    f"paths output {key!r} is sourced from the classifier but is not an emitted contract output",
                 )
             )
     return violations
@@ -220,8 +164,8 @@ class _QualityProbe:
 def _quality_ref_routing_violations(
     ref: _QualityJobRef, probe: _QualityProbe, jobs: _QualityJobs, viol: _QualityViol
 ) -> list[Violation]:
-    """Routing violations for one declared job reference: the job (and any
-    matrix member it declares) must run when the probe path changes."""
+    """Routing violations for one declared job reference: the job must run
+    when the probe path changes."""
     if ref.job not in jobs:
         # missing-job already reported by completeness
         return []
@@ -235,20 +179,15 @@ def _quality_ref_routing_violations(
                 f"if-expression the routing model cannot evaluate: {exc}",
             )
         ]
+    violations = []
     if not reachable:
-        violations = [
+        violations.append(
             viol(
                 _QUALITY_WORKFLOW_REL,
                 f"quality unit {probe.unit.id!r} {probe.resp} job {ref.job!r} does not "
                 f"run when {probe.path!r} changes (routing unreachable)",
             )
-        ]
-    elif ref.matrix:
-        violations = _quality_matrix_reachable(
-            ref, probe.resp, probe.unit, probe.outputs, jobs, viol
         )
-    else:
-        violations = []
     return violations
 
 
@@ -264,8 +203,7 @@ def _quality_unit_routing_violations(
     path = _quality_probe_path(unit.paths[0])
     try:
         outputs = module.compute_outputs(contract, [path])
-    # UnknownPathError / ContractError
-    except Exception as exc:
+    except (module.UnknownPathError, module.ContractError) as exc:
         return [
             viol(
                 _QUALITY_CONTRACT_REL,
@@ -290,14 +228,12 @@ def _quality_docs_only_violations(
     docs_probe = "docs/__probe__.md"
     try:
         neg = module.compute_outputs(contract, [docs_probe])
-    except Exception:
+    except (module.UnknownPathError, module.ContractError):
+        # The classifier fails closed on this path, so a docs-only change
+        # cannot select production jobs and there is nothing to evaluate.
         return []
     declared_jobs = {
-        ref.job
-        for unit in contract.units
-        for refs in unit.responsibilities.values()
-        for ref in refs
-        if ref.job in jobs
+        ref.job for unit in contract.units for refs in unit.responsibilities.values() for ref in refs if ref.job in jobs
     }
     violations = []
     for job_id in sorted(declared_jobs):

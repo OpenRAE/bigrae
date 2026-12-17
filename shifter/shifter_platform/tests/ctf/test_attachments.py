@@ -35,13 +35,14 @@ from ctf.services.attachment import (
 
 @pytest.fixture
 def mock_s3(settings):
-    """Mock S3 operations for CTF file attachments."""
+    """Mock the S3 SDK client behind the configured object storage port."""
     settings.AWS_S3_BUCKET_NAME = "test-bucket"
+    settings.CLOUD_PROVIDER = "aws"
     mock_client = MagicMock()
     mock_client.generate_presigned_url.return_value = (
         "https://s3.us-east-2.amazonaws.com/bucket/key?X-Amz-Signature=test"
     )
-    with patch("ctf.s3.get_s3_client", return_value=mock_client):
+    with patch("boto3.client", return_value=mock_client):
         yield mock_client
 
 
@@ -242,20 +243,16 @@ class TestAddChallengeFile:
         secret = "attacker-content-not-for-logs"
         bogus_png = io.BytesIO(b"%PDF-1.7\n" + secret.encode() + b"\x00" * 32)
         service_logger = logging.getLogger("ctf.services.attachment")
-        service_logger.addHandler(caplog.handler)
-        try:
-            with (
-                caplog.at_level(logging.WARNING, logger=service_logger.name),
-                pytest.raises(CTFValidationError, match="inspection") as caught,
-            ):
-                add_challenge_file(
-                    challenge.id,
-                    bogus_png,
-                    "fake.png",
-                    actor_id=challenge.event.created_by_id,
-                )
-        finally:
-            service_logger.removeHandler(caplog.handler)
+        with (
+            caplog.at_level(logging.WARNING, logger=service_logger.name),
+            pytest.raises(CTFValidationError, match="inspection") as caught,
+        ):
+            add_challenge_file(
+                challenge.id,
+                bogus_png,
+                "fake.png",
+                actor_id=challenge.event.created_by_id,
+            )
 
         assert secret not in str(caught.value)
         assert secret not in caplog.text

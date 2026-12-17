@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reject project-scoped Secret Manager / Cloud Storage grants on GCP workloads.
 
-ADR-008-R7 (docs/architecture/gcp-workload-resource-iam-preflight-1517.md): the
+ADR-008-R7 (the #1517 architecture preflight): the
 four GCP application workload identities -- ``portal``, ``workers``,
 ``ctf-scheduler``, and ``provisioner`` -- must not receive project-level Secret
 Manager payload/admin roles or Cloud Storage object-admin roles. Static runtime
@@ -21,15 +21,17 @@ workload identity at project scope:
 * a project-scoped ``google_project_iam_custom_role`` whose ``permissions`` grant
   equivalent access outside the exact validated dynamic-secret boundary.
 
-Legitimate different principals (the range-Vertex SA, the GKE node SA, and
-CI/bootstrap identities) are not workload identities and are not matched.
+Legitimate different principals (the GKE node SA and CI/bootstrap identities)
+are not workload identities and are not matched.
 
 The ``range_host`` / ``range_host_pool`` identities are handled separately (#1644):
 they are attached to participant-controllable range guests, so ANY project-level
 Cloud Storage role (including read-only ``objectViewer``) is rejected on them --
 via the same direct-member, inline ``for_each`` role list, local-map,
 policy-binding, and custom-role shapes -- while their logging/monitoring writes
-are left alone. Host artifacts reach these guests through short-lived signed URLs.
+and the ADR-064 predict-only Vertex model role (a custom role, not a storage or
+secret role) are left alone. Host artifacts reach these guests through
+short-lived signed URLs.
 """
 
 from __future__ import annotations
@@ -62,10 +64,9 @@ FORBIDDEN_ROLES = FORBIDDEN_SECRET_ROLES | FORBIDDEN_STORAGE_ROLES
 # object-mutation, or service-account IAM-admin access. A project-scoped custom
 # role bound to a workload SA is a violation if it carries any of these (or a
 # matching wildcard). The service-account permissions close ADR-008-R7's
-# gateway-identity escalation: project-level setIamPolicy/create/delete let a
-# workload seize any service account (GCP cannot resource-name-scope
-# setIamPolicy), so the OpenVPN gateway uses a pre-provisioned per-SA pool
-# instead of a dynamic-creation custom role.
+# identity escalation: project-level setIamPolicy/create/delete let a workload
+# seize any service account (GCP cannot resource-name-scope setIamPolicy), so
+# no workload holds a dynamic service-account custom role.
 FORBIDDEN_CUSTOM_PERMISSIONS = frozenset(
     {
         "secretmanager.versions.access",
@@ -87,13 +88,15 @@ FORBIDDEN_CUSTOM_PERMISSIONS = frozenset(
 _FORBIDDEN_PERMISSION_WILDCARD_PREFIXES = ("secretmanager.", "storage.objects.")
 
 # Range-host principals (#1644). ``range_host`` and the ``range_host_pool`` members
-# are the service accounts attached to participant-controllable POLARIS/GCE range
+# are the service accounts attached to participant-controllable an authored scenario/GCE range
 # guests. They are NOT application workloads, but a participant with root on a
 # guest can mint the attached SA token from the metadata server, so they must
 # never hold a project-level Cloud Storage role: a project (or shared-bucket)
 # storage grant crosses the range/tenant boundary and exposes other tenants'
 # objects and Terraform state. Host artifacts are delivered as short-lived signed
-# URLs instead. Their only legitimate project roles are logging/monitoring writes.
+# URLs instead. Their legitimate project roles are logging/monitoring writes and
+# the ADR-064 predict-only Vertex model invocation role; project storage and
+# secret roles remain forbidden.
 _RANGE_HOST_MEMBER_RE = re.compile(r"google_service_account\.range_host(?:_pool)?\b")
 
 
@@ -153,12 +156,12 @@ _DYNAMIC_CONDITION_LOCALS = {
     "dynamic_lifecycle_condition": """local.dynamic_secret_project_is_dedicated ? (
         "resource.name.startsWith('${local.canonical_secret_prefix}')"
     ) : (
-        "(${local.legacy_secret_name_condition})"
+        "(resource.name.startsWith('${local.canonical_secret_prefix}') || (${local.legacy_secret_name_condition}))"
     )""",
     "portal_dynamic_read_condition": """local.dynamic_secret_project_is_dedicated ? (
         "resource.name.startsWith('${local.canonical_participant_secret_prefix}')"
     ) : (
-        "(${local.legacy_participant_secret_condition})"
+        "(resource.name.startsWith('${local.canonical_participant_secret_prefix}') || (${local.legacy_participant_secret_condition}))"
     )""",
 }
 
@@ -711,13 +714,13 @@ def _dynamic_boundary_errors(name: str, body: str) -> list[str]:
             "var.project_id",
             "provisioner",
             "google_project_iam_custom_role.legacy_dynamic_secret_lifecycle[0].id",
-            "\"(${local.legacy_secret_name_condition})\"",
+            '"(${local.legacy_secret_name_condition})"',
         ),
         "portal_legacy_dynamic_secret_accessor": (
             "var.project_id",
             "portal",
             '"roles/secretmanager.secretAccessor"',
-            "\"(${local.legacy_participant_secret_condition})\"",
+            '"(${local.legacy_participant_secret_condition})"',
         ),
     }
     project, workload, role, condition = specs[name]
@@ -875,71 +878,44 @@ def _check_dynamic_resource_scope(files: dict[Path, list[str]]) -> list[Violatio
     return violations
 
 
-def _check_model_broker_scope(path: Path, lines: list[str]) -> list[Violation]:
-    """Model identities have a closed resource/permission matrix (ADR-059)."""
-    violations: list[Violation] = []
-    header = re.compile(r'^\s*resource\s+"[^"\n]+"\s+"([^"\n]+)"\s*\{')
-    allowed = {
-        "google_service_account_iam_member": (
-            {
-                "service_account_id": "google_service_account.model_invocation[each.key].name",
-                "role": "google_project_iam_custom_role.model_token[each.key].name",
-                "member": '"serviceAccount:${google_service_account.model_broker[0].email}"',
-            },
-            {
-                "service_account_id": "google_service_account.model_broker[0].name",
-                "role": '"roles/iam.workloadIdentityUser"',
-                "member": '"serviceAccount:${var.project_id}.svc.id.goog[shifter-platform/model-broker]"',
-            },
+def _check_native_identity_scope(path: Path, lines: list[str]) -> list[Violation]:
+    """Keep native login and directory roles attached to their exact duties."""
+    text = "\n".join(lines)
+    if "native_sql_workloads" not in text:
+        return []
+    compact = re.sub(r"\s+", "", text)
+    expected = {
+        ("google_sql_user", "native"): (
+            "for_each=local.native_sql_workloads", "project=var.project_id",
+            "instance=var.cloud_sql_instance_name",
+            'name=trimsuffix(google_service_account.workload[each.key].email,".gserviceaccount.com")',
+            'type="CLOUD_IAM_SERVICE_ACCOUNT"', 'deletion_policy="ABANDON"',
         ),
-        "google_project_iam_member": (
-            {
-                "project": "each.key",
-                "role": "google_project_iam_custom_role.model_invoke[each.key].name",
-                "member": '"serviceAccount:${google_service_account.model_invocation[each.key].email}"',
-            },
+        ("google_project_iam_member", "native_sql"): (
+            "for_each=local.native_sql_roles", "project=var.project_id", "role=each.value.role",
+            'member="serviceAccount:${google_service_account.workload[each.value.workload].email}"',
+            'expression="resource.name==\'projects/${var.project_id}/instances/${var.cloud_sql_instance_name}\'"',
+        ),
+        ("google_project_iam_custom_role", "directory_reader"): (
+            "project=var.project_id", 'permissions=["firebaseauth.users.get"]',
+        ),
+        # The portal and the delayed-work identities recheck session credentials (#2313).
+        ("google_project_iam_member", "directory_reader"): (
+            'for_each=toset(["portal","workers","ctf-scheduler","provisioner-launcher"])',
+            "project=var.project_id", "role=google_project_iam_custom_role.directory_reader.id",
+            'member="serviceAccount:${google_service_account.workload[each.key].email}"',
         ),
     }
-    role_permissions = {
-        "model_token": {"iam.serviceAccounts.getAccessToken"},
-        "model_invoke": {"aiplatform.endpoints.predict"},
-    }
-    for name, line, body in _extract_resource_blocks(lines, header):
-        resource_type = re.search(r'resource\s+"([^"\n]+)"', body).group(1)
-        if (
-            resource_type == "google_project_iam_custom_role"
-            and name in role_permissions
-        ):
-            if (
-                _literal_string_list_assignment(body, "permissions")
-                != role_permissions[name]
-            ):
-                violations.append(
-                    Violation(
-                        path, line, "model custom role exceeds its exact permission set"
-                    )
-                )
-        if not re.search(
-            r"google_service_account\.model_(?:broker|invocation)\b", body
-        ):
-            continue
-        if resource_type == "google_service_account":
-            continue
-        candidates = allowed.get(resource_type, ())
-        if not any(
-            all(
-                _has_exact_assignment(body, key, value)
-                for key, value in candidate.items()
-            )
-            for candidate in candidates
-        ):
-            violations.append(
-                Violation(
-                    path,
-                    line,
-                    "model identity grant is outside the exact broker/shard IAM matrix",
-                )
-            )
+    violations = []
+    for (kind, name), attributes in expected.items():
+        header = re.compile(r'^\s*resource\s+"' + kind + r'"\s+"(?P<name>[^\"]+)"\s*\{')
+        blocks = {key: (line, re.sub(r"\s+", "", block)) for key, line, block in _extract_resource_blocks(lines, header)}
+        line, block = blocks.get(name, (1, ""))
+        if not all(attribute in block for attribute in attributes):
+            violations.append(Violation(path, line, f"native {kind}.{name} must retain exact instance, identity and duty scope"))
+    roles = 'forrolein["roles/cloudsql.client","roles/cloudsql.instanceUser"]'
+    if roles not in compact:
+        violations.append(Violation(path, 1, "native SQL duty map must grant only connector and IAM login roles"))
     return violations
 
 
@@ -950,7 +926,7 @@ def check_paths(paths: list[Path]) -> list[Violation]:
     violations: list[Violation] = []
     violations.extend(_check_dynamic_resource_scope(files))
     for path, lines in files.items():
-        violations.extend(_check_model_broker_scope(path, lines))
+        violations.extend(_check_native_identity_scope(path, lines))
         violations.extend(_check_literal_members(path, lines))
         violations.extend(_check_map_driven_members(path, lines, locals_text))
         violations.extend(_check_policy_bindings(path, "\n".join(lines)))

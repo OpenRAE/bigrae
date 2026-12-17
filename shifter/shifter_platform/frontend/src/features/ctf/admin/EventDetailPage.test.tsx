@@ -1,22 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventDetailPage } from "./EventDetailPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const EVENT = {
   id: "e1",
   name: "Spring CTF",
   description: "A spring event",
+  public_registration_enabled: true,
+  public_registration_url: "https://ctf.example.test/ctf/public/events/e1/",
   status: "active",
   event_start: "2026-08-01T10:00:00Z",
   event_end: "2026-08-01T18:00:00Z",
@@ -45,7 +46,9 @@ function render() {
   });
 }
 
-beforeEach(() => mockApi.mockReset());
+beforeEach(() => {
+  mockApi.mockReset();
+});
 
 describe("EventDetailPage", () => {
   it("renders the overview and management links", async () => {
@@ -55,6 +58,14 @@ describe("EventDetailPage", () => {
     expect(screen.getByRole("link", { name: "Challenges" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Participants" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Monitoring" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Submissions" })).toHaveAttribute(
+      "href",
+      "/ctf/admin/events/e1/submissions/",
+    );
+    expect(screen.getByRole("link", { name: "Open public registration page" })).toHaveAttribute(
+      "href",
+      EVENT.public_registration_url,
+    );
   });
 
   it("keeps force-delete disabled until the event name is typed", async () => {

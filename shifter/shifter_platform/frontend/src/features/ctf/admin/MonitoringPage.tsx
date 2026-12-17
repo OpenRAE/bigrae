@@ -3,13 +3,14 @@ import { Link, useParams } from "react-router";
 
 import { useCtfOrganizerScoreboard } from "@/api/ctf";
 import { useAnnounceCtfNotification,
-  useCancelCtfScheduledNotification, useCtfEventRanges, useCtfNotifications, useCtfParticipants, useCtfScoreTimeline, useProvisionCtfEventRanges, useProvisionCtfEventSpares, useSendCtfNotification } from "@/api/ctfAdmin";
+  useCtfEventRanges, useCtfParticipants, useCtfScoreTimeline, useProvisionCtfEventRanges, useProvisionCtfEventSpares } from "@/api/ctfAdmin";
+import { useCtfCommunications, useCancelCtfCommunication } from "@/api/ctfCommunications";
 import { describeMutationError } from "@/api/errors";
 import type { CtfOrganizerScoreboard } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -28,12 +29,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 
 import { formatDateTime, rankingKey, rankingNumber, rankingString, titleCase } from "../format";
+import { ScoreboardGraph, ScoreProgressionChart } from "../ScoreProgressionChart";
 import { EventAnalyticsCard } from "./EventAnalyticsCard";
 import { EventTasksCard } from "./EventTasksCard";
+import { OrganizerAlertsCard } from "./OrganizerAlertsCard";
 import { ResultsExportButton } from "./ResultsExportButton";
-import { ctfAdminEventPath, ctfAdminEventsPath } from "../routes";
+import { SubmissionsTab } from "./SubmissionsTab";
+import { ctfAdminCommunicationsPath, ctfAdminEventPath, ctfAdminEventsPath } from "../routes";
 
-export type MonitoringTab = "scoreboard" | "ranges" | "notifications" | "analytics";
+export type MonitoringTab = "scoreboard" | "ranges" | "alerts" | "notifications" | "analytics";
 
 function ScoreboardTab({ eventId }: Readonly<{ eventId: string }>) {
   const query = useCtfOrganizerScoreboard(eventId, undefined, Boolean(eventId));
@@ -66,6 +70,7 @@ function ScoreboardTab({ eventId }: Readonly<{ eventId: string }>) {
   return (
     <>
       {data.frozen ? <Badge variant="secondary" className="mb-3">Frozen</Badge> : null}
+      <ScoreboardGraph progression={data.progression} teamMode={teamMode} frozen={false} />
       <Card className="overflow-hidden py-0">
         <Table>
           <TableHeader>
@@ -208,7 +213,7 @@ function AnnounceDialog({ eventId, open, onOpenChange }: Readonly<{ eventId: str
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New announcement</DialogTitle>
-          <DialogDescription>Draft an announcement for this event. You can send it after creating it.</DialogDescription>
+          <DialogDescription>Publish to the participant inbox now or at a scheduled time. Email is currently unavailable.</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -266,94 +271,28 @@ function AnnounceDialog({ eventId, open, onOpenChange }: Readonly<{ eventId: str
   );
 }
 
-function SendButton({ eventId, notificationId, status }: Readonly<{ eventId: string; notificationId: string; status: string }>) {
-  const send = useSendCtfNotification(eventId);
-  const cancelSchedule = useCancelCtfScheduledNotification(eventId);
-  if (status === "sent") return <span className="text-xs text-muted-foreground">Sent</span>;
-  if (status === "scheduled") {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={cancelSchedule.isPending}
-        onClick={() => cancelSchedule.mutate(notificationId)}
-      >
-        Cancel schedule
-      </Button>
-    );
-  }
-  return (
-    <Button variant="outline" size="sm" disabled={send.isPending} onClick={() => send.mutate(notificationId)}>
-      {send.isSuccess ? "Queued" : "Send"}
-    </Button>
-  );
-}
-
-function renderNotificationsBody(query: ReturnType<typeof useCtfNotifications>, eventId: string): React.ReactNode {
-  if (query.isLoading) return <Skeleton className="h-48 w-full" />;
-  if (query.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Could not load notifications</AlertTitle>
-        <AlertDescription>Please retry.</AlertDescription>
-      </Alert>
-    );
-  }
-  const notifications = query.data?.notifications ?? [];
-  if (notifications.length === 0) {
-    return (
-      <Card>
-        <CardContent className="grid place-items-center px-6 py-16 text-center">
-          <p className="text-sm font-medium">No notifications yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">Create an announcement to notify participants.</p>
-        </CardContent>
-      </Card>
-    );
-  }
-  return (
-    <Card className="overflow-hidden py-0">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>Subject</TableHead>
-            <TableHead className="w-[130px]">Type</TableHead>
-            <TableHead className="w-[120px]">Status</TableHead>
-            <TableHead className="w-[90px] text-right">Sent</TableHead>
-            <TableHead className="w-[110px] text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {notifications.map((notification) => (
-            <TableRow key={notification.id}>
-              <TableCell className="font-medium">{notification.subject}</TableCell>
-              <TableCell className="text-sm text-muted-foreground">{titleCase(notification.notification_type)}</TableCell>
-              <TableCell>
-                <Badge variant="secondary">{titleCase(notification.status)}</Badge>
-              </TableCell>
-              <TableCell className="text-right font-mono text-sm tabular-nums">{notification.sent_count}</TableCell>
-              <TableCell className="text-right">
-                <SendButton eventId={eventId} notificationId={notification.id} status={notification.status} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </Card>
-  );
-}
-
 function NotificationsTab({ eventId }: Readonly<{ eventId: string }>) {
-  const query = useCtfNotifications(eventId);
+  const communications = useCtfCommunications(eventId);
+  const cancel = useCancelCtfCommunication(eventId);
   const [announcing, setAnnouncing] = useState(false);
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <Link to={ctfAdminCommunicationsPath()} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          Multi-event communications
+        </Link>
         <Button size="sm" onClick={() => setAnnouncing(true)}>
           New announcement
         </Button>
       </div>
-      {renderNotificationsBody(query, eventId)}
+      {communications.isError ? <Alert variant="destructive"><AlertDescription>Could not load communications.</AlertDescription></Alert> : null}
+      {communications.data?.pages.flatMap((page) => page.results).map((campaign) => <Card key={campaign.id}><CardContent className="flex items-center justify-between gap-4 p-4">
+        <span>{campaign.title} — {campaign.status}</span>
+        {campaign.status === "cancelled" ? null : <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(campaign.id)}>Cancel unclaimed work</Button>}
+      </CardContent></Card>)}
+      {cancel.isError ? <Alert variant="destructive"><AlertDescription>Could not cancel communication.</AlertDescription></Alert> : null}
+      {communications.hasNextPage ? <Button disabled={communications.isFetchingNextPage} onClick={() => void communications.fetchNextPage()}>Load more communications</Button> : null}
       <AnnounceDialog eventId={eventId} open={announcing} onOpenChange={setAnnouncing} />
     </div>
   );
@@ -379,35 +318,49 @@ function renderAnalyticsBody(
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">No scoring activity yet for this participant.</p>;
   }
+  const points = rows.map((row) => ({ at: rankingString(row, "timestamp"), score: rankingNumber(row, "cumulative") ?? Number.NaN }));
   return (
-    <Card className="overflow-hidden py-0">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>When</TableHead>
-            <TableHead>Challenge</TableHead>
-            <TableHead className="w-[100px] text-right">Points</TableHead>
-            <TableHead className="w-[120px] text-right">Total</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row, index) => (
-            <TableRow key={rankingKey(row, index)}>
-              <TableCell className="text-sm text-muted-foreground">
-                {formatDateTime(rankingString(row, "timestamp") || rankingString(row, "solved_at"))}
-              </TableCell>
-              <TableCell>{rankingString(row, "challenge_name") || "—"}</TableCell>
-              <TableCell className="text-right font-mono text-sm tabular-nums">
-                {rankingNumber(row, "points") ?? 0}
-              </TableCell>
-              <TableCell className="text-right font-mono text-sm tabular-nums">
-                {rankingNumber(row, "cumulative_score") ?? rankingNumber(row, "total_score") ?? 0}
-              </TableCell>
+    <>
+      <Card>
+        <CardContent>
+          <ScoreProgressionChart
+            startsAt={points[0].at}
+            endsAt={points.at(-1)?.at ?? points[0].at}
+            series={[{ id: participantId, name: timeline.data?.participant_name ?? "", points }]}
+            title="Score over time"
+            description="Cumulative score of the selected participant. The table lists each score change."
+          />
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden py-0">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>When</TableHead>
+              <TableHead>Event</TableHead>
+              <TableHead className="w-[100px] text-right">Points</TableHead>
+              <TableHead className="w-[120px] text-right">Total</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </Card>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row, index) => (
+              <TableRow key={rankingKey(row, index)}>
+                <TableCell className="text-sm text-muted-foreground">
+                  {formatDateTime(rankingString(row, "timestamp"))}
+                </TableCell>
+                <TableCell>{rankingString(row, "label") || "—"}</TableCell>
+                <TableCell className="text-right font-mono text-sm tabular-nums">
+                  {rankingNumber(row, "points") ?? "—"}
+                </TableCell>
+                <TableCell className="text-right font-mono text-sm tabular-nums">
+                  {rankingNumber(row, "cumulative") ?? "—"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+    </>
   );
 }
 
@@ -458,14 +411,16 @@ export function MonitoringPage({ defaultTab = "scoreboard" }: Readonly<{ default
         <span className="text-foreground">Monitoring</span>
       </nav>
 
-      <PageHeader title="Monitoring" description="Live scoreboard, ranges, notifications, and analytics" />
+      <PageHeader title="Monitoring" description="Live scoreboard, ranges, alerts, notifications, analytics, and submissions" />
 
       <Tabs defaultValue={defaultTab}>
         <TabsList>
           <TabsTrigger value="scoreboard">Scoreboard</TabsTrigger>
           <TabsTrigger value="ranges">Ranges</TabsTrigger>
+          <TabsTrigger value="alerts">Alerts</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="analytics">Analytics</TabsTrigger>
+          <TabsTrigger value="submissions">Submissions</TabsTrigger>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
         </TabsList>
         <TabsContent value="scoreboard" className="mt-4">
@@ -473,6 +428,9 @@ export function MonitoringPage({ defaultTab = "scoreboard" }: Readonly<{ default
         </TabsContent>
         <TabsContent value="ranges" className="mt-4">
           <RangesTab eventId={eventId} />
+        </TabsContent>
+        <TabsContent value="alerts" className="mt-4">
+          <OrganizerAlertsCard eventId={eventId} />
         </TabsContent>
         <TabsContent value="notifications" className="mt-4">
           <NotificationsTab eventId={eventId} />
@@ -485,6 +443,9 @@ export function MonitoringPage({ defaultTab = "scoreboard" }: Readonly<{ default
             <EventAnalyticsCard eventId={eventId} />
           </div>
           <AnalyticsTab eventId={eventId} />
+        </TabsContent>
+        <TabsContent value="submissions" className="mt-4">
+          <SubmissionsTab eventId={eventId} />
         </TabsContent>
         <TabsContent value="tasks" className="mt-4">
           <EventTasksCard eventId={eventId} />

@@ -45,6 +45,7 @@ class WorkspaceAuthorization:
     workspace_uuid: uuid.UUID
     organization_id: int
     role: str
+    organization_uuid: uuid.UUID | None = None
 
 
 def _deny(reason: str, **context: object) -> WorkspaceAuthorizationError:
@@ -60,6 +61,7 @@ def _authorization_from(membership: WorkspaceMembership) -> WorkspaceAuthorizati
         workspace_uuid=membership.workspace.uuid,
         organization_id=membership.workspace.organization_id,
         role=membership.role,
+        organization_uuid=membership.workspace.organization.uuid,
     )
 
 
@@ -162,9 +164,8 @@ def authorize_launch_workspace_locked(
     """Authorize a launch against a bound ``workspace_id`` under the workspace mutex.
 
     Identical in outcome to :func:`authorize_bound_workspace`, but it first takes
-    ``SELECT ... FOR UPDATE`` on the workspace row -- the same row mutation
-    commands lock in :func:`workspaces.services._memberships._lock_workspace_and_actor`
-    -- before reading the membership. A concurrent removal therefore either has
+    ``SELECT ... FOR UPDATE`` on the workspace row -- the same row that membership
+    mutation commands lock -- before reading the membership. A concurrent removal therefore either has
     already committed (and this read denies) or blocks behind this lock until the
     launch's enclosing transaction commits.
 

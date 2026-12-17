@@ -1,19 +1,27 @@
 # GCP Infrastructure
 
-GKE-based deployment of the Shifter platform on Google Cloud.
+This reference describes GCP infrastructure and its source owners.
+For installation, use [Install on Google Cloud](../../getting-started/install-gcp.md).
+Check [deployment compatibility](deployment-compatibility.md) before selecting a release.
 
 ## Directory Structure
 
 ```
 platform/
 ├── terraform/gcp/
-│   ├── modules/platform-core/    # All GCP infrastructure
-│   └── environments/gcp-dev/     # Environment config
-├── charts/shifter/               # Helm chart for the control plane
-└── k8s/gcp/                      # Base manifests and generated deployment assets
+│   ├── modules/platform-core/       # All GCP platform infrastructure
+│   ├── environments/platform/       # Shared platform root for every deployment
+│   └── global/                      # cicd-oidc and github-runner roots
+├── charts/shifter/                  # Helm chart: the only GCP Kubernetes renderer
+└── deployer/gcp/                    # Deployer image of one published release
 ```
 
-Terraform provisions GCP resources. The Shifter control plane is packaged as a Helm chart, and bootstrap renders generated values from Terraform outputs plus Secret Manager payloads before installing the chart.
+Terraform provisions the GCP resources. The Helm chart packages the BigRAE
+control plane. The deploy command (`scripts/bootstrap/deploy.py gcp-deploy`)
+renders the generated values from the Terraform outputs, the root config, and
+the Secret Manager payloads. Then it installs the chart. A deployment that runs
+without GitHub keeps its own Terraform values in its deployment input bundle,
+not in this repository.
 
 ## Terraform Module: platform-core
 
@@ -22,21 +30,24 @@ Single module provisions the entire GCP control plane.
 | Resource | Service | Purpose |
 |----------|---------|---------|
 | **VPC Networks** (×2) | VPC | `platform` (GKE, shared services) and `range` (guest isolation) |
-| **GKE Cluster** | GKE | Private nodes, VPC-native, Workload Identity enabled, Binary Authorization enforced via project singleton policy, public control-plane endpoint restricted by authorized CIDRs |
-| **Node Pools** (×3) | GKE | `web` (portal, Guacamole), `workers` (domain workers), `provisioner` (range provisioning jobs) |
+| **GKE Cluster** | GKE | Private nodes, VPC-native, Workload Identity enabled, Binary Authorization enforced via project singleton policy, private control-plane endpoint; operator access through Connect Gateway |
+| **Node Pools** | GKE | Separate access, web, worker, provisioner, and other configured workload pools |
 | **Cloud SQL** | Cloud SQL | PostgreSQL. Hosts platform DB and Guacamole DB. Private IP only. |
 | **Memorystore** | Memorystore | Redis. Channel layer and worker coordination. |
 | **Pub/Sub** | Pub/Sub | Event topic with per-domain subscriptions (cms, engine, mc). |
 | **Artifact Registry** | Artifact Registry | Container repositories (portal, guacd, guacamole-client, pulumi-provisioner). |
-| **Secret Manager** | Secret Manager | Runtime secret bundles (app, db, guacamole-db, oidc, guacamole-json-auth). |
+| **Secret Manager** | Secret Manager | Runtime secret bundles (app, db, guacamole-db, guacamole-json-auth, and separate policy bundles). |
 | **Cloud DNS** | Cloud DNS | Optional. Public hostname with Google-managed TLS certificate. |
 | **Cloud Armor** | Cloud Armor | Baseline WAF policy attached to the public portal and Guacamole GKE backends. |
-| **GCS Buckets** | Cloud Storage | Assets/artifacts and Terraform state. |
+| **GCS Buckets** | Cloud Storage | Assets/artifacts and Terraform state. Each Terraform-owned bucket uses its own customer-managed Cloud KMS key ([Bucket encryption keys](../handbook/gcp-github-less-deployment.md#bucket-encryption-keys)). |
 | **Service Accounts** | IAM | Separate accounts for GKE nodes and workloads (portal, workers, provisioner). Workload Identity binds K8s SAs to GCP SAs. |
 
 ## GKE Cluster
 
 Private nodes with no public node IPs. Cloud NAT provides outbound connectivity.
+The platform VPC denies egress by default. Allow rules admit the GKE ranges,
+private services, the peered range VPC, the control plane on TCP 443 and 8132,
+and public TCP 443.
 
 - **Release channel**: REGULAR (automatic patching)
 - **Workload Identity**: Enabled. Pod service accounts map to GCP service accounts.
@@ -50,15 +61,17 @@ Private nodes with no public node IPs. Cloud NAT provides outbound connectivity.
 
 | Pool | Role | Notes |
 |------|------|-------|
-| `web` | Portal and Guacamole | Handles user-facing traffic |
+| `access` | Portal and guacd | Exclusive placement and dedicated access pod range |
+| `web` | Other web-facing platform workloads | Separate from the access pool |
 | `workers` | CMS, Engine, MC background workers | Queue consumers |
 | `provisioner` | Range provisioning jobs | Runs K8s Jobs for range lifecycle |
+| `runtime_plugins` | Isolated executable adapters | Dedicated plugin pool |
 
 Machine types and node counts are configurable per environment.
 
 ## Kubernetes Workloads
 
-Managed via Helm with base chart defaults, environment values, and bootstrap-generated runtime values.
+Managed via Helm with the chart defaults, the profile values, and the values that `gcp-deploy` generates.
 
 ### Chart Resources (`platform/charts/shifter/templates/`)
 
@@ -82,11 +95,11 @@ Managed via Helm with base chart defaults, environment values, and bootstrap-gen
 - `platform/charts/shifter/values.yaml` - chart defaults
 - `platform/charts/shifter/values-gcp-dev.yaml` - `gcp-dev` overrides
 - `platform/charts/shifter/values-gcp-prod.yaml` - `gcp-prod` overrides
-- bootstrap-generated values - live Terraform outputs, runtime env, image roots, secret payloads, and edge policy names
+- values that `gcp-deploy` generates - live Terraform outputs, runtime env, exact image identities, and edge policy names. Secret values are not in the Helm values.
 
 ## Networking
 
-Dual-network design, same pattern as AWS (see [Networking](networking)).
+Dual-network design, same pattern as AWS (see [Networking](networking.md)).
 
 | Network | Purpose |
 |---------|---------|
@@ -95,29 +108,28 @@ Dual-network design, same pattern as AWS (see [Networking](networking)).
 
 Networks are peered bidirectionally for platform-to-range connectivity.
 
-Live-fire ranges use GCE range cells (a per-range subnet with tag firewall isolation and range-owned NAT) as the approved containment boundary per ADR-030 and ADR-039, with the containment model in ADR-056. GDC custom L2 networks (VXLAN-based) for per-range guest isolation are a dev and operator-validation path only, not a live-fire containment boundary.
+Live-fire ranges use GCE range cells (per-range subnets with tag firewall isolation and explicit NAT enrollment) as the approved containment boundary per ADR-030 and ADR-039, with the containment model in ADR-056. Shared-VPC ranges use a provisioner-owned regional Router/NAT with only admitted subnets listed; VPC-per-range cells retain a range-owned Router/NAT. See the [range-cell deploy runbook](../../dev/gcp-range-cell-deploy.md#shared-vpc-nat-capacity-and-event-egress) for capacity and lifecycle bounds. GDC custom L2 networks (VXLAN-based) for per-range guest isolation are a dev and operator-validation path only, not a live-fire containment boundary.
 
 ## Deployment Path
 
-The normal GCP deployment path is CI/CD:
+One command stands up and updates a GCP deployment:
+`scripts/bootstrap/deploy.py gcp-deploy` (ADR-070). `gcp-install` orchestrates initial setup, including the first `gcp-deploy`.
+Updates use `gcp-deploy` and the same Helm renderer. An operator runs the
+deployer image of a published release
+([Install on Google Cloud](../../getting-started/install-gcp.md)). The [handbook](../handbook/gcp-github-less-deployment.md#what-the-deploy-does)
+lists the deploy stages.
 
-- push to `dev`: run Quality only; do not plan/apply infrastructure or deploy
-- push to `aws-dev`: deploy the AWS dev environment
-- push to `gcp-dev`: fast-validate and deploy the GCP dev environment
+The deploy command expects and enforces:
 
-The GCP deploy flow executed by CI:
+- a managed-TLS public hostname from `deployment.domain`
+- a private GKE control-plane endpoint that it reaches through Connect Gateway
+- Cloud Armor on the public ingress backends
+- Terraform-managed Identity Platform for corporate login, with browser-side Google auth and server-side verified-token exchange
+- a first operator account that it seeds from `settings.operator_bootstrap`
+- the ADR-037 release gates: the exact-digest scan, the provenance check, and the running-image check
 
-1. validates Terraform and Kubernetes manifests
-2. applies GCP Terraform
-3. builds and pushes control-plane images
-4. renders secure runtime env values from Terraform outputs and Secret Manager
-5. renders generated Helm values
-6. installs or upgrades the Shifter chart
-7. waits for rollout and managed-certificate convergence
-
-`gcp-dev` intentionally skips the repo-wide quality workflow on branch pushes so GCP break/fix work can iterate quickly. The provider-local validation in `_gcp-dev.yml` remains mandatory before deploy, while the full lint/test/security matrix still runs on PRs and on `dev`; production deploys are manual dispatches from `main`.
-
-`gdc-bootstrap` remains the operator bootstrap and recovery harness for first-time setup and controlled break-glass work, but it is no longer the normal deploy contract.
+`gdc-bootstrap` builds only the legacy GDC VM Runtime substrate for the `gdc`
+range backend. It does not deploy the control plane.
 
 ## Email delivery
 
@@ -125,7 +137,7 @@ GCP has no native Amazon SES equivalent, so a GCP deployment sends transactional
 
 Email is optional. With `email_backend` unset (the default), the portal uses Django's console backend and no email secret is created. To enable it:
 
-1. Set the email variables in your Terraform environment override (`local.auto.tfvars`, or rendered from CI secrets):
+1. Set the email variables in the Terraform values of the deployment (`terraform.tfvars` or `terraform.tfvars.json` in the deployment input bundle):
 
    ```hcl
    # SendGrid
@@ -140,7 +152,7 @@ Email is optional. With `email_backend` unset (the default), the portal uses Dja
 
 2. Apply Terraform. This creates an **unseeded** Secret Manager secret `${project_prefix}-email` for the ESP API key. The key is never stored in Terraform state, tfvars, Helm values, or this repo.
 
-3. Populate the secret with the API key as a JSON bundle, reading the key from a silent prompt so it never reaches shell history:
+3. Read the API key with a silent prompt. Populate the secret as a JSON bundle without putting the key in shell history:
 
    ```bash
    read -rs -p "ESP API key: " ESP_API_KEY && echo
@@ -153,20 +165,10 @@ Email is optional. With `email_backend` unset (the default), the portal uses Dja
 
 If `email_backend` is set without `email_from_address` (or without `email_sender_domain` for Mailgun), the renderer fails closed at deploy time rather than sending as `webmaster@localhost`. See `platform/terraform/gcp/README.md` for the operator runbook.
 
-## Current `gcp-dev` concrete values
-
-- Project: `prod-rwctxzl6shxk`
-- Hostname: `shifter.example.com`
-- Managed TLS: enabled
-- Authorized admin CIDRs: empty; operator and CI access use Connect Gateway
-
-Public operator egress IPs must not be added to
-`gke_master_authorized_cidrs`; the private endpoint rejects them.
-
 ## Related Docs
 
-- [Cloud Adapters](../dev/cloud-adapters) - Protocol-based cloud abstraction
-- [Networking](networking) - VPC/network architecture (AWS section)
-- [Secrets](../dev/secrets) - Secret management across clouds
-- [CI/CD](../dev/ci-cd) - Full CI/CD documentation including GCP workflows
-- [Terraform](../dev/terraform) - Terraform conventions and GCP module patterns
+- [Cloud Adapters](../dev/cloud-adapters.md) - Protocol-based cloud abstraction
+- [Networking](networking.md) - VPC/network architecture (AWS section)
+- [Secrets](../dev/secrets.md) - Secret management across clouds
+- [CI/CD](../dev/ci-cd.md) - Full CI/CD documentation including GCP workflows
+- [Terraform](../dev/terraform.md) - Terraform conventions and GCP module patterns

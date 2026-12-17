@@ -12,15 +12,15 @@ VALID = {
     "source_kind": "repo",
     "contract_kind": "raes",
     "contract_profile": "shifter",
-    "package_ref": "scenario-dev/polaris/content-packages/polaris",
+    "package_ref": "scenario-dev/example/content-packages/example",
     "package_version": "1.0.0",
     "package_digest": "sha256:" + "a" * 64,
-    "lock_ref": "scenario-dev/polaris/content-packages/polaris.lock",
+    "lock_ref": "scenario-dev/example/content-packages/example.lock",
     "lock_digest": "sha256:" + "b" * 64,
     "conformance_status": "passed",
-    "conformance_report_ref": "reports/polaris-conformance.json",
+    "conformance_report_ref": "reports/example-conformance.json",
     "provenance": {
-        "repo": "Brad-Edwards/shifter",
+        "repo": "example-org/example-repo",
         "commit": "abc123",
         "tool": "raes",
         "tool_version": "0.1",
@@ -72,7 +72,7 @@ class TestValidatePackageSource:
         _assert_invalid(_record(source_kind="ftp"))
 
     def test_unknown_contract_kind_rejected(self):
-        _assert_invalid(_record(contract_kind="polaris"))
+        _assert_invalid(_record(contract_kind="example"))
 
     def test_unknown_conformance_status_rejected(self):
         _assert_invalid(_record(conformance_status="great"))
@@ -115,3 +115,24 @@ class TestValidatePackageSource:
     def test_scalar_list_provenance_allowed(self):
         result = validate_package_source(_record(provenance={"notes": ["a", "b", 1, True]}))
         assert result == {"notes": ["a", "b", 1, True]}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"lock_digest": None}, None),
+        ({"lock_digest": ""}, None),
+        ({"lock_ref": None}, None),
+        ({"package_digest": ""}, "package source package_digest must be a 'sha256:<64 hex>' digest"),
+        ({"package_ref": 7}, "package source package_ref must be a string"),
+        ({"package_version": " "}, "package source package_version is required"),
+        ({"provenance": {"notes": "x" * 5000}}, "provenance exceeds 4096 bytes"),
+    ],
+)
+def test_reference_fields_are_model_validated(overrides, message):
+    if message is None:
+        validate_package_source(_record(**overrides))
+        return
+    with pytest.raises(RaesPackageSourceError) as caught:
+        validate_package_source(_record(**overrides))
+    assert str(caught.value) == message

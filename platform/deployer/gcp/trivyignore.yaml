@@ -1,0 +1,26 @@
+# GCP deployer image scan — time-boxed vendor-binary exposures (#2571, ADR-070)
+# ---------------------------------------------------------------------------
+# Consumed only by the deployer image scans: the "Scan the deployer image" step
+# of .github/workflows/release-gcp.yml and the gcp-deployer-image job of
+# .github/workflows/_quality.yml. It does not apply to the control-plane image
+# gate, which reads the repository root .trivyignore.yaml.
+#
+# The gate runs: trivy image --scanners vuln --severity HIGH,CRITICAL
+#                --ignore-unfixed --ignorefile <this file> --exit-code 1
+#
+# Each entry below is a HIGH finding in a vendor binary that the image installs
+# at the newest vendor release. The fixed dependency exists upstream, but no
+# vendor build of that tool ships it yet. Each entry names the exact binary path
+# and expires on its `expired_at` date. After that date Trivy stops honoring the
+# entry and the gate blocks the release again. When a vendor ships a fixed
+# build, bump the tool in platform/deployer/gcp/Dockerfile and remove its entry.
+#
+# A verified false positive can also have an entry. Its statement must say why
+# the finding does not apply to this image, with the advisory that proves it.
+#
+# The deployer is a one-shot command-line image. It runs one operator command,
+# opens no network listener, and exits.
+
+# The deployer Dockerfile removes gcloud-crc32c from the final image and asserts
+# its absence, so no vendor-binary finding currently needs suppression (#3040).
+vulnerabilities: []

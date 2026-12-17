@@ -57,6 +57,11 @@ resource "aws_security_group" "ngfw_mgmt" {
 
   lifecycle {
     create_before_destroy = true
+
+    precondition {
+      condition     = var.vm_series_ami_id == "" || length(var.ngfw_management_egress) > 0
+      error_message = "Configure approved management egress before deploying an NGFW appliance."
+    }
   }
 }
 
@@ -99,17 +104,20 @@ resource "aws_security_group_rule" "ngfw_mgmt_https_from_range_vpc" {
   description       = "HTTPS from Range VPC (GWLB health checks)"
 }
 
-# Outbound: All (for SCM/licensing communication)
-resource "aws_security_group_rule" "ngfw_mgmt_egress_all" {
-  count = var.enable_ngfw_infrastructure ? 1 : 0
+# Only configured management destinations are reachable. The appliance
+# dataplane has its own security group and is outside this policy.
+resource "aws_security_group_rule" "ngfw_mgmt" {
+  for_each = var.enable_ngfw_infrastructure ? {
+    for rule in var.ngfw_management_egress : "${rule.cidr}:${rule.port}" => rule
+  } : {}
 
-  type              = "egress"
-  from_port         = 0
-  to_port           = 0
-  protocol          = "-1"
-  cidr_blocks       = ["0.0.0.0/0"]
   security_group_id = aws_security_group.ngfw_mgmt[0].id
-  description       = "All egress for SCM/licensing"
+  description       = "Approved NGFW management TCP destination"
+  type              = "egress"
+  cidr_blocks       = [each.value.cidr]
+  protocol          = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
 }
 
 # ------------------------------------------------------------------------------
@@ -148,7 +156,11 @@ resource "aws_security_group_rule" "ngfw_data_ingress_vpc" {
 }
 
 # Outbound: All (for inspected traffic egress)
+# The NGFW security policy filters the forwarded range traffic, so this rule
+# does not make egress unrestricted. See ADR-004-R11 exception ngfw-dataplane-egress.
+#trivy:ignore:AWS-0104:exp:2027-11-25
 resource "aws_security_group_rule" "ngfw_data_egress_all" {
+  # checkov:skip=CKV_AWS_382:The NGFW security policy filters the forwarded range traffic. See ADR-004-R11 exception ngfw-dataplane-egress.
   count = var.enable_ngfw_infrastructure ? 1 : 0
 
   type              = "egress"

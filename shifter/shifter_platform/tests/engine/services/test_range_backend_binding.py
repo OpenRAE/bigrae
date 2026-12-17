@@ -9,7 +9,6 @@ create transaction; and the operator backfill command repairs a legacy row.
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 
 from engine.models import Range
@@ -23,6 +22,7 @@ from shared.range_instantiation_policy import (
 
 # Import the RAES plan builder from the sibling behavior test to avoid duplication.
 from tests.engine.services.test_raes_range import make_compiled_plan
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding. engine.services requires one on every
 # range create (ADR-046-R3); these suites do not exercise tenancy, so a fixed
@@ -37,13 +37,6 @@ def _create_raes_range(**kwargs):
 
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="binding@example.com", email="binding@example.com")
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +124,7 @@ class TestCreateRevalidatesTheAdmittedPair:
 
 class TestOperatorBackfill:
     def test_backfill_sets_binding_then_refuses_overwrite(self, user):
-        legacy = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        legacy = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         range_id = str(legacy.id)
         assert legacy.range_backend is None
 
@@ -145,7 +138,7 @@ class TestOperatorBackfill:
             call_command("backfill_range_backend_binding", "--range-id", range_id, "--backend", "gce")
 
     def test_backfill_rejects_unknown_backend(self, user):
-        legacy = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        legacy = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         range_id = str(legacy.id)
         with pytest.raises(CommandError):
             call_command("backfill_range_backend_binding", "--range-id", range_id, "--backend", "bogus")
@@ -155,28 +148,28 @@ class TestBackendEgressNoneCapabilityGate:
     """A `none` range fails closed on a backend without native no-NAT support (PLAT-238)."""
 
     def test_gce_supports_none(self):
-        from engine.services._range_backend_binding import assert_backend_supports_egress_none
+        from engine.services._range.backend_binding import assert_backend_supports_egress
 
         # No raise: GCE realizes `none` by omitting the range-owned Cloud NAT.
-        assert_backend_supports_egress_none("gce", "none")
+        assert_backend_supports_egress("gce", "none")
 
     def test_aws_path_none_backend_supports_none(self):
-        from engine.services._range_backend_binding import assert_backend_supports_egress_none
+        from engine.services._range.backend_binding import assert_backend_supports_egress
 
         # The AWS path carries no GCP range_backend and realizes `none` via Terraform.
-        assert_backend_supports_egress_none(None, "none")
+        assert_backend_supports_egress(None, "none")
 
     def test_gdc_rejects_none(self):
-        from engine.services._range_backend_binding import assert_backend_supports_egress_none
+        from engine.services._range.backend_binding import assert_backend_supports_egress
 
         with pytest.raises(EngineError, match="does not support the zero-egress"):
-            assert_backend_supports_egress_none("gdc", "none")
+            assert_backend_supports_egress("gdc", "none")
 
     def test_status_quo_is_never_gated(self):
-        from engine.services._range_backend_binding import assert_backend_supports_egress_none
+        from engine.services._range.backend_binding import assert_backend_supports_egress
 
         # Only a `none` decision is gated; status-quo passes for any backend.
-        assert_backend_supports_egress_none("gdc", "status-quo")
+        assert_backend_supports_egress("gdc", "status-quo")
 
     def test_none_launch_on_gdc_is_refused_at_the_real_create_path(self, user):
         """The capability gate must fire where it is wired, not only as a unit call."""

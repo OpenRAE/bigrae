@@ -1,12 +1,4 @@
-"""CTF challenge write path: create, update, and soft-delete.
-
-``add_flag`` is resolved through the ``ctf.services.challenge`` package at
-call time (``from ctf.services import challenge as _c``) rather than
-imported directly, so ``unittest.mock.patch("ctf.services.challenge.add_flag")``
-keeps intercepting the two internal call sites below (``_apply_challenge_m2m``
-/ ``_apply_optional_challenge_associations``) after the package split -- see
-the package ``__init__`` docstring for the full rationale.
-"""
+"""CTF challenge write path: create, update, and soft-delete."""
 
 from __future__ import annotations
 
@@ -20,12 +12,19 @@ from django.utils import timezone
 from ctf.enums import EventCapability
 from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFChallengePrerequisite, CTFEvent
+from ctf.services.audit import audit_live_flag_repair
+from ctf.services.authorization import admit_event_actions
 from ctf.services.authorization import assert_event_capability as _assert_event_capability
+from ctf.services.challenge._flag_crud import add_flag
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
+from ctf.services.notification.live import request_challenge_released
 from shared.log_sanitize import safe_log_value
 
 from ._challenge_release import _sync_release_task
 from ._flag_crud import _reject_non_flag_live_edits
 from ._resolve import _resolve_next_challenge, _resolve_tags, _resolve_topics
+
+_EVENT_MANAGE_CHALLENGES = "event.manage_challenges"
 
 logger = logging.getLogger(__name__)
 
@@ -62,17 +61,15 @@ def _apply_challenge_m2m(
     tag_names: list[str] | None,
     topic_names: list[str] | None,
     flags_list: list[dict[str, Any]] | None,
-    actor_id: int,
+    actor_id: object,
 ) -> None:
     """Apply tags, topics, and per-challenge flag records after a challenge
     has been created/updated. Caller is responsible for the surrounding
     `transaction.atomic()`.
     """
     if flags_list:
-        from ctf.services import challenge as _c
-
         for i, fd in enumerate(flags_list):
-            _c.add_flag(challenge.id, {**fd, "order": fd.get("order", i)}, actor_id=actor_id)
+            add_flag(challenge.id, {**fd, "order": fd.get("order", i)}, actor_id=actor_id)
     if tag_names is not None:
         challenge.tags.set(_resolve_tags(event, tag_names))
     if topic_names is not None:
@@ -125,7 +122,7 @@ def create_challenge(
     event_id: UUID,
     challenge_data: dict[str, Any],
     *,
-    actor_id: int,
+    actor_id: object,
     source_id: str = "",
 ) -> CTFChallenge:
     """Create a new challenge.
@@ -162,6 +159,7 @@ def create_challenge(
             details={"event_id": str(event_id)},
         ) from None
 
+    actor_id = admit_event_actions(actor_id, event, _EVENT_MANAGE_CHALLENGES)
     _assert_event_capability(actor_id, event, EventCapability.CHALLENGES)
 
     if not event.is_content_modifiable:
@@ -194,8 +192,6 @@ def create_challenge(
     safe_data["source_id"] = source_id
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(event.pk, actor_id=actor_id, reason="challenge_created")
         challenge = CTFChallenge.objects.create(event=event, **safe_data)
         _apply_challenge_m2m(
@@ -244,22 +240,20 @@ def _apply_optional_challenge_associations(
     flags_list: list[dict[str, Any]] | None,
     tag_names: list[str] | None,
     topic_names: list[str] | None,
-    actor_id: int,
+    actor_id: object,
 ) -> None:
     """Apply optional flag/tag/topic updates inside the existing transaction."""
     if flags_list is not None:
-        from ctf.services import challenge as _c
-
         challenge.flags.all().delete()
         for i, fd in enumerate(flags_list):
-            _c.add_flag(challenge.id, {**fd, "order": fd.get("order", i)}, actor_id=actor_id)
+            add_flag(challenge.id, {**fd, "order": fd.get("order", i)}, actor_id=actor_id)
     if tag_names is not None:
         challenge.tags.set(_resolve_tags(challenge.event, tag_names))
     if topic_names is not None:
         challenge.topics.set(_resolve_topics(topic_names))
 
 
-def update_challenge(challenge_id: UUID, challenge_data: dict[str, Any], *, actor_id: int) -> CTFChallenge:
+def update_challenge(challenge_id: UUID, challenge_data: dict[str, Any], *, actor_id: object) -> CTFChallenge:
     """Update an existing challenge.
 
     Args:
@@ -288,6 +282,7 @@ def update_challenge(challenge_id: UUID, challenge_data: dict[str, Any], *, acto
             details={"challenge_id": str(challenge_id)},
         ) from None
 
+    actor_id = admit_event_actions(actor_id, challenge.event, _EVENT_MANAGE_CHALLENGES)
     _assert_event_capability(actor_id, challenge.event, EventCapability.CHALLENGES)
 
     _reject_non_flag_live_edits(challenge, challenge_data)
@@ -305,23 +300,21 @@ def update_challenge(challenge_id: UUID, challenge_data: dict[str, Any], *, acto
     safe_data = _build_safe_update_payload(data, challenge)
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
             reason="challenge_updated",
             allow_live_repair=challenge.event.is_live_flag_repairable,
         )
+        was_released = challenge.is_released
         for key, value in safe_data.items():
             setattr(challenge, key, value)
         challenge.save()
+        request_challenge_released(challenge, was_released=was_released)
         _apply_optional_challenge_associations(challenge, flags_list, tag_names, topic_names, actor_id)
         logger.info("Updated challenge %s", safe_log_value(challenge_id))
 
         if challenge.event.is_live_flag_repairable and ("flag" in challenge_data or flags_list is not None):
-            from ctf.services.audit import audit_live_flag_repair
-
             audit_live_flag_repair(
                 actor_id=actor_id,
                 challenge_id=challenge.pk,
@@ -335,7 +328,7 @@ def update_challenge(challenge_id: UUID, challenge_data: dict[str, Any], *, acto
     return challenge
 
 
-def delete_challenge(challenge_id: UUID, *, actor_id: int) -> None:
+def delete_challenge(challenge_id: UUID, *, actor_id: object) -> None:
     """Soft-delete a challenge.
 
     Args:
@@ -358,6 +351,7 @@ def delete_challenge(challenge_id: UUID, *, actor_id: int) -> None:
             details={"challenge_id": str(challenge_id)},
         ) from None
 
+    actor_id = admit_event_actions(actor_id, challenge.event, _EVENT_MANAGE_CHALLENGES)
     _assert_event_capability(actor_id, challenge.event, EventCapability.CHALLENGES)
 
     if not challenge.event.is_content_modifiable:
@@ -370,8 +364,6 @@ def delete_challenge(challenge_id: UUID, *, actor_id: int) -> None:
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,

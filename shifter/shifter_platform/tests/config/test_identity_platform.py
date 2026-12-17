@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -58,7 +59,7 @@ def test_platform_login_renders_provider_driven_identity_page(client):
     assert b'id="identity-email"' in response.content
     assert b'id="identity-password"' in response.content
     assert b'id="identity-auth-submit"' in response.content
-    assert b'id="identity-auth-mode-toggle"' in response.content
+    assert b'id="identity-auth-mode-toggle"' not in response.content
     assert b"firebaseui" not in response.content
     assert b"firebase-ui-auth" not in response.content
     # TOTP MFA enrollment is only available through the modular Firebase SDK, so
@@ -180,10 +181,11 @@ def test_platform_login_includes_session_exchange_config(client):
     DEBUG=False,
     IDENTITY_ALLOWED_EMAIL_DOMAIN="paloaltonetworks.com",
 )
-def test_identity_platform_session_rejects_non_json(client):
+@pytest.mark.parametrize("body", ["not-json", "[]"])
+def test_identity_platform_session_rejects_non_json(client, body):
     response = client.post(
         reverse("identity_platform_session"),
-        data="not-json",
+        data=body,
         content_type="application/json",
     )
 
@@ -194,15 +196,45 @@ def test_identity_platform_session_rejects_non_json(client):
 @override_settings(
     AUTH_PROVIDER="identity_platform",
     DEBUG=False,
-    IDENTITY_ALLOWED_EMAIL_DOMAIN="paloaltonetworks.com",
+    IDENTITY_ALLOWED_EMAIL_DOMAIN="example.com",
 )
-def test_identity_platform_session_creates_django_session(client, monkeypatch, identity_user):
+@pytest.mark.parametrize("first_install", [False, True], ids=["existing-user", "first-install"])
+def test_identity_platform_session_creates_django_session(client, monkeypatch, settings, first_install):
     from config import views
+    from management.models import ProviderBinding
+    from management.services import prepare_empty_installation_bootstrap
 
+    settings.IDENTITY_PLATFORM_PROJECT_ID = "synthetic-project"
+    settings.IDENTITY_PLATFORM_API_KEY = "synthetic-public-api-key"
+    issuer = "https://securetoken.google.com/synthetic-project"
+    if first_install:
+        principal_uuid = prepare_empty_installation_bootstrap(issuer, "synthetic-human")
+        identity_user = ProviderBinding.objects.get(principal__uuid=principal_uuid).principal.user
+        assert identity_user.email == ""
+        assert not identity_user.profile.cognito_sub
+    else:
+        identity_user = User.objects.create_user(username="operator@example.com", email="operator@example.com")
+    provider = views.identity_platform_auth
+    monkeypatch.setattr("firebase_admin.get_app", lambda: object())
     monkeypatch.setattr(
-        views.identity_platform_auth,
-        "login_with_identity_token",
-        lambda request, id_token: identity_user,
+        "firebase_admin.auth.verify_id_token",
+        lambda *args, **kwargs: {
+            "iss": "https://securetoken.google.com/synthetic-project",
+            "aud": "synthetic-project",
+            "sub": "synthetic-human",
+            "email": "operator@example.com",
+            "email_verified": True,
+            "auth_time": int(time.time()),
+            "firebase": {"sign_in_second_factor": "totp"},
+        },
+    )
+    monkeypatch.setattr(
+        provider.requests,
+        "post",
+        lambda *args, **kwargs: SimpleNamespace(
+            ok=True,
+            json=lambda: {"users": [{"emailVerified": True, "mfaInfo": [{"mfaEnrollmentId": "factor"}]}]},
+        ),
     )
 
     response = client.post(
@@ -215,6 +247,58 @@ def test_identity_platform_session_creates_django_session(client, monkeypatch, i
     assert response.json()["redirect_url"] == reverse("dashboard_router")
     assert "_auth_user_id" in client.session
     assert BACKEND_SESSION_KEY in client.session
+    assert int(client.session["_auth_user_id"]) == identity_user.pk
+    assert User.objects.count() == 1
+    if first_install:
+        assert ProviderBinding.objects.get(issuer=issuer, subject="synthetic-human").principal.uuid == principal_uuid
+
+
+@override_settings(
+    AUTH_PROVIDER="identity_platform",
+    DEBUG=False,
+    IDENTITY_ALLOWED_EMAIL_DOMAIN="paloaltonetworks.com",
+)
+def test_identity_platform_session_refuses_a_stale_provider_sign_in(client, monkeypatch, identity_user, settings):
+    """A stored provider sign-in replayed after the portal session ends cannot start a new session (#2617).
+
+    The sign-in is 30 minutes old: inside the 8-hour session lifetime, outside
+    the window that a new portal session requires.
+    """
+    from config import views
+
+    settings.IDENTITY_PLATFORM_PROJECT_ID = "synthetic-project"
+    settings.IDENTITY_PLATFORM_API_KEY = "synthetic-public-api-key"
+    provider = views.identity_platform_auth
+    monkeypatch.setattr("firebase_admin.get_app", lambda: object())
+    monkeypatch.setattr(
+        "firebase_admin.auth.verify_id_token",
+        lambda *args, **kwargs: {
+            "iss": "https://securetoken.google.com/synthetic-project",
+            "aud": "synthetic-project",
+            "sub": "synthetic-human",
+            "email": identity_user.email,
+            "email_verified": True,
+            "auth_time": int(time.time()) - 1800,
+            "firebase": {"sign_in_second_factor": "totp"},
+        },
+    )
+    monkeypatch.setattr(
+        provider.requests,
+        "post",
+        lambda *args, **kwargs: SimpleNamespace(
+            ok=True,
+            json=lambda: {"users": [{"emailVerified": True, "mfaInfo": [{"mfaEnrollmentId": "factor"}]}]},
+        ),
+    )
+
+    response = client.post(
+        reverse("identity_platform_session"),
+        data=json.dumps({"idToken": "verified-id-token"}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403
+    assert "_auth_user_id" not in client.session
 
 
 @override_settings(
@@ -298,16 +382,12 @@ def test_identity_platform_session_does_not_leak_exception_detail(client, monkey
     )
 
     view_logger = logging.getLogger("config.views")
-    view_logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.WARNING, logger=view_logger.name):
-            response = client.post(
-                reverse("identity_platform_session"),
-                data=json.dumps({"idToken": "boom"}),
-                content_type="application/json",
-            )
-    finally:
-        view_logger.removeHandler(caplog.handler)
+    with caplog.at_level(logging.WARNING, logger=view_logger.name):
+        response = client.post(
+            reverse("identity_platform_session"),
+            data=json.dumps({"idToken": "boom"}),
+            content_type="application/json",
+        )
 
     assert response.status_code == 403
     body = response.json()
@@ -463,7 +543,15 @@ def test_login_with_identity_token_requires_verified_email_and_enrolled_factor(m
     IDENTITY_ALLOWED_EMAIL_DOMAIN="paloaltonetworks.com",
 )
 def test_identity_platform_logout_is_plain_session_logout(client, identity_user):
+    from config.session_credentials import establish_identity_session
+    from management.services import bind_provider_identity
+
+    issuer = "https://securetoken.google.com/test-project"
+    bind_provider_identity(identity_user, issuer, "synthetic-human")
     client.force_login(identity_user, backend="config.identity_platform.IdentityPlatformBackend")
+    session = client.session
+    establish_identity_session(session, {"iss": issuer, "sub": "synthetic-human", "auth_time": int(time.time())})
+    session.save()
     assert "_auth_user_id" in client.session
 
     response = client.post(reverse("logout"))
@@ -481,7 +569,7 @@ def test_verify_identity_token_wraps_firebase_verification_errors(monkeypatch):
         raise ValueError("bad token")
 
     monkeypatch.setattr(ip, "_ensure_firebase_app", lambda: None)
-    monkeypatch.setattr(ip.firebase_auth, "verify_id_token", _raise)
+    monkeypatch.setattr("firebase_admin.auth.verify_id_token", _raise)
     with pytest.raises(ip.IdentityPlatformAuthError):
         ip.verify_identity_token("token")
 
@@ -540,6 +628,56 @@ class TestIdentityPlatformBackendSubjectFirstResolution:
     when no stored profile is bound to the (issuer, subject) or a legacy
     subject-only row (issue #1521)."""
 
+    @pytest.mark.parametrize(
+        "issuer,subject", [("https://other.example", "native-subject"), (_ISSUER, "other-subject")]
+    )
+    def test_native_lookup_requires_the_exact_provider_tuple(self, issuer, subject):
+        from management.services import prepare_empty_installation_bootstrap, resolve_user_by_provider_identity
+
+        prepare_empty_installation_bootstrap(_ISSUER, "native-subject")
+        assert not resolve_user_by_provider_identity(issuer, subject).exists()
+
+    @pytest.mark.parametrize("native_state", ["active", "inactive-user", "inactive-principal", "service"])
+    @override_settings(IDENTITY_ALLOWED_EMAIL_DOMAIN="example.com")
+    def test_native_binding_precedes_a_conflicting_legacy_profile(self, native_state):
+        from config import identity_platform as provider
+        from management.models import Principal, ProviderBinding
+        from management.services import (
+            get_user_profile,
+            prepare_empty_installation_bootstrap,
+            resolve_user_by_provider_identity,
+        )
+
+        subject = "native-subject"
+        if native_state == "service":
+            principal = Principal.objects.create(kind=Principal.Kind.SERVICE, name="automation")
+            ProviderBinding.objects.create(principal=principal, issuer=_ISSUER, subject=subject)
+            native_user = None
+        else:
+            uuid = prepare_empty_installation_bootstrap(_ISSUER, subject)
+            principal = Principal.objects.get(uuid=uuid)
+            native_user = principal.user
+            if native_state == "inactive-user":
+                native_user.is_active = False
+                native_user.save(update_fields=["is_active"])
+            elif native_state == "inactive-principal":
+                principal.is_active = False
+                principal.save(update_fields=["is_active"])
+
+        legacy = User.objects.create_user(username="other@example.com", email="other@example.com")
+        profile = get_user_profile(legacy)
+        profile.issuer, profile.cognito_sub = _ISSUER, subject
+        profile.save(update_fields=["issuer", "cognito_sub"])
+
+        assert list(resolve_user_by_provider_identity(_ISSUER, subject)) == ([native_user] if native_user else [])
+        count = User.objects.count()
+        with pytest.raises(provider.IdentityPlatformAuthError):
+            provider.IdentityPlatformBackend().authenticate(
+                None, identity_claims=_claims(sub=subject, email=legacy.email)
+            )
+        assert User.objects.count() == count
+        assert ProviderBinding.objects.get(issuer=_ISSUER, subject=subject).principal_id == principal.pk
+
     @override_settings(IDENTITY_ALLOWED_EMAIL_DOMAIN="example.com")
     def test_resolves_exact_bound_tuple_over_a_different_email(self):
         from config import identity_platform as identity_platform_auth
@@ -575,3 +713,50 @@ class TestIdentityPlatformBackendSubjectFirstResolution:
         assert result.pk == existing.pk
         profile.refresh_from_db()
         assert profile.issuer == _ISSUER
+
+
+# =============================================================================
+# Provider-routing guards in config/views.py
+# =============================================================================
+
+
+@override_settings(AUTH_PROVIDER="disabled", DEBUG=False)
+def test_platform_login_forbids_unsupported_auth_provider(client):
+    """An unsupported AUTH_PROVIDER makes the login route refuse rather than fall
+    through to a provider (config/views.py:90)."""
+    response = client.get(reverse("platform_login"))
+
+    assert response.status_code == 403
+    assert b"Unsupported auth provider" in response.content
+
+
+@override_settings(
+    AUTH_PROVIDER="identity_platform",
+    DEBUG=False,
+    IDENTITY_ALLOWED_EMAIL_DOMAIN="paloaltonetworks.com",
+)
+def test_identity_platform_session_rejects_blank_id_token(client):
+    """A syntactically valid body carrying a blank idToken is rejected as a
+    malformed request (config/views.py:119 -> 400 invalid_request)."""
+    response = client.post(
+        reverse("identity_platform_session"),
+        data=json.dumps({"idToken": "   "}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+@override_settings(AUTH_PROVIDER="oidc", DEBUG=False)
+def test_identity_platform_session_forbidden_when_provider_not_identity_platform(client):
+    """The Identity Platform session exchange refuses when the deployment is not
+    configured for that provider (config/views.py:149)."""
+    response = client.post(
+        reverse("identity_platform_session"),
+        data=json.dumps({"idToken": "any-token"}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"] == "unsupported_auth_provider"

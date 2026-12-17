@@ -101,7 +101,7 @@ class TestChallengeVisibility:
 
     def test_hidden_excluded_from_available(self, event, visible_challenge, hidden_challenge):
         """get_available_challenges excludes hidden challenges."""
-        from ctf.services.challenge import get_available_challenges
+        from ctf.services.challenge._challenge_read import get_available_challenges
 
         available = list(get_available_challenges(event.pk))
         assert visible_challenge in available
@@ -109,7 +109,7 @@ class TestChallengeVisibility:
 
     def test_locked_included_in_available(self, event, visible_challenge, locked_challenge):
         """get_available_challenges includes locked challenges."""
-        from ctf.services.challenge import get_available_challenges
+        from ctf.services.challenge._challenge_read import get_available_challenges
 
         available = list(get_available_challenges(event.pk))
         assert visible_challenge in available
@@ -117,7 +117,7 @@ class TestChallengeVisibility:
 
     def test_organizer_sees_all(self, event, visible_challenge, hidden_challenge, locked_challenge):
         """include_unreleased=True returns all visibility states."""
-        from ctf.services.challenge import get_available_challenges
+        from ctf.services.challenge._challenge_read import get_available_challenges
 
         all_challenges = list(get_available_challenges(event.pk, include_unreleased=True))
         assert visible_challenge in all_challenges
@@ -126,7 +126,7 @@ class TestChallengeVisibility:
 
     def test_visibility_in_mutable_fields(self):
         """visibility is in the mutable fields set."""
-        from ctf.services.challenge import _CHALLENGE_MUTABLE_FIELDS
+        from ctf.services.challenge._challenge_write import _CHALLENGE_MUTABLE_FIELDS
 
         assert "visibility" in _CHALLENGE_MUTABLE_FIELDS
 
@@ -327,7 +327,7 @@ class TestChallengeSolutions:
 
     def test_solution_in_mutable_fields(self):
         """Solution is in the challenge mutable fields whitelist."""
-        from ctf.services.challenge import _CHALLENGE_MUTABLE_FIELDS
+        from ctf.services.challenge._challenge_write import _CHALLENGE_MUTABLE_FIELDS
 
         assert "solution" in _CHALLENGE_MUTABLE_FIELDS
 
@@ -352,7 +352,7 @@ class TestChallengeSolutions:
         )
         assert "Updated solution" in updated.solution
 
-    def test_solution_visibility_by_event_status(self, ctf_event_draft, participant_user):
+    def test_solution_visibility_by_event_status(self, ctf_event_draft, participant_user, organizer_credential):
         """Participant SPA projection shows solutions only after the event."""
         from ctf.api.projections import participant_challenge_detail
 
@@ -386,7 +386,7 @@ class TestChallengeSolutions:
             ctf_event_draft.status = status
             ctf_event_draft.save(update_fields=["status", "updated_at"])
 
-            payload = participant_challenge_detail(participant, challenge)
+            payload = participant_challenge_detail(participant, challenge, credential=organizer_credential)
             assert payload["show_solution"] is expected
             assert payload["solution"] == ("The answer is 42." if expected else None)
 
@@ -604,11 +604,18 @@ class TestChallengeRatings:
         )
         return challenge
 
-    def test_rate_challenge_after_solving(self, participant, solved_challenge):
+    def test_rate_challenge_after_solving(self, participant, solved_challenge, caplog):
+        import logging
+
         from ctf.services.submission import rate_challenge
 
-        rating = rate_challenge(participant.id, solved_challenge.id, 4)
+        # caplog fails the test on a bad format spec in the rating log line,
+        # instead of the logging module dropping the record.
+        submission_logger = logging.getLogger("ctf.services.submission")
+        with caplog.at_level(logging.INFO, logger=submission_logger.name):
+            rating = rate_challenge(participant.id, solved_challenge.id, 4)
         assert rating.value == 4
+        assert "value=4" in caplog.text
 
     def test_rate_challenge_before_solving_fails(self, active_event, participant):
         from ctf.exceptions import CTFValidationError

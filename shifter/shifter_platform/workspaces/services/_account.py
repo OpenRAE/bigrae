@@ -1,0 +1,499 @@
+"""Account hierarchy and explicit scope resolution (ADR-066)."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from django.db import transaction
+
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
+from shared.identity_scope import PrincipalRef, ResourceScope
+from workspaces.models import Account, AccountMembership, Organization, Workspace
+
+from ._account_views import (
+    AccountScopeError,
+    AccountView,
+    OrganizationView,
+    ResolvedResourceScope,
+    WorkspaceOptionView,
+    WorkspaceView,
+    _account_view,
+    _organization_view,
+    _workspace_view,
+    workspace_option,
+)
+from ._hierarchy_publication import (
+    stage_account_hierarchy,
+    stage_organization_hierarchy,
+    stage_workspace_hierarchy,
+)
+
+__all__ = [
+    "AccountScopeError",
+    "AccountView",
+    "OrganizationView",
+    "ResolvedResourceScope",
+    "WorkspaceOptionView",
+    "WorkspaceView",
+    "_account_view",
+    "_organization_view",
+    "_workspace_view",
+    "active_workspace_ids_for_organization",
+    "add_account_member",
+    "assert_scope_principal_member",
+    "create_account",
+    "create_account_organization",
+    "create_account_workspace",
+    "ensure_default_hierarchy",
+    "event_placement_scope",
+    "hierarchy_target_scope",
+    "individual_account_scope",
+    "resolve_range_scope_binding",
+    "resolve_resource_scope",
+    "resource_scope_from_ids",
+    "resource_scope_parent_name",
+    "workspace_id_for_uuid",
+    "workspace_option",
+    "workspace_scope_for_id",
+]
+
+_DENIED = "Scope unavailable"
+_DEFAULT_NAME = "Default"
+
+
+def _validated_organization(account: Account, organization_id: int | None) -> Organization | None:
+    """Resolve an optional organization only within the selected account."""
+    if organization_id is None:
+        return None
+    organization = Organization.objects.filter(pk=organization_id, account=account).first()
+    if organization is None:
+        raise AccountScopeError(_DENIED)
+    return organization
+
+
+def _validated_workspace(organization: Organization | None, workspace_id: int | None) -> Workspace | None:
+    """Resolve an optional workspace only within the selected organization."""
+    if workspace_id is None:
+        return None
+    if organization is None:
+        raise AccountScopeError(_DENIED)
+    workspace = Workspace.objects.filter(pk=workspace_id, organization=organization).first()
+    if workspace is None:
+        raise AccountScopeError(_DENIED)
+    return workspace
+
+
+def resource_scope_from_ids(
+    *,
+    kind: str,
+    account_id: int | None,
+    organization_id: int | None,
+    workspace_id: int | None,
+    allow_archived: bool = False,
+) -> ResourceScope:
+    """Project persisted scalar ancestry only after validating every relationship.
+
+    ``allow_archived`` admits an archived workspace. Only the source side of a range
+    evacuation sets it; every other caller keeps the live-workspace rule.
+    """
+    if kind == "installation" and (account_id, organization_id, workspace_id) == (None, None, None):
+        return ResourceScope("installation")
+    if kind != "account" or account_id is None:
+        raise AccountScopeError(_DENIED)
+    account = Account.objects.filter(pk=account_id).first()
+    if account is None:
+        raise AccountScopeError(_DENIED)
+    organization = _validated_organization(account, organization_id)
+    workspace = _validated_workspace(organization, workspace_id)
+    scope = ResourceScope(
+        "account", account.uuid, organization.uuid if organization else None, workspace.uuid if workspace else None
+    )
+    resolve_resource_scope(scope, allow_archived=allow_archived)
+    return scope
+
+
+def hierarchy_target_scope(target_type: str, target_uuid: UUID) -> ResourceScope:
+    """Resolve an exact account, organization or workspace public identity."""
+    if target_type == "account":
+        account = Account.objects.filter(uuid=target_uuid).first()
+        if account:
+            return resource_scope_from_ids(
+                kind="account", account_id=account.pk, organization_id=None, workspace_id=None
+            )
+    elif target_type == "organization":
+        organization = Organization.objects.filter(uuid=target_uuid).first()
+        if organization:
+            return resource_scope_from_ids(
+                kind="account", account_id=organization.account_id, organization_id=organization.pk, workspace_id=None
+            )
+    elif target_type == "workspace":
+        workspace = Workspace.objects.select_related("organization").filter(uuid=target_uuid).first()
+        if workspace:
+            return resource_scope_from_ids(
+                kind="account",
+                account_id=workspace.organization.account_id,
+                organization_id=workspace.organization_id,
+                workspace_id=workspace.pk,
+            )
+    raise AccountScopeError(_DENIED)
+
+
+def event_placement_scope(target_type: str, target_uuid: UUID) -> ResourceScope:
+    """Resolve the permitted direct parent of a new CTF event.
+
+    Individual accounts own events directly; team and enterprise accounts
+    place them at an organization or workspace. The account domain validates
+    this distinction so CTF never infers it from missing subdivision IDs.
+    """
+    scope = hierarchy_target_scope(target_type, target_uuid)
+    account = _scope_account(scope)
+    if (account.kind == Account.Kind.INDIVIDUAL) != (target_type == "account"):
+        raise AccountScopeError(_DENIED)
+    return scope
+
+
+def individual_account_scope(principal: PrincipalRef) -> ResourceScope:
+    """Resolve an existing human's direct individual account without creating subdivisions."""
+    if not isinstance(principal, PrincipalRef) or principal.kind != "human":
+        raise AccountScopeError(_DENIED)
+    account = Account.objects.filter(
+        kind=Account.Kind.INDIVIDUAL,
+        individual_principal_uuid=principal.uuid,
+    ).first()
+    if account is None:
+        raise AccountScopeError(_DENIED)
+    scope = ResourceScope("account", account.uuid)
+    resolve_resource_scope(scope)
+    return scope
+
+
+def _audit_create(
+    entity_type: str,
+    entity_id: int,
+    state: dict[str, object],
+    actor: PrincipalRef | None = None,
+    request: RequestAudit | None = None,
+) -> None:
+    """Keep structural mutation evidence bounded and in the caller transaction."""
+    audit_log(
+        AuditEvent(
+            entity_type=entity_type,
+            entity_id=entity_id,
+            action=AuditAction.CREATE,
+            new_state=state,
+            context="account_hierarchy",
+            actor_type="principal" if actor is not None else "system",
+            actor_principal_uuid=actor.uuid if actor is not None else None,
+            source_ip=request.source_ip if request is not None else None,
+            user_agent=request.user_agent[:500] if request is not None else "",
+            request_id=request.request_id[:64] if request is not None else "",
+        ),
+        strict=True,
+    )
+
+
+def resource_scope_parent_name(scope: ResourceScope) -> str:
+    """Project only the exact parent's label after the caller authorizes its resource.
+
+    This supplies display data, never directory discovery or application authority.
+    The owning caller must already admit a resource in this exact scope.
+    """
+    binding = resolve_resource_scope(scope)
+    if binding.workspace_id is not None:
+        return Workspace.objects.values_list("name", flat=True).get(pk=binding.workspace_id)
+    if binding.organization_id is not None:
+        return Organization.objects.values_list("name", flat=True).get(pk=binding.organization_id)
+    if binding.account_id is not None:
+        return Account.objects.values_list("name", flat=True).get(pk=binding.account_id)
+    raise AccountScopeError(_DENIED)
+
+
+def workspace_id_for_uuid(workspace_uuid: UUID) -> int:
+    """Resolve an active workspace UUID to its private scalar identifier."""
+    return workspace_option(workspace_uuid).id
+
+
+def workspace_scope_for_id(workspace_id: int) -> ResourceScope:
+    """Resolve a retained workspace scalar to its validated public ancestry."""
+    workspace = Workspace.objects.only("uuid").filter(pk=workspace_id, archived_at__isnull=True).first()
+    if workspace is None:
+        raise AccountScopeError(_DENIED)
+    return hierarchy_target_scope("workspace", workspace.uuid)
+
+
+def active_workspace_ids_for_organization(organization_uuid: UUID) -> tuple[int, ...]:
+    """Return bounded scalar workspace identifiers for one retained organization."""
+    organization = Organization.objects.filter(uuid=organization_uuid, account__isnull=False).first()
+    if organization is None:
+        raise AccountScopeError(_DENIED)
+    return tuple(
+        Workspace.objects.filter(organization=organization, archived_at__isnull=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+
+
+def _locked_account(account_uuid: UUID) -> Account:
+    """Resolve and lock one account by its durable public UUID."""
+    account = Account.objects.select_for_update().filter(uuid=account_uuid).first()
+    if account is None:
+        raise AccountScopeError(_DENIED)
+    return account
+
+
+def _ensure_individual_defaults_locked(account: Account) -> None:
+    """Reject subdivisions beneath an individual account."""
+    if Organization.objects.filter(account=account).exists():
+        raise AccountScopeError(_DENIED)
+
+
+def _ensure_shared_defaults_locked(
+    account: Account, actor: PrincipalRef | None = None, request: RequestAudit | None = None
+) -> None:
+    """Create the required default organization and workspace when absent."""
+    organization = Organization.objects.filter(account=account, is_default=True).first()
+    if organization is None:
+        organization = Organization.objects.create(account=account, name=_DEFAULT_NAME, is_default=True)
+        _audit_create(
+            AuditEntityType.ORGANIZATION, organization.pk, {"account_id": account.pk, "default": True}, actor, request
+        )
+    if not Workspace.objects.filter(organization=organization, is_default=True).exists():
+        workspace = Workspace.objects.create(organization=organization, name=_DEFAULT_NAME, is_default=True)
+        _audit_create(
+            AuditEntityType.WORKSPACE,
+            workspace.pk,
+            {"organization_id": organization.pk, "default": True},
+            actor,
+            request,
+        )
+
+
+def _ensure_defaults_locked(
+    account: Account, actor: PrincipalRef | None = None, request: RequestAudit | None = None
+) -> None:
+    """Enforce the account-kind-specific default hierarchy under its lock."""
+    if account.kind == Account.Kind.INDIVIDUAL:
+        _ensure_individual_defaults_locked(account)
+        return
+    if account.kind in (Account.Kind.TEAM, Account.Kind.ENTERPRISE):
+        _ensure_shared_defaults_locked(account, actor, request)
+        return
+    raise AccountScopeError(_DENIED)
+
+
+def _valid_account_declaration(kind: object, name: object, owner: PrincipalRef | None) -> bool:
+    """Return whether one account creation request has a legal shape."""
+    if kind not in Account.Kind.values or not isinstance(name, str) or not name.strip() or len(name) > 200:
+        return False
+    if kind == Account.Kind.INDIVIDUAL:
+        return owner is not None and owner.kind == "human"
+    return owner is None
+
+
+def create_account(
+    *,
+    kind: str,
+    name: str,
+    owner: PrincipalRef | None = None,
+    audit_actor: PrincipalRef | None = None,
+    request_audit: RequestAudit | None = None,
+) -> AccountView:
+    """Create a typed account and its structural defaults without any grant."""
+    if not _valid_account_declaration(kind, name, owner):
+        raise AccountScopeError(_DENIED)
+    with transaction.atomic():
+        account = Account.objects.create(
+            kind=kind,
+            name=name.strip(),
+            individual_principal_uuid=owner.uuid if owner is not None else None,
+        )
+        _audit_create(
+            AuditEntityType.ACCOUNT,
+            account.pk,
+            {"account_id": account.pk, "kind": account.kind},
+            audit_actor,
+            request_audit,
+        )
+        _ensure_defaults_locked(account, audit_actor, request_audit)
+        stage_account_hierarchy(account)
+    return _account_view(account)
+
+
+def ensure_default_hierarchy(account_uuid: UUID) -> AccountView:
+    """Idempotently ensure the type-required structure under the account lock."""
+    with transaction.atomic():
+        account = _locked_account(account_uuid)
+        _ensure_defaults_locked(account)
+        return _account_view(account)
+
+
+def create_account_organization(
+    account_uuid: UUID,
+    name: str,
+    *,
+    audit_actor: PrincipalRef | None = None,
+    request_audit: RequestAudit | None = None,
+) -> OrganizationView:
+    """Create one additional organization and its default workspace, no grant."""
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise AccountScopeError(_DENIED)
+    with transaction.atomic():
+        account = _locked_account(account_uuid)
+        if account.kind == Account.Kind.INDIVIDUAL:
+            raise AccountScopeError(_DENIED)
+        organization = Organization.objects.create(account=account, name=name.strip())
+        _audit_create(
+            AuditEntityType.ORGANIZATION,
+            organization.pk,
+            {"account_id": account.pk, "default": False},
+            audit_actor,
+            request_audit,
+        )
+        workspace = Workspace.objects.create(organization=organization, name=_DEFAULT_NAME, is_default=True)
+        _audit_create(
+            AuditEntityType.WORKSPACE,
+            workspace.pk,
+            {"organization_id": organization.pk, "default": True},
+            audit_actor,
+            request_audit,
+        )
+        stage_organization_hierarchy(organization)
+        return _organization_view(organization)
+
+
+def create_account_workspace(
+    account_uuid: UUID,
+    organization_uuid: UUID,
+    name: str,
+    *,
+    audit_actor: PrincipalRef | None = None,
+    request_audit: RequestAudit | None = None,
+) -> WorkspaceView:
+    """Create an additional workspace after proving its account ancestry."""
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise AccountScopeError(_DENIED)
+    with transaction.atomic():
+        account = _locked_account(account_uuid)
+        organization = Organization.objects.select_for_update().filter(uuid=organization_uuid, account=account).first()
+        if organization is None or account.kind == Account.Kind.INDIVIDUAL:
+            raise AccountScopeError(_DENIED)
+        workspace = Workspace.objects.create(organization=organization, name=name.strip())
+        _audit_create(
+            AuditEntityType.WORKSPACE,
+            workspace.pk,
+            {"organization_id": organization.pk, "default": False},
+            audit_actor,
+            request_audit,
+        )
+        stage_workspace_hierarchy(workspace)
+        return _workspace_view(workspace)
+
+
+def add_account_member(
+    account_uuid: UUID,
+    principal: PrincipalRef,
+    *,
+    audit_actor: PrincipalRef | None = None,
+    request_audit: RequestAudit | None = None,
+) -> None:
+    """Record explicit membership without assigning a role or policy."""
+    if not isinstance(principal, PrincipalRef):
+        raise AccountScopeError(_DENIED)
+    with transaction.atomic():
+        account = _locked_account(account_uuid)
+        membership, created = AccountMembership.objects.get_or_create(account=account, principal_uuid=principal.uuid)
+        if created:
+            _audit_create(
+                AuditEntityType.ACCOUNT_MEMBERSHIP,
+                membership.pk,
+                {"account_id": account.pk},
+                audit_actor,
+                request_audit,
+            )
+
+
+def _scope_account(scope: ResourceScope, *, for_update: bool = False) -> Account:
+    """Resolve the account root required by an account-scoped declaration."""
+    account_uuid = scope.account_uuid
+    if account_uuid is None:
+        raise AccountScopeError(_DENIED)
+    accounts = Account.objects.select_for_update() if for_update else Account.objects
+    account = accounts.filter(uuid=account_uuid).first()
+    if account is None:
+        raise AccountScopeError(_DENIED)
+    return account
+
+
+def _resolve_individual_scope(account: Account, scope: ResourceScope) -> ResolvedResourceScope:
+    """Resolve an individual account, which cannot own subdivisions."""
+    if scope.organization_uuid is not None or Organization.objects.filter(account=account).exists():
+        raise AccountScopeError(_DENIED)
+    return ResolvedResourceScope("account", account.id, None, None)
+
+
+def _resolve_nested_scope(
+    account: Account, scope: ResourceScope, *, for_update: bool = False, allow_archived: bool = False
+) -> ResolvedResourceScope:
+    """Resolve optional organization and workspace ancestry below a shared account."""
+    if scope.organization_uuid is None:
+        return ResolvedResourceScope("account", account.id, None, None)
+    organizations = Organization.objects.select_for_update() if for_update else Organization.objects
+    organization = organizations.filter(uuid=scope.organization_uuid, account=account).first()
+    if organization is None:
+        raise AccountScopeError(_DENIED)
+    if scope.workspace_uuid is None:
+        return ResolvedResourceScope("account", account.id, organization.id, None)
+    workspaces = Workspace.objects.select_for_update() if for_update else Workspace.objects
+    workspace = workspaces.filter(uuid=scope.workspace_uuid, organization=organization).first()
+    if workspace is None or (workspace.archived_at is not None and not allow_archived):
+        raise AccountScopeError(_DENIED)
+    return ResolvedResourceScope("account", account.id, organization.id, workspace.id)
+
+
+def resolve_resource_scope(
+    scope: ResourceScope, *, for_update: bool = False, allow_archived: bool = False
+) -> ResolvedResourceScope:
+    """Validate account type and exact ancestry; never infer installation scope.
+
+    ``allow_archived`` admits an archived workspace for the source of a range
+    evacuation only. A destination always resolves with the default.
+    """
+    if not isinstance(scope, ResourceScope) or (for_update and not transaction.get_connection().in_atomic_block):
+        raise AccountScopeError(_DENIED)
+    if scope.kind == "installation":
+        return ResolvedResourceScope("installation", None, None, None)
+    account = _scope_account(scope, for_update=for_update)
+    if account.kind == Account.Kind.INDIVIDUAL:
+        return _resolve_individual_scope(account, scope)
+    return _resolve_nested_scope(account, scope, for_update=for_update, allow_archived=allow_archived)
+
+
+def assert_scope_principal_member(scope: ResourceScope, principal: PrincipalRef, *, for_update: bool = False) -> None:
+    """Validate a business-owner membership fact; this grants no application action."""
+    if not isinstance(principal, PrincipalRef):
+        raise AccountScopeError(_DENIED)
+    resolve_range_scope_binding(scope, member=principal, for_update=for_update)
+
+
+def resolve_range_scope_binding(
+    scope: ResourceScope, *, member: PrincipalRef | None = None, for_update: bool = False, allow_archived: bool = False
+) -> ResolvedResourceScope:
+    """Read exact ancestry and optional owner membership, without policy or mutation.
+
+    Engine may consume these scalar facts to fence its own range projection.
+    CMS retains orchestration and application decisions in both parent scopes.
+    """
+    # Lock the selected ancestry even when application authority comes entirely
+    # from policy and no SQL membership is required. Callers retain these locks
+    # until their mutation commits, serializing with hierarchy and archive writes.
+    binding = resolve_resource_scope(scope, for_update=for_update, allow_archived=allow_archived)
+    if member is not None:
+        if binding.account_id is None or not isinstance(member, PrincipalRef):
+            raise AccountScopeError(_DENIED)
+        account = Account.objects.get(pk=binding.account_id)
+        if (
+            account.individual_principal_uuid != member.uuid
+            and not AccountMembership.objects.filter(account=account, principal_uuid=member.uuid).exists()
+        ):
+            raise AccountScopeError(_DENIED)
+    return binding

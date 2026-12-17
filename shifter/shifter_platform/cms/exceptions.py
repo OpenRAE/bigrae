@@ -36,6 +36,9 @@ class RangeScopeAdminError(CMSError):
         """Projection drift, duplicate projection, or a concurrent move made the
         binding inconsistent -> opaque 409."""
 
+        PUBLICATION_PENDING = "publication_pending"
+        """SQL has committed and the authorization provider needs a retry."""
+
         NOT_REASSIGNABLE = "not_reassignable"
         """The range participates in a domain-owned immutable aggregate (for
         example an ADR-051 CTF event) and cannot be moved independently until the

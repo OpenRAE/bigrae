@@ -4,13 +4,14 @@
 After a Terraform apply, the AWS API will accept changes such as
 `instance_class`, `allocated_storage`, `engine_version`, or parameter-group
 membership but defer them into `PendingModifiedValues` if the underlying
-deploy did not request immediate application. The May 2026 Polaris guacamole
+deploy did not request immediate application. The May 2026 external scenario guacamole
 flakiness was caused by exactly that — the `db.t3.small → db.m5.xlarge` bump
 was accepted by `terraform apply` and then queued for the maintenance window,
 so the live database stayed at the old class while the ops team believed the
 fix had landed.
 
-This check runs after `terraform apply` in the deploy job and fails the run
+`deploy.py aws-deploy` runs this check after the portal `terraform apply` when
+the bundle sets `db_apply_immediately`. It fails the run
 if any of the named RDS instances still have non-empty `PendingModifiedValues`
 after the modify operation has had a reasonable chance to complete. A
 successful apply that leaves pending mods is an incomplete deploy.
@@ -22,9 +23,9 @@ is being applied, with `PendingModifiedValues` still populated. We therefore
 poll: while `DBInstanceStatus` is non-terminal and pending values are present,
 wait. Once status is `available` the verdict is final — empty pending is a
 pass, non-empty pending is a fail (queued for maintenance window, or AWS is
-not accepting the change). We bound the poll so a stuck modify cannot hang CI.
+not accepting the change). We bound the poll so a stuck modify cannot hang the deploy.
 
-Usage from the workflow:
+Usage:
 
     python3 scripts/check_rds_pending_modifications/check_rds_pending_modifications.py \
         --tf-outputs-from <terraform-working-dir>
@@ -100,22 +101,21 @@ _TRANSITIONAL_STATUSES = frozenset(
     }
 )
 
-DEFAULT_MAX_ATTEMPTS = 20  # 20 x 30 s = 10 min — fits well under the CI cap.
+DEFAULT_MAX_ATTEMPTS = 20  # 20 x 30 s = 10 min.
 DEFAULT_POLL_INTERVAL = 30.0
 
 
 def _default_aws_describe(instance_id: str) -> dict:
     """Call `aws rds describe-db-instances` and return the parsed JSON.
 
-    The AWS CLI is the contract used elsewhere in `_shifter-platform.yml`
-    (e.g. `aws ecs describe-services`); we keep that consistency so the
-    self-hosted runner does not need an additional Python AWS SDK install.
+    The AWS CLI is the deploy interface that `deploy.py aws-deploy` already
+    requires, so this check needs no additional Python AWS SDK install.
     """
     aws_bin = shutil.which("aws")
     if aws_bin is None:
         raise RuntimeError(
             "aws CLI not found on PATH; this script is intended to run inside "
-            "the Terraform deploy job where AWS credentials are already configured."
+            "deploy.py aws-deploy, where AWS credentials are already configured."
         )
     proc = subprocess.run(  # nosec B603 - args list, no shell, fixed argv
         [
@@ -236,12 +236,6 @@ def collect_instance_ids_from_tf_outputs_payload(payload: dict) -> list[str]:
         if isinstance(raw, str) and raw:
             ids.append(raw)
     return ids
-
-
-def collect_instance_ids_from_tf_outputs(outputs_path: Path) -> list[str]:
-    """Extract DB instance IDs from a `terraform output -json` JSON file."""
-    payload = json.loads(outputs_path.read_text(encoding="utf-8"))
-    return collect_instance_ids_from_tf_outputs_payload(payload)
 
 
 def _terraform_outputs_payload(working_dir: Path) -> dict:

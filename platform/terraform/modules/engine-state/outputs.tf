@@ -12,11 +12,6 @@ output "bucket_arn" {
   value       = aws_s3_bucket.engine_state.arn
 }
 
-output "bucket_domain_name" {
-  description = "Domain name of the engine state S3 bucket"
-  value       = aws_s3_bucket.engine_state.bucket_domain_name
-}
-
 output "dynamodb_table_name" {
   description = "Name of the engine locks DynamoDB table"
   value       = aws_dynamodb_table.engine_locks.name

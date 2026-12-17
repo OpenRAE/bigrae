@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
+bigrae-config = "installation.cli:main"
 shifter-config = "installation.cli:main"
 
 [dependency-groups]
@@ -26,11 +27,17 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["installation", "installation.contract", "shared.model_access", "shared.mission_control_lease"]
-package-dir = {"installation" = ".", "shared.model_access" = "canonical_model_access", "shared.mission_control_lease" = "canonical_mission_control_lease"}
+packages = [
+    "installation",
+    "installation.contract",
+    "shared.contracts.mission_control_lease",
+    "shared.contracts.gcp_range_telemetry",
+    "shared.contracts.gcp_native_identity",
+]
+package-dir = {"installation" = ".", "shared.contracts.mission_control_lease" = "canonical_mission_control_lease", "shared.contracts.gcp_range_telemetry" = "canonical_gcp_range_telemetry", "shared.contracts.gcp_native_identity" = "canonical_gcp_native_identity"}
 
 [tool.setuptools.package-data]
-installation = ["published_contract/*.json", "published_contract/*.md"]
+installation = ["published_contract/*.json", "published_contract/*.md", "examples/*.yaml", "examples/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -57,30 +64,19 @@ omit = [
 fail_under = 96
 
 [tool.ruff]
-target-version = "py312"
-line-length = 120
-exclude = [".venv", "__pycache__"]
+extend = "../../ruff.toml"
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "T20", "SIM", "RUF", "C901"]
 # T201: print is intentional in the CLI tool
-# S101: assert is fine in tests (covered by per-file ignores too)
-ignore = ["S101", "T201"]
-
-# Per-function McCabe complexity limit (ADR-012). Existing offenders carry
-# `# noqa: C901`; threshold ratchets down as the backlog shrinks.
-[tool.ruff.lint.mccabe]
-max-complexity = 15
+ignore = ["T201"]
 
 [tool.ruff.lint.per-file-ignores]
 # S603: tests spawn the test interpreter (`sys.executable`) with fully literal args
 #       to exercise the `python -m installation` entry point — no untrusted input.
-"tests/**/*.py" = ["S101", "S105", "S106", "S603"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
+"tests/**/*.py" = ["S105", "S106", "S603"]
 
 [tool.bandit]
-exclude_dirs = [".venv", "tests"]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
 skips = ["B101"]

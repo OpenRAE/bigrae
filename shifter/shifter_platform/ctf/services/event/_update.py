@@ -1,0 +1,188 @@
+"""CTF event update transaction split from the broader CRUD service."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+from uuid import UUID
+
+from django.db import transaction
+
+from ctf.bridges import cms_fence_pack_reference
+from ctf.enums import EventCapability
+from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.models import CTFContentHydrationReceipt, CTFEvent
+from ctf.services.actors import event_actor_credential, event_actor_user_id
+from ctf.services.audit import audit_public_registration_publication
+from ctf.services.authorization import admit_event_actions, assert_event_capability
+from ctf.services.notification.live import request_position_reconcile
+from shared.log_sanitize import safe_log_value
+from workspaces.services import resource_scope_from_ids
+
+from ._crud import (
+    _EVENT_MUTABLE_FIELDS,
+    _reject_team_config_changes_after_start,
+    _reschedule_event_if_schedule_changed,
+    _validate_event_time_range,
+    validate_shared_participant_password,
+)
+from ._validation import validate_content_scenario_access, validate_event_timezone, validate_scoring_mode
+
+logger = logging.getLogger(__name__)
+
+
+def _authorize_event_update(event: CTFEvent, actor_id: object | None) -> None:
+    """Require the event configuration capability when an actor is supplied."""
+    if actor_id is None:
+        return
+
+    assert_event_capability(actor_id, event, EventCapability.CONFIG)
+
+
+def _validate_event_update(event: CTFEvent, event_data: dict[str, Any]) -> None:
+    """Validate event state and cross-field invariants before mutation."""
+    _reject_team_config_changes_after_start(event, event_data)
+    if not event.is_modifiable:
+        raise CTFStateError(
+            f"Event cannot be modified in {event.status} state",
+            details={"event_id": str(event.id), "status": event.status},
+        )
+    _validate_event_time_range(
+        event_data.get("event_start", event.event_start),
+        event_data.get("event_end", event.event_end),
+    )
+    validate_scoring_mode(event_data)
+    validate_event_timezone(event_data)
+
+
+def _safe_event_update_data(event: CTFEvent, event_data: dict[str, Any]) -> dict[str, Any]:
+    """Filter organizer fields and reject scenario changes after hydration."""
+    safe_data = {key: value for key, value in event_data.items() if key in _EVENT_MUTABLE_FIELDS}
+    if (
+        "scenario_id" in safe_data
+        and safe_data["scenario_id"] != event.scenario_id
+        and CTFContentHydrationReceipt.objects.filter(event=event).exists()
+    ):
+        raise CTFStateError(
+            "A hydrated event cannot change scenarios.",
+            code="CTF_CONTENT_SCENARIO_IMMUTABLE",
+        )
+    return safe_data
+
+
+def _audit_public_registration_update(
+    event: CTFEvent,
+    *,
+    actor_id: object | None,
+    was_enabled: bool,
+) -> None:
+    """Audit an organizer-visible publication transition."""
+    if actor_id is None or event.public_registration_enabled == was_enabled:
+        return
+
+    credential = event_actor_credential(actor_id)
+    audit_public_registration_publication(
+        actor_id=event_actor_user_id(actor_id),
+        event_id=event.pk,
+        enabled=event.public_registration_enabled,
+        principal=credential.principal,
+    )
+
+
+def _admit_scenario_change(event: CTFEvent, safe_data: dict[str, Any], actor_id: object | None) -> None:
+    """Apply create-time scenario authorization before taking the event lock."""
+    if "scenario_id" not in safe_data or safe_data["scenario_id"] == event.scenario_id:
+        return
+    scenario_id = str(safe_data["scenario_id"])
+    if actor_id is None:
+        raise CTFValidationError("Scenario is not available for CTF event creation.", code="CTF_SCENARIO_NOT_AVAILABLE")
+    actor = event_actor_credential(actor_id)
+    scope = resource_scope_from_ids(
+        kind=event.scope_kind,
+        account_id=event.account_id,
+        organization_id=event.organization_id,
+        workspace_id=event.workspace_id,
+    )
+    validate_content_scenario_access(actor, scenario_id, scope=scope)
+
+
+def _reconcile_positions_on_board_change(event: CTFEvent, safe_data: dict[str, Any]) -> None:
+    """A newly visible board or a newly selected kind reconciles positions (CTF-802)."""
+    if {"scoreboard_visibility", "scoreboard_freeze_at", "live_notifications"} & safe_data.keys():
+        request_position_reconcile(event.pk)
+
+
+def update_event(event_id: UUID, event_data: dict[str, Any], *, actor_id: object | None = None) -> CTFEvent:
+    """Update an existing CTF event under the event row lock."""
+    logger.info("Updating CTF event %s", safe_log_value(event_id))
+
+    try:
+        candidate = CTFEvent.objects.get(pk=event_id)
+    except CTFEvent.DoesNotExist:
+        raise CTFNotFoundError("Event not found") from None
+    if actor_id is not None:
+        actor_id = admit_event_actions(actor_id, candidate, "event.manage_config")
+
+    validate_shared_participant_password(event_data)
+    safe_candidate = _safe_event_update_data(candidate, event_data)
+    _admit_scenario_change(candidate, safe_candidate, actor_id)
+    with transaction.atomic():
+        try:
+            event = CTFEvent.objects.select_for_update().get(pk=event_id)
+        except CTFEvent.DoesNotExist:
+            raise CTFNotFoundError(
+                f"Event {event_id} not found",
+                details={"event_id": str(event_id)},
+            ) from None
+
+        _authorize_event_update(event, actor_id)
+
+        event_scope = resource_scope_from_ids(
+            kind=event.scope_kind,
+            account_id=event.account_id,
+            organization_id=event.organization_id,
+            workspace_id=event.workspace_id,
+        )
+        current_placement = {
+            "account": event_scope.account_uuid,
+            "organization": event_scope.organization_uuid,
+            "workspace": event_scope.workspace_uuid,
+        }
+        if any(key in event_data and event_data[key] != current_placement[key] for key in current_placement):
+            raise CTFStateError("An existing event cannot change its placement.")
+        _validate_event_update(event, event_data)
+        safe_data = _safe_event_update_data(event, event_data)
+        if event.scenario_id != candidate.scenario_id:
+            raise CTFStateError("Event scenario changed; reload before saving.")
+        if "scenario_id" in safe_data:
+            cms_fence_pack_reference(str(safe_data["scenario_id"]))
+        old_event_start = event.event_start
+        old_event_end = event.event_end
+        cleanup_may_change = bool({"event_end", "cleanup_delay_hours"} & safe_data.keys())
+        old_cleanup_time = event.get_cleanup_time() if cleanup_may_change else None
+        old_reminder_hours = list(event.reminder_hours)
+        public_registration_was_enabled = event.public_registration_enabled
+
+        for key, value in safe_data.items():
+            setattr(event, key, value)
+        event.save()
+        _reconcile_positions_on_board_change(event, safe_data)
+
+        _audit_public_registration_update(
+            event,
+            actor_id=actor_id,
+            was_enabled=public_registration_was_enabled,
+        )
+
+        logger.info("Updated CTF event %s", event.id)
+        _reschedule_event_if_schedule_changed(
+            event,
+            safe_data,
+            old_event_start=old_event_start,
+            old_event_end=old_event_end,
+            old_cleanup_time=old_cleanup_time,
+            old_reminder_hours=old_reminder_hours,
+            actor=actor_id,
+        )
+
+    return event

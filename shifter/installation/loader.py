@@ -23,7 +23,8 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from . import mission_control_lease, model_access, range_egress, registry, warm_pool
+from . import mission_control_lease, range_egress, registry, warm_pool
+from .contract import _config_issues_from_validation_error
 from .errors import ConfigIssue, InstallationConfigError
 from .schema import RootConfig
 
@@ -126,6 +127,11 @@ def _read_yaml_mapping(path: Path) -> dict[str, Any]:
             [ConfigIssue(str(path), f"could not read root installation config: {detail}")]
         ) from exc
 
+    return parse_yaml_mapping(text, path)
+
+
+def parse_yaml_mapping(text: str, path: Path) -> dict[str, Any]:
+    """Parse already bounded input with the canonical duplicate/merge-key checks."""
     try:
         # Parse to a node graph first (no Python objects constructed) so duplicate
         # mapping keys can be rejected before SafeLoader silently collapses them.
@@ -134,7 +140,7 @@ def _read_yaml_mapping(path: Path) -> dict[str, Any]:
             _reject_duplicate_keys(node)
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise InstallationConfigError([_yaml_issue(path, exc)]) from exc
+        raise InstallationConfigError([_yaml_issue(path, exc)]) from None
 
     if data is None:
         raise InstallationConfigError(
@@ -150,18 +156,21 @@ def _read_yaml_mapping(path: Path) -> dict[str, Any]:
 def _yaml_issue(path: Path, exc: yaml.YAMLError) -> ConfigIssue:
     """Convert a YAML parse error to a sanitized :class:`ConfigIssue`.
 
-    The message is composed strictly from the parser's own problem description
-    and position so a parse error on a line that holds a value (for example a
-    mistyped secret) cannot be echoed back through the error surface.
+    Only fixed problem classes and parser positions are exposed. Parser problem
+    text can contain untrusted mapping keys or tags, as well as input values.
     """
-    # Build the message from the parser's own problem description and position only —
-    # never from the file content — so a parse error on a line that holds a value
-    # (for example a mistyped secret) cannot be echoed back through the error surface.
+    # Parser problem strings can include input. Preserve positions, not raw prose.
     where = ""
     mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
     if mark is not None:
         where = f" at line {mark.line + 1}, column {mark.column + 1}"
-    problem = getattr(exc, "problem", None) or getattr(exc, "context", None) or "could not parse YAML"
+    raw_problem = getattr(exc, "problem", None) or ""
+    if raw_problem.startswith("found duplicate key"):
+        problem = "found duplicate mapping key"
+    elif raw_problem == "YAML merge keys ('<<') are not supported in the root installation config":
+        problem = "YAML merge keys are not supported"
+    else:
+        problem = "could not parse YAML"
     return ConfigIssue(str(path), f"invalid YAML{where}: {problem}")
 
 
@@ -175,10 +184,9 @@ def _issues_from_validation_error(exc: ValidationError) -> list[ConfigIssue]:
     """
     seen: set[tuple[str, str]] = set()
     issues: list[ConfigIssue] = []
-    for err in exc.errors():
-        loc = err.get("loc", ())
-        path = ".".join(str(part) for part in loc) if loc else "<root>"
-        message = err.get("msg", "invalid value")
+    for issue in _config_issues_from_validation_error(exc, prefix=""):
+        path = issue.path.removeprefix(".") or "<root>"
+        message = issue.message.replace("backend-specific", "root configuration")
         dedup_key = (path, message)
         if dedup_key in seen:
             continue
@@ -209,7 +217,6 @@ def _backend_issues_from_raw(data: dict[str, Any]) -> list[ConfigIssue]:
         shared_keys = (
             range_egress.SETTINGS_KEY,
             warm_pool.SETTINGS_KEY,
-            model_access.SETTINGS_KEY,
             mission_control_lease.SETTINGS_KEY,
         )
         backend_settings = {k: v for k, v in settings.items() if k not in shared_keys}
@@ -218,8 +225,6 @@ def _backend_issues_from_raw(data: dict[str, Any]) -> list[ConfigIssue]:
         issues.extend(range_egress_issues)
         _, warm_pool_issues = warm_pool.validate_settings_block(settings)
         issues.extend(warm_pool_issues)
-        _, model_access_issues = model_access.validate_settings_block(settings)
-        issues.extend(model_access_issues)
         _, mission_control_lease_issues = mission_control_lease.validate_settings_block(settings)
         issues.extend(mission_control_lease_issues)
     secrets = data.get("secrets", {})
@@ -239,12 +244,32 @@ def load_root_config(path: str | Path) -> RootConfig:
     """
     config_path = Path(path)
     data = _read_yaml_mapping(config_path)
+    return validate_root_config_data(data)
+
+
+def default_root_config_path(directory: str | Path = ".") -> Path:
+    """Resolve default product/legacy filenames through one validated contract."""
+    root = Path(directory)
+    canonical, legacy = root / "bigrae.yaml", root / "shifter.yaml"
+    if canonical.exists() and legacy.exists() and load_root_config(canonical) != load_root_config(legacy):
+        raise InstallationConfigError(
+            [ConfigIssue("bigrae.yaml / shifter.yaml", "conflicting default installation configs")]
+        )
+    return legacy if not canonical.exists() and legacy.exists() else canonical
+
+
+def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
+    """Validate embedded installation intent through the same canonical checks.
+
+    Callers embedding this contract must not grow a second implementation of
+    backend, profile, settings or secret validation.
+    """
     try:
         config = RootConfig.model_validate(data)
     except ValidationError as exc:
         issues = _issues_from_validation_error(exc)
         issues.extend(_backend_issues_from_raw(data))
-        raise InstallationConfigError(issues) from exc
+        raise InstallationConfigError(issues) from None
 
     # The root schema validated the *shape*; the selected backend bundle owns the
     # contents of ``settings`` and the per-provider secret reference grammar.
@@ -266,7 +291,6 @@ def load_root_config(path: str | Path) -> RootConfig:
     _shared_settings_keys = (
         range_egress.SETTINGS_KEY,
         warm_pool.SETTINGS_KEY,
-        model_access.SETTINGS_KEY,
         mission_control_lease.SETTINGS_KEY,
     )
     backend_settings = {k: v for k, v in config.settings.items() if k not in _shared_settings_keys}
@@ -286,9 +310,6 @@ def load_root_config(path: str | Path) -> RootConfig:
     normalized_settings, warm_pool_issues = warm_pool.validate_settings_block(normalized_settings)
     if warm_pool_issues:
         raise InstallationConfigError([*warm_pool_issues, *bundle.secret_reference_issues(config.secrets)])
-    normalized_settings, model_access_issues = model_access.validate_settings_block(normalized_settings)
-    if model_access_issues:
-        raise InstallationConfigError([*model_access_issues, *bundle.secret_reference_issues(config.secrets)])
     normalized_settings, mission_control_lease_issues = mission_control_lease.validate_settings_block(
         normalized_settings
     )

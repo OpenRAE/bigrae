@@ -13,6 +13,11 @@
       "source_file": "config/_api_token_settings.py"
     },
     {
+      "default": "''",
+      "name": "AUDIT_DEPLOYMENT_SCOPE",
+      "source_file": "config/settings.py"
+    },
+    {
       "default": "1",
       "name": "AUDIT_TRUSTED_PROXY_HOPS",
       "source_file": "config/settings.py"
@@ -21,6 +26,11 @@
       "default": "'oidc'",
       "name": "AUTH_PROVIDER",
       "source_file": "config/_runtime_env.py"
+    },
+    {
+      "default": "''",
+      "name": "AWS_ACCOUNT_ID",
+      "source_file": "config/_credential_settings.py"
     },
     {
       "default": "''",
@@ -43,6 +53,16 @@
       "source_file": "config/_cloud.py"
     },
     {
+      "default": "''",
+      "name": "AWS_SERVICE_TOKEN_AUDIENCE",
+      "source_file": "config/_credential_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "AWS_SERVICE_TOKEN_ISSUER",
+      "source_file": "config/_credential_settings.py"
+    },
+    {
       "default": "'email.us-east-2.amazonaws.com'",
       "name": "AWS_SES_REGION_ENDPOINT",
       "source_file": "config/_email.py"
@@ -53,7 +73,172 @@
       "source_file": "config/_email.py"
     },
     {
-      "default": "'report-only'",
+      "default": "''",
+      "name": "BIGRAE_CTF_COMMUNICATION_ALLOWED_LINK_HOSTS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "30",
+      "name": "BIGRAE_CTF_COMMUNICATION_BACKOFF_BASE_SECONDS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "3600",
+      "name": "BIGRAE_CTF_COMMUNICATION_BACKOFF_CAP_SECONDS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "0.25",
+      "name": "BIGRAE_CTF_COMMUNICATION_BACKOFF_JITTER_FRACTION",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "6",
+      "name": "BIGRAE_CTF_COMMUNICATION_MAX_ATTEMPTS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "5000",
+      "name": "BIGRAE_CTF_COMMUNICATION_MAX_AUDIENCE",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "86400",
+      "name": "BIGRAE_CTF_COMMUNICATION_MAX_ELAPSED_SECONDS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "500000",
+      "name": "BIGRAE_CTF_COMMUNICATION_MAX_OUTSTANDING_GLOBAL",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "20000",
+      "name": "BIGRAE_CTF_COMMUNICATION_MAX_OUTSTANDING_PER_EVENT",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "100000",
+      "name": "BIGRAE_CTF_COMMUNICATION_MAX_OUTSTANDING_PER_WORKSPACE",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "'Shifter/CtfCommunication'",
+      "name": "BIGRAE_CTF_COMMUNICATION_METRICS_NAMESPACE",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "600",
+      "name": "BIGRAE_CTF_COMMUNICATION_RATE_GLOBAL",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "30",
+      "name": "BIGRAE_CTF_COMMUNICATION_RATE_PER_ACTOR",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "120",
+      "name": "BIGRAE_CTF_COMMUNICATION_RATE_PER_WORKSPACE",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "60",
+      "name": "BIGRAE_CTF_COMMUNICATION_RATE_WINDOW_SECONDS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "20",
+      "name": "BIGRAE_CTF_COMMUNICATION_RELEASE_GRACE_MINUTES",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "str(_DEFAULT_RETENTION_DAYS)",
+      "name": "BIGRAE_CTF_COMMUNICATION_RETENTION_DAYS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "10",
+      "name": "BIGRAE_CTF_COMMUNICATION_TRANSPORT_TIMEOUT_SECONDS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "100",
+      "name": "BIGRAE_CTF_COMMUNICATION_WORKER_BATCH_SIZE",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "120",
+      "name": "BIGRAE_CTF_COMMUNICATION_WORKER_LEASE_SECONDS",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "25",
+      "name": "BIGRAE_CTF_COMMUNICATION_WORKER_PER_EVENT_CAP",
+      "source_file": "config/_ctf_communication_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "BIGRAE_CTF_CONTENT_BUCKET",
+      "source_file": "config/_ctf_content_settings.py"
+    },
+    {
+      "default": "str(_DEFAULT_MAX_BYTES)",
+      "name": "BIGRAE_CTF_CONTENT_MAX_BYTES",
+      "source_file": "config/_ctf_content_settings.py"
+    },
+    {
+      "default": "'ctf/content-bundles'",
+      "name": "BIGRAE_CTF_CONTENT_PREFIX",
+      "source_file": "config/_ctf_content_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "BIGRAE_CTF_CONTENT_REFERENCES_JSON",
+      "source_file": "config/_ctf_content_settings.py"
+    },
+    {
+      "default": "'raes/content-delivery'",
+      "name": "BIGRAE_RAES_CONTENT_DELIVERY_PREFIX",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "'45'",
+      "name": "BIGRAE_RAES_FEATURE_ARTIFACT_WAIT_SECONDS",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "BIGRAE_RAES_PACKAGE_BUCKET",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "'268435456'",
+      "name": "BIGRAE_RAES_PACKAGE_MAX_ARCHIVE_BYTES",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "'20000'",
+      "name": "BIGRAE_RAES_PACKAGE_MAX_ENTRIES",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "'1073741824'",
+      "name": "BIGRAE_RAES_PACKAGE_MAX_UNCOMPRESSED_BYTES",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "BIGRAE_RAES_PACKAGE_PREFIX",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "str(_raes_default_package_root)",
+      "name": "BIGRAE_RAES_PACKAGE_ROOT",
+      "source_file": "config/_raes_settings.py"
+    },
+    {
+      "default": "'enforce'",
       "name": "BROWSER_CSP_MODE",
       "source_file": "config/_browser_security.py"
     },
@@ -93,9 +278,9 @@
       "source_file": "config/_cloud.py"
     },
     {
-      "default": "'https://ctf.shifter.example.com/login'",
-      "name": "CTFD_PLATFORM_URL",
-      "source_file": "config/settings.py"
+      "default": "''",
+      "name": "CLOUD_SQL_INSTANCE_CONNECTION_NAME",
+      "source_file": "config/_cloud.py"
     },
     {
       "default": "'24'",
@@ -106,6 +291,11 @@
       "default": "'30'",
       "name": "CTF_DEFAULT_RANGE_SPINUP_MINUTES",
       "source_file": "config/settings.py"
+    },
+    {
+      "default": "''",
+      "name": "CTF_EGRESS_PROXY",
+      "source_file": "config/_ctf_egress_settings.py"
     },
     {
       "default": "'ctf@example.com'",
@@ -146,6 +336,11 @@
       "default": "'500'",
       "name": "CTF_REGEX_FLAG_MAX_SUBMISSION_LENGTH",
       "source_file": "config/_ctf_regex_settings.py"
+    },
+    {
+      "default": "'password'",
+      "name": "DB_AUTH_MODE",
+      "source_file": "config/_cloud.py"
     },
     {
       "default": null,
@@ -216,11 +411,6 @@
       "default": "''",
       "name": "DJANGO_SECRET_KEY_FALLBACKS",
       "source_file": "config/_database_settings.py"
-    },
-    {
-      "default": "'https://brad-edwards.github.io/shifter/'",
-      "name": "DOCS_SITE_URL",
-      "source_file": "config/settings.py"
     },
     {
       "default": "''",
@@ -334,6 +524,11 @@
     },
     {
       "default": "''",
+      "name": "GCP_SERVICE_TOKEN_AUDIENCE",
+      "source_file": "config/_credential_settings.py"
+    },
+    {
+      "default": "''",
       "name": "GOOGLE_CLOUD_PROJECT",
       "source_file": "config/_cloud.py"
     },
@@ -374,7 +569,32 @@
     },
     {
       "default": "''",
+      "name": "GUACAMOLE_CONTROLLER_ROLE_ARN",
+      "source_file": "config/_guacamole_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_EMAIL",
+      "source_file": "config/_guacamole_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "GUACAMOLE_CONTROLLER_SERVICE_ACCOUNT_ID",
+      "source_file": "config/_guacamole_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "GUACAMOLE_CONTROL_AUDIENCE",
+      "source_file": "config/_guacamole_settings.py"
+    },
+    {
+      "default": "''",
       "name": "GUACAMOLE_JSON_AUTH_SECRET",
+      "source_file": "config/_guacamole_settings.py"
+    },
+    {
+      "default": "'480'",
+      "name": "GUACAMOLE_SESSION_TTL_MINUTES",
       "source_file": "config/_guacamole_settings.py"
     },
     {
@@ -403,7 +623,7 @@
       "source_file": "config/_oidc_settings.py"
     },
     {
-      "default": "'Shifter'",
+      "default": "'BigRAE'",
       "name": "IDENTITY_PLATFORM_ISSUER",
       "source_file": "config/_oidc_settings.py"
     },
@@ -413,9 +633,29 @@
       "source_file": "config/_oidc_settings.py"
     },
     {
-      "default": "'Shifter Authenticator'",
+      "default": "''",
+      "name": "IDENTITY_PLATFORM_TENANT_ID",
+      "source_file": "config/_credential_settings.py"
+    },
+    {
+      "default": "'BigRAE Authenticator'",
       "name": "IDENTITY_PLATFORM_TOTP_DISPLAY_NAME",
       "source_file": "config/_oidc_settings.py"
+    },
+    {
+      "default": "'28800'",
+      "name": "IDENTITY_SESSION_ABSOLUTE_SECONDS",
+      "source_file": "config/_credential_settings.py"
+    },
+    {
+      "default": "'1800'",
+      "name": "IDENTITY_SESSION_IDLE_SECONDS",
+      "source_file": "config/_credential_settings.py"
+    },
+    {
+      "default": "'300'",
+      "name": "IDENTITY_SESSION_RECHECK_SECONDS",
+      "source_file": "config/_credential_settings.py"
     },
     {
       "default": "''",
@@ -438,21 +678,6 @@
       "source_file": "config/_mission_control_lease_settings.py"
     },
     {
-      "default": "''",
-      "name": "MODEL_ACCESS_CATALOG_DIGEST",
-      "source_file": "config/_model_access_settings.py"
-    },
-    {
-      "default": "''",
-      "name": "MODEL_ACCESS_CATALOG_PATH",
-      "source_file": "config/_model_access_settings.py"
-    },
-    {
-      "default": "'false'",
-      "name": "MODEL_ACCESS_ENABLED",
-      "source_file": "config/_model_access_settings.py"
-    },
-    {
       "default": null,
       "name": "OIDC_AUTH_DOMAIN",
       "source_file": "config/_oidc_settings.py"
@@ -471,6 +696,41 @@
       "default": null,
       "name": "OIDC_RP_CLIENT_SECRET",
       "source_file": "config/_oidc_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "OPENFGA_API_TOKEN_FILE",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "OPENFGA_API_URL",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "OPENFGA_CA_CERT_PATH",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
+      "default": "'3000'",
+      "name": "OPENFGA_LIST_OBJECTS_DEADLINE_MS",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "OPENFGA_MODEL_ID",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "OPENFGA_STORE_ID",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
+      "default": "'1500'",
+      "name": "OPENFGA_TIMEOUT_MS",
+      "source_file": "config/_openfga_settings.py"
     },
     {
       "default": "'False'",
@@ -526,6 +786,11 @@
       "default": null,
       "name": "RANGE_EVENTS_TOPIC_ID",
       "source_file": "config/_cloud.py"
+    },
+    {
+      "default": "False",
+      "name": "RANGE_OPENVPN_ENABLED",
+      "source_file": "config/settings.py"
     },
     {
       "default": "'100'",
@@ -678,13 +943,13 @@
       "source_file": "config/_ctf_content_settings.py"
     },
     {
-      "default": "'268435456'",
-      "name": "SHIFTER_RAES_CONTENT_DELIVERY_MAX_PAYLOAD_BYTES",
+      "default": "'raes/content-delivery'",
+      "name": "SHIFTER_RAES_CONTENT_DELIVERY_PREFIX",
       "source_file": "config/_raes_settings.py"
     },
     {
-      "default": "'raes/content-delivery'",
-      "name": "SHIFTER_RAES_CONTENT_DELIVERY_PREFIX",
+      "default": "'45'",
+      "name": "SHIFTER_RAES_FEATURE_ARTIFACT_WAIT_SECONDS",
       "source_file": "config/_raes_settings.py"
     },
     {
@@ -718,11 +983,6 @@
       "source_file": "config/_raes_settings.py"
     },
     {
-      "default": "'noreply@shifter.local'",
-      "name": "SHIFTER_SUPPORT_EMAIL",
-      "source_file": "config/settings.py"
-    },
-    {
       "default": null,
       "name": "SITE_URL",
       "source_file": "config/settings.py"
@@ -753,8 +1013,18 @@
       "source_file": "config/settings.py"
     },
     {
-      "default": "'24'",
-      "name": "VPN_GATEWAY_POOL_SIZE",
+      "default": "''",
+      "name": "VPN_CONTROLLER_SERVICE_ACCOUNT_EMAIL",
+      "source_file": "config/settings.py"
+    },
+    {
+      "default": "''",
+      "name": "VPN_CONTROLLER_SERVICE_ACCOUNT_ID",
+      "source_file": "config/settings.py"
+    },
+    {
+      "default": "''",
+      "name": "VPN_CONTROL_AUDIENCE",
       "source_file": "config/settings.py"
     },
     {
@@ -771,6 +1041,26 @@
       "default": "''",
       "name": "WARM_POOL_POLICY_JSON",
       "source_file": "config/_warm_pool_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "WARM_POOL_SERVICE_CREDENTIAL_UUID",
+      "source_file": "config/_warm_pool_settings.py"
+    },
+    {
+      "default": "False",
+      "name": "WEBSOCKET_NOTIFICATIONS_ENABLED",
+      "source_file": "config/settings.py"
+    },
+    {
+      "default": "100",
+      "name": "WEBSOCKET_NOTIFICATION_MAX_REPLAY",
+      "source_file": "config/settings.py"
+    },
+    {
+      "default": "7",
+      "name": "WEBSOCKET_NOTIFICATION_RETENTION_DAYS",
+      "source_file": "config/settings.py"
     }
   ]
 }

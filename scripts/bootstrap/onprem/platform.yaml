@@ -1,0 +1,9 @@
+---
+- name: Configure one admitted dedicated platform host
+  hosts: platform
+  gather_facts: false
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - platform_host

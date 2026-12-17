@@ -1,4 +1,4 @@
-"""SQLite-lane lifecycle tests for ``engine.services._warm_pool`` (#28).
+"""SQLite-lane lifecycle tests for ``engine.services._warm_pool.allocation`` (#28).
 
 The atomic-claim concurrency and DB-constraint proofs live in the PostgreSQL lane
 (``test_warm_pool_claim``). This suite exercises the ledger lifecycle the SQLite
@@ -40,7 +40,7 @@ from shared.capacity import CapacityOutcome
 
 pytestmark = pytest.mark.django_db
 
-_BUCKET = "gce-polaris"
+_BUCKET = "gce-example"
 _DIGEST = "sha256:" + "a" * 64
 _RANGE_SOURCE = "mission-control"
 _BACKEND = "gce"
@@ -50,7 +50,7 @@ _BACKEND = "gce"
 def _no_provider_dispatch(monkeypatch):
     """Patch the provider-facing seams so lifecycle tests emit no real dispatch."""
     monkeypatch.setattr(
-        "engine.services._range_by_request.destroy_range_by_request", lambda request_id: True, raising=True
+        "engine.services._warm_pool.retirement.destroy_range_by_request", lambda request_id: True, raising=True
     )
 
 
@@ -220,7 +220,7 @@ class TestRetire:
         def _boom(request_id):
             raise RuntimeError("dispatch down")
 
-        monkeypatch.setattr("engine.services._range_by_request.destroy_range_by_request", _boom, raising=True)
+        monkeypatch.setattr("engine.services._warm_pool.retirement.destroy_range_by_request", _boom, raising=True)
         gen = _seed_generation()
         # Dispatch failure is not fatal: the row stays RETIRING for a later retry.
         assert retire_generation(gen) is True
@@ -228,9 +228,9 @@ class TestRetire:
         assert gen.state == WarmRangeGeneration.State.RETIRING
 
     def test_retire_removed_bucket_generations(self):
-        _seed_generation(bucket="gce-polaris")
+        _seed_generation(bucket="gce-example")
         _seed_generation(bucket="gce-gone")
-        retired = retire_removed_bucket_generations(["gce-polaris"])
+        retired = retire_removed_bucket_generations(["gce-example"])
         assert retired == 1
 
     def test_retire_generations_for_request(self):
@@ -263,11 +263,12 @@ class TestRecoverStalled:
         assert recover_stalled_generations(_BUCKET, stall_grace_seconds=600) == 0
 
     def test_claimed_activation_stalled_recovered(self):
-        _seed_generation(
+        generation = _seed_generation(
             state=WarmRangeGeneration.State.CLAIMED,
             range_status=Range.Status.PROVISIONING,
             created_delta=timedelta(hours=-2),
         )
+        WarmRangeGeneration.objects.filter(pk=generation.pk).update(claimed_at=timezone.now() - timedelta(hours=2))
         assert recover_stalled_generations(_BUCKET, stall_grace_seconds=600) == 1
 
 
@@ -300,7 +301,7 @@ class TestFinalize:
     def test_retiring_live_range_redispatches_destroy(self, monkeypatch):
         calls: list = []
         monkeypatch.setattr(
-            "engine.services._range_by_request.destroy_range_by_request",
+            "engine.services._warm_pool.retirement.destroy_range_by_request",
             lambda request_id: calls.append(request_id) or True,
             raising=True,
         )
@@ -312,7 +313,7 @@ class TestFinalize:
         def _boom(request_id):
             raise RuntimeError("destroy retry down")
 
-        monkeypatch.setattr("engine.services._range_by_request.destroy_range_by_request", _boom, raising=True)
+        monkeypatch.setattr("engine.services._warm_pool.retirement.destroy_range_by_request", _boom, raising=True)
         gen = _seed_generation(state=WarmRangeGeneration.State.RETIRING, range_status=Range.Status.PROVISIONING)
         # A failed re-dispatch is swallowed: the row stays RETIRING for a later pass.
         assert finalize_retiring_generations(_BUCKET) == 0
@@ -337,8 +338,8 @@ class TestEnqueue:
     def test_enqueue_range_activation_dispatches(self, monkeypatch):
         seen: list = []
         monkeypatch.setattr(
-            "engine.launch_intents.enqueue_provisioner_launch",
-            lambda command: seen.append(command) or "intent-123",
+            "engine.services._warm_pool.allocation.enqueue_provisioner_launch",
+            lambda command, **_kwargs: seen.append(command) or "intent-123",
             raising=True,
         )
         rid = uuid4()

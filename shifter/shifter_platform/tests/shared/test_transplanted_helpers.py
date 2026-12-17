@@ -17,7 +17,7 @@ from shared.persisted_envelope import (
     unwrap_persisted_spec,
 )
 from shared.schemas.range import RangeSpec
-from shared.schemas.registry import UnknownSpecSlugError, get_model_for_slug, resolve_catalog_slug
+from shared.schemas.registry import UnknownSpecSlugError, get_model_for_slug
 from shared.template_vars import (
     TemplateString,
     build_instance_data,
@@ -110,7 +110,7 @@ class TestPersistedEnvelope:
         assert is_wrapped_persisted_spec({SPEC_SCHEMA_KEY: "range_spec", PAYLOAD_KEY: {}})
 
     def test_unwraps_current_and_legacy_payloads(self) -> None:
-        legacy = {"scenario_id": "polaris"}
+        legacy = {"scenario_id": "example"}
         wrapped = {SPEC_SCHEMA_KEY: "range_spec", SPEC_VERSION_KEY: SPEC_VERSION, PAYLOAD_KEY: legacy}
 
         assert unwrap_persisted_spec(None) == {}
@@ -124,7 +124,7 @@ class TestPersistedEnvelope:
             unwrap_persisted_spec(wrapped)
 
     def test_wraps_only_legacy_payloads(self) -> None:
-        legacy = {"scenario_id": "polaris"}
+        legacy = {"scenario_id": "example"}
         wrapped = ensure_wrapped_persisted_spec("range_spec", legacy)
 
         assert ensure_wrapped_persisted_spec("range_spec", None) == {}
@@ -139,14 +139,9 @@ class TestPersistedEnvelope:
 class TestSchemaRegistry:
     """Pin stable schema slugs and fail-closed unknown lookup."""
 
-    def test_resolves_stable_model_and_legacy_catalog_path(self) -> None:
+    def test_resolves_stable_model(self) -> None:
         assert get_model_for_slug("range_spec") is RangeSpec
-        assert resolve_catalog_slug("shared.schemas.SCMCredentialSpec") == "credential.scm"
 
     def test_rejects_unknown_slug(self) -> None:
         with pytest.raises(UnknownSpecSlugError, match="Unknown schema slug"):
             get_model_for_slug("unknown")
-
-    def test_rejects_unknown_legacy_path(self) -> None:
-        with pytest.raises(UnknownSpecSlugError, match="Unknown legacy spec_class path"):
-            resolve_catalog_slug("legacy.Unknown")

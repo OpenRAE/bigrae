@@ -19,11 +19,11 @@ function describeLogStreamsTool({ getProfile, aws }) {
     name: "describe_log_streams",
     klass: "observability",
     description:
-      "List recent log streams for a component or log group. Use component shorthand (portal, provisioner, guacamole-client, guacd, network-firewall, rds) or a full log group path.",
+      "List recent log streams for a component or log group. Use component shorthand (network-firewall, rds) or a full log group path.",
     schema: {
       env: EnvSchema,
       component: SafePath.describe(
-        "Component shorthand (portal, provisioner, guacamole-client, guacd, network-firewall, rds) or full log group path"
+        "Component shorthand (network-firewall, rds) or full log group path"
       ),
       limit: z
         .number()

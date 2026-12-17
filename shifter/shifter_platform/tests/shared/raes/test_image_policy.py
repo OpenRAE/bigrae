@@ -93,6 +93,26 @@ class TestSizingProjection:
         assert resolved.disk_type == "pd-ssd"
         assert resolved.disk_size_gb == 100
 
+    def test_machine_host_fields_are_carried(self) -> None:
+        resolved = resolve_from_candidates(
+            [
+                _candidate(
+                    "",
+                    "projects/example/global/machineImages/nested-host-v1",
+                    image_kind="machine-image",
+                    bootstrap_capability="preconfigured-machine-host",
+                    participant_container_name="participant-desktop",
+                    participant_username="student",
+                    participant_readiness_contract="participant-readiness/v1",
+                    participant_readiness_manifest_sha256="a" * 64,
+                )
+            ],
+            version="*",
+        )
+        assert resolved is not None
+        assert resolved.image_kind == "machine-image"
+        assert resolved.participant_username == "student"
+
 
 class TestConcreteReferencePassthrough:
     """Concrete-reference policy is shared and provider-parameterized.
@@ -132,13 +152,13 @@ class TestSingleCanonicalImplementation:
         assert not (_PROVISIONER / "raes_image_resolver.py").exists()
 
     def test_provisioner_image_builder_imports_the_shared_policy(self) -> None:
-        source = (_PROVISIONER / "raes_gce_image.py").read_text(encoding="utf-8")
-        assert "from shared.raes.image_policy import" in source
+        source = (_PROVISIONER / "realization" / "gcp" / "image.py").read_text(encoding="utf-8")
+        assert "from shared.contracts.raes.image_policy import" in source
 
     def test_shared_policy_stays_dependency_light(self) -> None:
-        # The provisioner image copies `shared/` onto PYTHONPATH without the
+        # The provisioner image copies `shared/contracts/` onto PYTHONPATH without the
         # portal's dependencies, so this module must import stdlib only.
-        import shared.raes.image_policy as policy
+        import shared.contracts.raes.image_policy as policy
 
         source = Path(policy.__file__).read_text(encoding="utf-8")
         for line in source.splitlines():

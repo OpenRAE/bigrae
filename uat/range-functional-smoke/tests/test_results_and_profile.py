@@ -10,7 +10,6 @@ from range_functional_smoke.profile import (
     Protocol,
     RunProfile,
     is_loopback,
-    reject_forbidden_keys,
     require_secure_url,
 )
 from range_functional_smoke.results import REQUIRED_CHECKS, CheckCode, RunResults, Status
@@ -99,14 +98,6 @@ class TestProfileSafety:
     def test_harness_never_destroys_an_operator_supplied_range(self):
         with pytest.raises(ProfileError, match="never destroys"):
             RunProfile(origin="https://dev.example.com", environment="gcp-dev", destroy_range=True)
-
-    @pytest.mark.parametrize("bad", [{"host": "10.0.0.1"}, {"PASSWORD": "x"}, {"ssh_key": "..."}, {"port": 22}])
-    def test_connection_material_is_rejected(self, bad):
-        with pytest.raises(ProfileError, match="connection material"):
-            reject_forbidden_keys(bad)
-
-    def test_logical_selectors_are_allowed(self):
-        reject_forbidden_keys({"target_role": "attacker", "protocol": "rdp", "environment": "gcp-dev"})
 
     @pytest.mark.parametrize("value", [0, -1])
     def test_deadlines_must_be_positive(self, value):

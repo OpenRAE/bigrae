@@ -27,17 +27,25 @@ All models are re-exported here so Django's app registry discovers them via
 exactly as before the split.
 """
 
-from ._capacity import CapacityDeclaration
-from ._capacity_assessment import CapacityAssessment, CapacityDraw, CapacityReservation
-from ._launch import InterruptState, ProvisionerLaunchIntent, ProvisionerLaunchStatus
-from ._operation_io import (
+from engine.models._capacity import CapacityDeclaration
+from engine.models._capacity_assessment import CapacityAssessment, CapacityDraw, CapacityReservation
+from engine.models._cleanup_verification import CleanupVerificationOutcome, RangeCleanupVerification
+from engine.models._feature_artifacts import AcquiredFeatureArtifact
+from engine.models._gcp_range_projects import GcpRangeProject, GcpRangeProjectUse
+from engine.models._launch import (
+    InterruptState,
+    ProvisionerLaunchIntent,
+    ProvisionerLaunchStatus,
+    RangeCancellationAuthority,
+)
+from engine.models._operation_io import (
     OperationInput,
     OperationResultDisposition,
     OperationResultInbox,
     OperationResultKind,
 )
-from ._outbox import OutboxStatus, RangeEventOutbox
-from ._preparation import (
+from engine.models._outbox import OutboxStatus, RangeEventOutbox
+from engine.models._preparation import (
     PreparationAdapter,
     PreparationAttempt,
     PreparationGrant,
@@ -45,37 +53,44 @@ from ._preparation import (
     PreparationScopeLock,
     PreparedArtifactAdmission,
 )
-from ._raes import (
+from engine.models._raes import (
     RaesArtifactSatisfactionBinding,
     RaesContentDeliveryBinding,
     RaesImageMapping,
     RaesParticipantAccessBinding,
 )
-from ._range import Range
-from ._receipt import ReceiptVerifierRegistration
-from ._request import App, Instance, Instantiation, Request
-from ._sharing import (
-    AllocationGroup,
-    MembershipProjection,
-    SharingBindingRecord,
-    SharingBindingRevision,
-    SharingPoolRecord,
-    SharingPoolRevision,
+from engine.models._range import Range
+from engine.models._range_authority_change import RangeAuthorityChange, RangeParentPublication
+from engine.models._range_credential_rotation import RangeCredentialRotation
+from engine.models._receipt import ReceiptVerifierRegistration
+from engine.models._request import App, Instance, Instantiation, Request
+from engine.models._retry_binding import PublicOperationRetryBinding, RetryBindingStatus
+from engine.models._runtime_plugins import (
+    RuntimePluginInstallation,
+    RuntimePluginInvocation,
+    RuntimePluginPackBinding,
+    RuntimePluginRangeBinding,
+    RuntimePluginValidation,
 )
-from ._subnet import Subnet, SubnetAllocation
-from ._warm_pool import WarmRangeGeneration
+from engine.models._subnet import Subnet, SubnetAllocation
+from engine.models._vpn_profile import VpnAccessProfile, VpnCrlState
+from engine.models._vpn_session import VpnSession, VpnSessionEndReason, VpnSessionState
+from engine.models._warm_pool import WarmRangeGeneration
 
 __all__ = [
-    "AllocationGroup",
+    "AcquiredFeatureArtifact",
     "App",
     "CapacityAssessment",
     "CapacityDeclaration",
     "CapacityDraw",
     "CapacityReservation",
+    "CleanupVerificationOutcome",
+    "DisposableWorker",
+    "GcpRangeProject",
+    "GcpRangeProjectUse",
     "Instance",
     "Instantiation",
     "InterruptState",
-    "MembershipProjection",
     "OperationInput",
     "OperationResultDisposition",
     "OperationResultInbox",
@@ -89,19 +104,46 @@ __all__ = [
     "PreparedArtifactAdmission",
     "ProvisionerLaunchIntent",
     "ProvisionerLaunchStatus",
+    "PublicOperationRetryBinding",
     "RaesArtifactSatisfactionBinding",
     "RaesContentDeliveryBinding",
     "RaesImageMapping",
     "RaesParticipantAccessBinding",
     "Range",
+    "RangeAuthorityChange",
+    "RangeCancellationAuthority",
+    "RangeCleanupVerification",
+    "RangeCredentialRotation",
     "RangeEventOutbox",
+    "RangeParentPublication",
     "ReceiptVerifierRegistration",
     "Request",
-    "SharingBindingRecord",
-    "SharingBindingRevision",
-    "SharingPoolRecord",
-    "SharingPoolRevision",
+    "RetryBindingStatus",
+    "RuntimePluginInstallation",
+    "RuntimePluginInvocation",
+    "RuntimePluginPackBinding",
+    "RuntimePluginRangeBinding",
+    "RuntimePluginValidation",
     "Subnet",
     "SubnetAllocation",
+    "VpnAccessProfile",
+    "VpnCrlState",
+    "VpnSession",
+    "VpnSessionEndReason",
+    "VpnSessionState",
     "WarmRangeGeneration",
+    "WorkerHostIdentity",
+    "WorkerHostObservation",
+    "WorkerPolicyRecord",
+    "WorkerRetirementHold",
+    "WorkerTrial",
 ]
+
+from engine.models._disposable_worker import (
+    DisposableWorker,
+    WorkerHostIdentity,
+    WorkerHostObservation,
+    WorkerPolicyRecord,
+    WorkerRetirementHold,
+)
+from engine.models._worker_trial import WorkerTrial

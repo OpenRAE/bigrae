@@ -18,35 +18,14 @@ output "db_instance_endpoint" {
   value       = aws_db_instance.this.endpoint
 }
 
-output "db_instance_port" {
-  description = "Port of the RDS instance"
-  value       = aws_db_instance.this.port
-}
-
-output "db_name" {
-  description = "Name of the database"
-  value       = aws_db_instance.this.db_name
-}
-
-output "db_username" {
-  description = "Master username"
-  value       = aws_db_instance.this.username
-  sensitive   = true
-}
-
 output "db_security_group_id" {
   description = "ID of the RDS security group"
   value       = aws_security_group.this.id
 }
 
 output "db_credentials_secret_arn" {
-  description = "ARN of the Secrets Manager secret containing DB credentials"
-  value       = aws_secretsmanager_secret.db_credentials.arn
-}
-
-output "db_credentials_secret_name" {
-  description = "Name of the Secrets Manager secret containing DB credentials"
-  value       = aws_secretsmanager_secret.db_credentials.name
+  description = "ARN of the RDS-managed master credential secret. It holds the username and the password."
+  value       = aws_db_instance.this.master_user_secret[0].secret_arn
 }
 
 output "db_resource_id" {

@@ -2,7 +2,7 @@
 
 An adapter runs the bounded probe program in a range's participant context and
 returns the parsed observations. This is the durable extensibility seam: a native
-VM participant SSH session, a scenario container exec (Polaris), or a future RAES
+VM participant SSH session, a scenario container exec (container), or a future RAES
 participant-runtime launcher all satisfy the same :class:`cms.range_escape.runner.ProbeLauncher`
 protocol without changing the report schema.
 
@@ -15,13 +15,10 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
 
 from cms.range_escape.model import ObservedProbe, ParticipantContext, ProbeTarget
 from cms.range_escape.probe import parse_probe_record, render_probe_program
-
-if TYPE_CHECKING:
-    from engine.services import GuestProbeRequest
+from engine.services import GuestProbeError, GuestProbeRequest, get_ssh_key, run_guest_probe
 
 SecretReader = Callable[[str], str]
 GuestExec = Callable[["GuestProbeRequest"], str]
@@ -35,14 +32,12 @@ _DEFAULT_PER_TARGET_TIMEOUT_S = 4
 
 def _default_secret_reader(secret_ref: str) -> str:
     """Resolve an SSH private key from the platform secret store."""
-    from engine.services import get_ssh_key
 
     return get_ssh_key(secret_ref)
 
 
 def _default_guest_exec(request: GuestProbeRequest) -> str:
     """Default guest-exec: run the probe over the portal SSH transport."""
-    from engine.services import run_guest_probe
 
     return run_guest_probe(request)
 
@@ -71,7 +66,6 @@ class NativeVmProbeLauncher:
         *,
         per_target_timeout_s: int = _DEFAULT_PER_TARGET_TIMEOUT_S,
     ) -> dict[str, ObservedProbe]:
-        from engine.services import GuestProbeError, GuestProbeRequest
 
         program = render_probe_program(targets, per_target_timeout_s=per_target_timeout_s)
         private_key = self._secret_reader(participant.credential_ref)
@@ -97,16 +91,15 @@ class NativeVmProbeLauncher:
         return parse_probe_record(stdout)
 
 
-class PolarisContainerProbeLauncher(NativeVmProbeLauncher):
-    """Runs the probe inside a scenario participant container (Polaris reference adopter).
-
-    Polaris participants operate from a container on the range's Docker-host VM, so
-    the participant context is the container, reached through ``docker exec`` on the
-    host. This is a scenario-owned adapter; the scenario-neutral core is unchanged.
-    """
+class ContainerProbeLauncher(NativeVmProbeLauncher):
+    """Run probes inside an explicitly selected participant container."""
 
     _COMMAND_TEMPLATE = "sudo docker exec -i {container} bash -s"
-    _DEFAULT_CONTAINER = "a14-kali"
+
+    def _build_command(self, participant: ParticipantContext) -> str:
+        if not participant.container:
+            raise ValueError("Container probes require an explicit participant container")
+        return self._COMMAND_TEMPLATE.format(container=shlex.quote(participant.container))
 
 
-__all__ = ["GuestExec", "NativeVmProbeLauncher", "PolarisContainerProbeLauncher", "SecretReader"]
+__all__ = ["ContainerProbeLauncher", "GuestExec", "NativeVmProbeLauncher", "SecretReader"]

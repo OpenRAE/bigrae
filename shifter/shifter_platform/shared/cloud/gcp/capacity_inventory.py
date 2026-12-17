@@ -19,6 +19,8 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from google.cloud import monitoring_v3
+
 from shared.capacity import (
     CapacityReasonCode,
     MeasurementSource,
@@ -40,22 +42,15 @@ class MonitoringClient(Protocol):
 
 
 class _DefaultMonitoringClient:
-    """Thin wrapper over the Cloud Monitoring time-series API.
-
-    Imported lazily through the shared GCP helper so AWS-only deployments never
-    require the Google libraries at import time.
-    """
+    """Thin wrapper over the Cloud Monitoring time-series API."""
 
     @staticmethod
     def list_time_series(*, metric_type: str, project: str, region: str) -> list[Any]:
-        from shared.cloud.gcp.base import import_google_module
-
-        monitoring = import_google_module("google.cloud.monitoring_v3")
-        client = monitoring.MetricServiceClient()
+        client = monitoring_v3.MetricServiceClient()
         request = {
             "name": f"projects/{project}",
             "filter": f'metric.type = "{metric_type}" AND resource.labels.location = "{region}"',
-            "view": monitoring.ListTimeSeriesRequest.TimeSeriesView.FULL,
+            "view": monitoring_v3.ListTimeSeriesRequest.TimeSeriesView.FULL,
         }
         return list(client.list_time_series(request=request))
 
@@ -138,12 +133,14 @@ class GCPCapacityInventory:
                 project=partition.account,
                 region=partition.region,
             )
-        except Exception:
+        # fail soft; provider text can carry the project id, log the class only
+        except Exception as exc:  # noqa: BLE001
             # Bounded: the project id and provider error text are omitted.
             logger.warning(
-                "capacity: monitoring read failed for metric %s in %s",
+                "capacity: monitoring read failed for metric %s in %s exc_type=%s",
                 safe_log_value(spec.name),
                 safe_log_value(partition.name),
+                type(exc).__name__,
             )
             return None
         if not isinstance(series, list) or not series:

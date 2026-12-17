@@ -50,7 +50,7 @@ class TestBackendResolution:
         import terraform_base
         from cloud.exceptions import CloudProviderNotImplementedError
 
-        monkeypatch.setattr(terraform_base, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr("terraform_base._backend.resolve_cloud_provider", lambda *a, **k: "azure")
 
         with pytest.raises(CloudProviderNotImplementedError, match="azure"):
             terraform_base.get_backend_type()
@@ -67,7 +67,7 @@ class TestWorkspaceInitialization:
     """
 
     @patch.dict("os.environ", {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_init_uses_s3_backend_config(self, mock_run, tmp_path, monkeypatch):
         from terraform_base import apply
 
@@ -94,7 +94,7 @@ class TestWorkspaceInitialization:
         {"TF_STATE_BUCKET": "dev-range-pulumi-state-123456789012", "CLOUD_PROVIDER": "aws"},
         clear=True,
     )
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_init_handles_account_id_suffixed_bucket(self, mock_run, tmp_path, monkeypatch):
         # Buckets created by the engine-state module post-3.95.6 carry an
         # account-id suffix to dodge the global S3 namespace collision.
@@ -120,7 +120,7 @@ class TestWorkspaceInitialization:
         {"CLOUD_PROVIDER": "gcp", "TF_STATE_BUCKET": "shifter-gcp-dev-terraform-state"},
         clear=True,
     )
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_init_uses_gcs_backend_config(self, mock_run, tmp_path, monkeypatch):
         from terraform_base import apply
 
@@ -147,6 +147,36 @@ class TestWorkspaceInitialization:
         assert not any("dynamodb_table=" in arg for arg in init_args)
 
 
+class TestRunTerraformFailure:
+    """A failed Terraform command keeps raw stderr out of the raised error text."""
+
+    def test_failure_keeps_provider_secrets_out_of_logs_and_error(self, tmp_path, caplog):
+        import logging
+
+        from terraform_base import TerraformCommandError, run_terraform
+
+        stderr = (
+            "password=SYNTHETIC_PASSWORD\n"
+            "https://example.invalid/file?X-Amz-Signature=SYNTHETIC_SIGNATURE\n"
+            "-----BEGIN PRIVATE KEY-----\nSYNTHETIC_KEY"
+        )
+        failed = MagicMock(returncode=1, stdout="", stderr=stderr)
+        with (
+            patch("terraform_base._run.subprocess.run", return_value=failed),
+            caplog.at_level(logging.ERROR, logger="terraform_base._run"),
+            pytest.raises(RuntimeError) as error,
+        ):
+            run_terraform(["apply", "-auto-approve"], tmp_path)
+
+        # The exception text reaches range error text and operation results (ADR-043-R5).
+        assert isinstance(error.value, TerraformCommandError)
+        assert str(error.value) == "Terraform apply failed (exit_code=1)"
+        assert not any(value in caplog.text for value in ("SYNTHETIC_", "X-Amz-Signature", "PRIVATE KEY"))
+        [record] = [r for r in caplog.records if r.name == "terraform_base._run"]
+        message = record.getMessage()
+        assert message == "Terraform apply failed exit_code=1"
+
+
 class TestStateCleanup:
     """Tests for provider-aware cleanup behavior."""
 
@@ -155,7 +185,7 @@ class TestStateCleanup:
         {"CLOUD_PROVIDER": "gcp", "TF_STATE_BUCKET": "shifter-gcp-dev-terraform-state"},
         clear=True,
     )
-    @patch("terraform_base.get_object_storage")
+    @patch("terraform_base._run.get_object_storage")
     def test_cleanup_state_skips_lock_cleanup_for_gcs(self, mock_get_storage):
         from terraform_base import cleanup_state
 
@@ -182,7 +212,7 @@ class TestWorkspaceStaging:
     """
 
     def test_stage_workspace_copies_module_into_workspace_dir(self, tmp_path):
-        from terraform_base import _stage_workspace
+        from terraform_base._workspace import _stage_workspace
 
         source = tmp_path / "module-src"
         (source / "templates").mkdir(parents=True)
@@ -208,7 +238,7 @@ class TestWorkspaceStaging:
         Python fallback applies only when the env var is unset (local runs).
         Defaulting to /var/run/* there would fail PermissionError under non-root
         local users, so the fallback resolves under the per-user temp directory."""
-        from terraform_base import (
+        from terraform_base._workspace import (
             _CONTAINER_TERRAFORM_WORKSPACE_DIR,
             _DEFAULT_TERRAFORM_WORKSPACE_DIR,
             _stage_workspace,
@@ -225,7 +255,9 @@ class TestWorkspaceStaging:
 
         # Redirect the default to a fresh tmp path so the test does not touch the
         # shared system temp dir.
-        monkeypatch.setattr("terraform_base._DEFAULT_TERRAFORM_WORKSPACE_DIR", str(tmp_path / "default-workspace"))
+        monkeypatch.setattr(
+            "terraform_base._workspace._DEFAULT_TERRAFORM_WORKSPACE_DIR", str(tmp_path / "default-workspace")
+        )
         monkeypatch.delenv("TERRAFORM_WORKSPACE_DIR", raising=False)
 
         source = tmp_path / "module"
@@ -238,7 +270,7 @@ class TestWorkspaceStaging:
         assert (staged / "main.tf").read_text() == "# main\n"
 
     def test_cleanup_workspace_removes_staged_tree(self, tmp_path):
-        from terraform_base import _cleanup_workspace
+        from terraform_base._workspace import _cleanup_workspace
 
         workspace_root = tmp_path / "workspace"
         staged = workspace_root / "req-abc" / "module"
@@ -253,7 +285,7 @@ class TestWorkspaceStaging:
         assert not (workspace_root / "req-abc").exists()
 
     def test_cleanup_workspace_swallows_missing_path(self, tmp_path):
-        from terraform_base import _cleanup_workspace
+        from terraform_base._workspace import _cleanup_workspace
 
         # Calling cleanup on a non-existent path must not raise.
         with patch.dict("os.environ", {"TERRAFORM_WORKSPACE_DIR": str(tmp_path / "workspace")}, clear=False):
@@ -263,7 +295,7 @@ class TestWorkspaceStaging:
         """If a previous request_uuid's staged tree was left behind (cleanup failed,
         container restarted mid-run), the next stage must start clean — not merge into
         the stale tree, which could leak `terraform.tfvars.json` or stale `.terraform/`."""
-        from terraform_base import _stage_workspace
+        from terraform_base._workspace import _stage_workspace
 
         source = tmp_path / "module"
         source.mkdir()
@@ -288,7 +320,7 @@ class TestWorkspaceStaging:
         """When the source follows the conventional `…/terraform/modules/<name>/`
         layout, the whole `terraform/` parent must be staged so cross-module relative
         references (e.g. `source = "../shared"`) resolve in the staged tree."""
-        from terraform_base import _stage_workspace
+        from terraform_base._workspace import _stage_workspace
 
         terraform_root = tmp_path / "src" / "terraform"
         modules_dir = terraform_root / "modules"
@@ -326,7 +358,7 @@ class TestWorkspaceStaging:
         force every ``terraform init`` to dynamically resolve providers under the
         privileged Job's cloud credentials (supply-chain risk). It is treated as
         source input — this test asserts that contract."""
-        from terraform_base import _stage_workspace
+        from terraform_base._workspace import _stage_workspace
 
         terraform_root = tmp_path / "src" / "terraform"
         range_module = terraform_root / "modules" / "range"
@@ -362,7 +394,7 @@ class TestWorkspaceStaging:
         does not survive a request. If the unlink fails, that secret is still on the
         workspace volume — the apply/destroy outcome must surface that, not silently
         report success while disk hygiene quietly broke."""
-        from terraform_base import _purge_tfvars
+        from terraform_base._workspace import _purge_tfvars
 
         request_root = tmp_path / "req-x"
         module_dir = request_root / "modules" / "range"
@@ -401,7 +433,7 @@ class TestWorkspaceStaging:
         walk outside the workspace root. Internal callers always pass real UUIDs,
         but the helper enforces the contract locally so a future careless caller
         cannot turn this into a path-traversal sink."""
-        from terraform_base import _stage_workspace
+        from terraform_base._workspace import _stage_workspace
 
         source = tmp_path / "module"
         source.mkdir()
@@ -438,7 +470,7 @@ class TestWorkspaceStaging:
             result.stderr = ""
             return result
 
-        with patch("terraform_base.run_terraform", side_effect=_fake_run):
+        with patch("terraform_base._run.run_terraform", side_effect=_fake_run):
             destroy("ranges", "req-destroy-secure", source, "Range", variables={"secret": "x"})
 
         assert observed_modes, "terraform.tfvars.json must have been written and visible to terraform"
@@ -449,7 +481,7 @@ class TestWorkspaceStaging:
         """Local-dev / CI fallback workspace lives under /tmp and is shared with
         other users on the host. The per-request directory MUST be 0o700 so other
         users cannot enumerate or read staged secrets while the request runs."""
-        from terraform_base import _stage_workspace
+        from terraform_base._workspace import _stage_workspace
 
         source = tmp_path / "module"
         source.mkdir()
@@ -469,7 +501,7 @@ class TestWorkspaceStaging:
         """terraform.tfvars.json carries Terraform inputs that may include cloud
         credentials. Other local users on a multi-tenant CI host MUST NOT be able
         to read it; the file is created with 0o600."""
-        from terraform_base import _write_tfvars
+        from terraform_base._workspace import _write_tfvars
 
         staged = tmp_path / "staged"
         staged.mkdir()
@@ -494,7 +526,7 @@ class TestWorkspaceStaging:
         monkeypatch.setenv("TF_STATE_BUCKET", "shifter-dev-pulumi-state")
 
         # Mock terraform shell-outs to no-ops returning empty output.
-        with patch("terraform_base.run_terraform") as mock_run:
+        with patch("terraform_base._run.run_terraform") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
 
             original_unlink = Path.unlink
@@ -514,7 +546,7 @@ class TestWorkspaceStaging:
         cleanup must walk back to the per-request root and remove the entire tree —
         not just the leaf module — so sibling modules and the shared/ dir do not
         survive."""
-        from terraform_base import _cleanup_workspace, _stage_workspace
+        from terraform_base._workspace import _cleanup_workspace, _stage_workspace
 
         terraform_root = tmp_path / "src" / "terraform"
         range_module = terraform_root / "modules" / "range"
@@ -537,10 +569,12 @@ class TestWorkspaceStaging:
         {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"},
         clear=True,
     )
-    @patch("terraform_base.run_terraform")
-    def test_apply_runs_from_staged_path_and_cleans_up(self, mock_run, tmp_path, monkeypatch):
+    @patch("terraform_base._run.run_terraform")
+    def test_apply_runs_from_staged_path_and_cleans_up(self, mock_run, tmp_path, monkeypatch, caplog):
         """apply() must stage the module, run terraform from the staged path, and clean up the
         staged tree on exit (success path) so successive runs do not pile up in the workspace."""
+        import logging
+
         from terraform_base import apply
 
         source = tmp_path / "src" / "modules" / "range"
@@ -564,13 +598,24 @@ class TestWorkspaceStaging:
             )
             result = MagicMock()
             result.returncode = 0
-            result.stdout = "{}" if args[0] == "output" else "apply ok"
+            # Output values and apply stdout can carry secrets (presigned agent URLs).
+            result.stdout = (
+                json.dumps({"instances": {"value": [{"xdr_agent_url": "https://synthetic-presigned-url"}]}})
+                if args[0] == "output"
+                else "apply ok: synthetic-plan-echo"
+            )
             result.stderr = ""
             return result
 
         mock_run.side_effect = _fake_run
 
-        apply("ranges", "req-clean", {"foo": "bar"}, source, "Range")
+        with caplog.at_level(logging.DEBUG, logger="terraform_base._run"):
+            outputs = apply("ranges", "req-clean", {"foo": "bar"}, source, "Range")
+
+        assert outputs == {"instances": [{"xdr_agent_url": "https://synthetic-presigned-url"}]}
+        assert "synthetic-presigned-url" not in caplog.text
+        assert "synthetic-plan-echo" not in caplog.text
+        assert "keys=['instances']" in caplog.text
 
         # init + apply + output → at least 3 invocations
         assert len(observed) >= 3
@@ -588,7 +633,7 @@ class TestWorkspaceStaging:
         {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"},
         clear=True,
     )
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_apply_cleans_up_workspace_on_failure(self, mock_run, tmp_path, monkeypatch):
         """If terraform itself fails partway through, the staged workspace still has to be torn
         down — otherwise leftover credentials in terraform.tfvars.json could persist on disk."""
@@ -624,7 +669,7 @@ class TestWorkspaceStaging:
         {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"},
         clear=True,
     )
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_destroy_runs_from_staged_path_and_cleans_up(self, mock_run, tmp_path, monkeypatch):
         from terraform_base import destroy
 
@@ -662,7 +707,7 @@ class TestWorkspaceStaging:
         {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"},
         clear=True,
     )
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_apply_writes_tfvars_under_staged_path(self, mock_run, tmp_path, monkeypatch):
         """terraform.tfvars.json must land in the staged workspace, not the source module path —
         otherwise apply() would try to write under /app and fail when /app is read-only."""

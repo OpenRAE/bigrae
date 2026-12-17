@@ -7,6 +7,7 @@ from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth.models import AnonymousUser, User
 from django.http import HttpRequest
 
+from ctf.services import authenticate_ctf_participant
 from management.services import is_temporary_ctf_account
 
 
@@ -51,7 +52,6 @@ class CTFParticipantBackend(_ProfileAwareModelBackend):
         # authenticate() flow never routes a platform account through here.
         if kwargs.pop("ctf_participant", False) is not True:
             return None
-        from ctf.services import authenticate_ctf_participant
 
         return authenticate_ctf_participant(username, password)
 

@@ -17,6 +17,8 @@ from django.utils import timezone
 from shared.cloud import get_secrets_store
 from shared.receipt_validation import ReceiptValidationContext, VerifiedReceiptEvidence
 
+from . import _ssrf
+from ._http import _resolve_target
 from ._receipt_profiles import ReceiptVerifierProfile
 from ._ssrf import _safe_parse_url
 
@@ -99,9 +101,7 @@ def _prepare_valid_request(
     body = _request_body(submitted_receipt, profile, context)
     if body is None:
         raise _RequestUnavailable
-    from ctf import validators as public_validators
-
-    pinned_ips = public_validators._resolve_target(hostname, port, context.challenge_id)
+    pinned_ips = _resolve_target(hostname, port, context.challenge_id)
     if not pinned_ips or _remaining(profile, started) <= 0:
         raise _RequestUnavailable
     return _ReceiptRequest(
@@ -124,8 +124,8 @@ def _load_service_auth(profile: ReceiptVerifierProfile) -> str | None:
     """Load one bounded service credential without exposing its value."""
     try:
         service_auth = get_secrets_store().get_secret(profile.service_auth_secret_ref)
-    except Exception:
-        logger.warning("Receipt validator service authentication is unavailable")
+    except Exception as exc:  # noqa: BLE001  # secret-store error text may carry provider payloads; class name only
+        logger.warning("Receipt validator service authentication is unavailable exc_type=%s", type(exc).__name__)
         return None
     if not isinstance(service_auth, str) or not service_auth or len(service_auth) > 8192:
         return None
@@ -264,9 +264,7 @@ def _request_one_address(
             return raw
         tls_context = ssl.create_default_context()
         tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
-        from ctf import validators as public_validators
-
-        conn = public_validators._build_https_connection(
+        conn = _ssrf._build_https_connection(
             hostname=request.hostname,
             pinned_ip=pinned_ip,
             port=request.port,
@@ -284,7 +282,7 @@ def _request_one_address(
         raw = None
     finally:
         if conn is not None:
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(OSError):
                 conn.close()
     return raw
 

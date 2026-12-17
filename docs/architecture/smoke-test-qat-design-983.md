@@ -4,11 +4,11 @@ Status: design
 
 Date: 2026-07-18
 
-Issue: GitHub [#983](https://github.com/Brad-Edwards/shifter/issues/983),
+Issue: GitHub [#983](https://github.com/Brad-Edwards/bigrae/issues/983),
 "Design a smoke-test / QA (QAT) system for common range infra and a basic
-scenario".
+scenario."
 
-Binding guardrails: [smoke-test-qat-design-preflight-983.md](smoke-test-qat-design-preflight-983.md).
+Binding guardrails: [Smoke-Test / QAT Design Architecture Preflight (#983)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/smoke-test-qat-design-preflight-983.md).
 
 This document is the design deliverable for #983. It defines a smoke-test /
 QA-test (QAT) protocol, its proofs and evidence contracts, the fixtures it
@@ -64,7 +64,7 @@ that does exist is manual.
 | Built-image stack smoke (`scripts/stack-smoke/`, #922) | the built portal image boots under its real entrypoint with local doubles; login, health, WS handshake, page render | no | no, explicitly excluded |
 | Deploy-health verify (`scripts/portal_deploy/portal_deploy.py verify-post-deploy`) | the deployed portal service is healthy | no | no |
 | Post-deploy range smoke (`scripts/smoke-test.sh`, `cms.post_deploy_smoke`, #218) | the platform can request a range, observe `READY`, resolve an SSH/RDP endpoint, and reach a guest port; then tear down | yes | no, TCP reachability only |
-| `aws-tenant-standup` runbook, Phase 5 to 7 | health, base-range smoke, and a full POLARIS walkthrough including terminal and interactive use | yes | yes, by hand |
+| Tenant standup and separately installed pack acceptance | platform health and base-range smoke; pack authors separately qualify participant terminal and interactive access | yes | author-owned acceptance |
 
 The gap: the only automated live-range check (#218) stops at a TCP connection
 to ports 22 and 3389. Whether a participant can open a working terminal or a
@@ -379,7 +379,7 @@ a generic result hierarchy.
   scenario and fixture reference, actor reference, selected check or protocol
   profile, per-phase and whole-run deadlines, cleanup policy, and evidence
   destination. Deployment and backend selection is a trusted deployment fact,
-  not a client-controlled provider switch. Secrets are resolved just in time
+  not a client-controlled provider switch. Secrets are resolved at the time of use
   through their existing owning boundary, never carried in the profile.
 - **Scenario behavior.** New behavior checks are an ADR-041 installed plugin
   plus its injected runner, selected by exact version, with namespaced

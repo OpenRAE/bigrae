@@ -11,26 +11,27 @@ import pytest
 from django.core.cache import cache
 from django.utils import timezone
 
-import workspaces.services as workspace_services
 from ctf.enums import ParticipantStatus
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CTFParticipant, DeliveryAttempt
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
+from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = pytest.mark.django_db
 
 
 class _NullPublisher:
-    """A put_metric_data-compatible sink so denial metrics run real logic off the cloud."""
+    """A metric publisher sink so denial metrics run real logic off the cloud."""
 
-    def put_metric_data(self, **kwargs: object) -> None:
+    def publish(self, **kwargs: object) -> None:
         return None
 
 
 @pytest.fixture(autouse=True)
 def _hermetic_metrics(monkeypatch):
     """Keep admission-denial metrics off the real cloud (ADR-019: mock the transport)."""
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: _NullPublisher())
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: _NullPublisher())
 
 
 @pytest.fixture(autouse=True)
@@ -39,10 +40,6 @@ def _clear_rate_cache():
     cache.clear()
     yield
     cache.clear()
-
-
-def _workspace_uuid(user):
-    return str(workspace_services.resolve_personal_workspace(user).workspace_uuid)
 
 
 def _participant(event, email):
@@ -67,7 +64,12 @@ def _campaign(organizer_user, ctf_event, **overrides):
         "body": "Read the rules at [rules](/events/rules).",
     }
     data.update(overrides)
-    return create_campaign(organizer_user, _workspace_uuid(organizer_user), CampaignDraft(**data))
+    return create_campaign(
+        organizer_user,
+        individual_account_uuid(organizer_user),
+        CampaignDraft(**data),
+        parent_type="account",
+    )
 
 
 def test_oversized_audience_is_rejected_before_any_work(organizer_user, ctf_event, settings):
@@ -84,7 +86,8 @@ def test_oversized_audience_is_rejected_before_any_work(organizer_user, ctf_even
 
 
 def test_actor_rate_limit_fails_closed(organizer_user, ctf_event, settings):
-    settings.CTF_COMMUNICATION_RATE_PER_ACTOR = 1
+    # Two draft creations and one release exhaust the shared authoring budget.
+    settings.CTF_COMMUNICATION_RATE_PER_ACTOR = 3
     _participant(ctf_event, "a@test.com")
     first = _campaign(organizer_user, ctf_event)
     second = _campaign(organizer_user, ctf_event, title="Second")
@@ -109,9 +112,9 @@ def test_outstanding_workspace_backlog_is_bounded(organizer_user, ctf_event, set
 
 
 def test_replay_does_not_double_reserve_capacity(organizer_user, ctf_event, settings):
-    # A per-actor budget of 1 admits exactly one genuine release; a replay of the
+    # A budget of 2 admits draft creation and one genuine release; a replay of the
     # SAME occurrence must return the existing intent without consuming budget again.
-    settings.CTF_COMMUNICATION_RATE_PER_ACTOR = 1
+    settings.CTF_COMMUNICATION_RATE_PER_ACTOR = 2
     _participant(ctf_event, "a@test.com")
     campaign = _campaign(organizer_user, ctf_event)
 

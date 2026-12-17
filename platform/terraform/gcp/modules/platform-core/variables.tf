@@ -4,7 +4,7 @@ variable "project_id" {
 }
 
 variable "dynamic_secret_project_id" {
-  description = "Pre-existing deployment-scoped project for dynamic range secrets. May equal project_id only during staged migration."
+  description = "Pre-existing deployment-scoped project for dynamic range secrets. May equal project_id for the supported single-project topology."
   type        = string
 }
 
@@ -94,7 +94,7 @@ variable "gke_master_ipv4_cidr" {
 }
 
 variable "gke_master_authorized_cidrs" {
-  description = "Optional RFC1918 CIDR blocks allowed to reach the private GKE control-plane endpoint from within the VPC / peered networks. The cluster runs with enable_private_endpoint = true and no public control-plane endpoint (ADR-008; docs/architecture/gke-control-plane-access-preflight.md); operator and CI reach the control plane over the IAM-authenticated DNS endpoint, so this list is optional and defaults to empty. Any entries must be RFC1918 (a private endpoint rejects public CIDRs)."
+  description = "Optional RFC1918 CIDR blocks allowed to reach the private GKE control-plane endpoint from within the VPC / peered networks. The cluster runs with enable_private_endpoint = true and no public control-plane endpoint (ADR-008; the #957 architecture preflight); operator and CI reach the control plane over the IAM-authenticated DNS endpoint, so this list is optional and defaults to empty. Any entries must be RFC1918 (a private endpoint rejects public CIDRs)."
   type        = list(string)
   default     = []
 
@@ -123,7 +123,7 @@ variable "gke_master_authorized_cidrs" {
         || (can(regex("^192\\.168\\.", cidr)) && tonumber(regex("/([0-9]+)$", cidr)[0]) >= 16)
       )
     ])
-    error_message = "Every gke_master_authorized_cidrs entry must be a valid RFC1918 IPv4 CIDR with an explicit /N suffix contained within 10.0.0.0/8, 172.16.0.0/12, or 192.168.0.0/16. The control-plane endpoint is private (enable_private_endpoint = true) and reached over Connect Gateway, so public CIDRs are rejected and the list should normally be empty (see ADR-008 and docs/architecture/gke-control-plane-access-preflight.md)."
+    error_message = "Every gke_master_authorized_cidrs entry must be a valid RFC1918 IPv4 CIDR with an explicit /N suffix contained within 10.0.0.0/8, 172.16.0.0/12, or 192.168.0.0/16. The control-plane endpoint is private (enable_private_endpoint = true) and reached over Connect Gateway, so public CIDRs are rejected and the list should normally be empty (see ADR-008 and the #957 architecture preflight)."
   }
 }
 
@@ -193,27 +193,67 @@ variable "access_machine_type" {
 }
 
 variable "web_node_count" {
-  description = "Desired size for the web node pool."
+  description = "Minimum nodes per zone in the web node pool (also used as the initial count)."
   type        = number
   default     = 1
+}
+
+variable "web_max_node_count" {
+  description = "Maximum nodes per zone in the web node pool."
+  type        = number
+  default     = 10
 }
 
 variable "worker_node_count" {
-  description = "Desired size for the worker node pool."
+  description = "Minimum nodes per zone in the workers node pool (also used as the initial count)."
   type        = number
   default     = 1
 }
 
-variable "provisioner_node_count" {
-  description = "Desired size for the provisioner node pool."
+variable "worker_max_node_count" {
+  description = "Maximum nodes per zone in the workers node pool."
   type        = number
-  default     = 1
+  default     = 5
+}
+
+variable "provisioner_node_count" {
+  description = "Minimum nodes per zone in the provisioner node pool (also used as the initial count)."
+  type        = number
+  default     = 2
+}
+
+variable "provisioner_max_node_count" {
+  description = "Maximum nodes per zone in the provisioner node pool."
+  type        = number
+  default     = 5
 }
 
 variable "access_node_count" {
   description = "Desired size for the exclusive access node pool that hosts portal + guacd (#1711)."
   type        = number
   default     = 1
+}
+
+variable "access_node_max_count" {
+  description = "Autoscaling ceiling for the exclusive access node pool."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.access_node_max_count >= var.access_node_count
+    error_message = "access_node_max_count must be greater than or equal to access_node_count."
+  }
+}
+
+variable "shared_service_capacity_profile" {
+  description = "Immutable shared-service event-capacity profile identity."
+  type        = string
+  default     = "gcp-shared-v1-p10"
+
+  validation {
+    condition     = can(regex("^gcp-shared-v[1-9][0-9]*-p(10|30|50|100|200|300|500)$", var.shared_service_capacity_profile))
+    error_message = "shared_service_capacity_profile must be a versioned authored GCP p10/p30/p50/p100/p200/p300/p500 profile."
+  }
 }
 
 variable "cloud_sql_database_version" {
@@ -240,7 +280,7 @@ variable "cloud_sql_availability_type" {
 }
 
 variable "cloud_sql_disk_size_gb" {
-  description = "Cloud SQL disk size in GiB."
+  description = "Minimum Cloud SQL disk size in GiB; provider storage does not shrink."
   type        = number
   default     = 20
 }
@@ -261,6 +301,12 @@ variable "cloud_sql_deletion_protection" {
   description = "Enable Cloud SQL deletion protection on the platform instance. Default true; only set false for intentionally disposable environments (the platform database is durable control-plane state)."
   type        = bool
   default     = true
+}
+
+variable "gcs_force_destroy" {
+  description = "Allow terraform destroy to empty and delete the assets and audit-logs buckets. Default false; the GCP destroy workflow renders this true so teardown can remove the versioned, populated buckets instead of failing on them."
+  type        = bool
+  default     = false
 }
 
 variable "redis_tier" {
@@ -334,6 +380,18 @@ variable "identity_allowed_emails" {
   default     = []
 }
 
+variable "enable_gcs_usage_log_delivery" {
+  description = <<-EOT
+    Grant the Google-managed group cloud-storage-analytics@google.com objectCreator
+    on the audit-logs bucket for GCS usage-log delivery. It names a google.com
+    principal, which a Domain Restricted Sharing org policy
+    (iam.allowedPolicyMemberDomains) forbids; set to false in such projects, where
+    the binding fails with Error 412. Cloud Audit Logs are unaffected.
+  EOT
+  type        = bool
+  default     = true
+}
+
 variable "enable_identity_blocking_function" {
   description = <<-EOT
     Deploy the gen1 beforeCreate blocking function enforcing the sign-up domain
@@ -400,14 +458,7 @@ variable "ctf_content_bucket_name" {
 variable "range_provisioner_ports" {
   description = "TCP ports the platform provisioner is allowed to reach on the range VPC. Used to construct the range-allow-platform-provisioner firewall rule. The range VPC otherwise denies all ingress (ADR-008-R4)."
   type        = list(number)
-  # Provisioner-to-range protocols today: SSH (22) for Linux range VMs and the
-  # Windows DC's setup SSH, RDP (3389) for Windows, Guacamole websocket port
-  # (8080) for remote display when proxied from the platform side, and 2222 —
-  # the Docker-host management sshd port (config.host_mgmt_ssh_port) used by
-  # Polaris range hosts, whose participant container binds host :22 and so
-  # forces the host sshd the provisioner drives onto a dedicated port. Update
-  # the list when a new provisioner protocol is introduced.
-  default = [22, 3389, 8080, 2222]
+  default     = [22, 3389, 8080, 2222]
 
   validation {
     condition     = length(var.range_provisioner_ports) > 0
@@ -585,4 +636,54 @@ variable "messaging_notification_channels" {
   description = "Cloud Monitoring notification channel resource IDs for messaging alerts."
   type        = list(string)
   default     = []
+}
+
+# Shared participant OpenVPN server pool (#2480). Sizing comes from the shared
+# service capacity profile (vpn_pool_* projection).
+variable "openvpn_pool_enabled" {
+  description = "Deploy the shared participant OpenVPN server pool (RANGE_OPENVPN_ENABLED)."
+  type        = bool
+  default     = false
+}
+
+variable "openvpn_pool_subnet_cidr" {
+  description = "Pool subnet in the range VPC; must not overlap any other platform or range network."
+  type        = string
+  default     = "10.49.0.0/24"
+}
+
+variable "openvpn_pool_machine_type" {
+  description = "Pool server machine type (capacity profile)."
+  type        = string
+  default     = "e2-standard-2"
+}
+
+variable "openvpn_pool_min_vms" {
+  description = "Minimum pool servers (capacity profile)."
+  type        = number
+  default     = 2
+}
+
+variable "openvpn_pool_max_vms" {
+  description = "Maximum pool servers (capacity profile)."
+  type        = number
+  default     = 4
+}
+
+variable "openvpn_pool_cpu_target_pct" {
+  description = "Pool autoscaler CPU target in percent (capacity profile)."
+  type        = number
+  default     = 30
+}
+
+variable "range_shared_guest_firewalls" {
+  description = "Use the shared-guest range firewall layout: fixed tag-keyed rules here and one isolation rule per range (GCP_RANGE_SHARED_GUEST_FIREWALLS)."
+  type        = bool
+  default     = false
+}
+
+variable "range_private_google_access" {
+  description = "Private Google Access on range subnets (GCP_RANGE_PRIVATE_GOOGLE_ACCESS). With the shared-guest layout it adds the shared Google API egress rule."
+  type        = bool
+  default     = false
 }

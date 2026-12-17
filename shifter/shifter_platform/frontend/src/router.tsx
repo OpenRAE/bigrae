@@ -6,27 +6,10 @@ import { RaesImageRegistryPage } from "@/features/raes-image-registry/RaesImageR
 import { AuditPage } from "@/features/administer/AuditPage";
 import { CostPage } from "@/features/administer/CostPage";
 import { PlatformSettingsPage } from "@/features/administer/PlatformSettingsPage";
+import { AdaptersPage } from "@/features/administer/AdaptersPage";
 import { platformSettingsPath } from "@/features/administer/routes";
-import { UserDetailPage } from "@/features/administer/UserDetailPage";
-import { UsersListPage } from "@/features/administer/UsersListPage";
-import { ConsoleSlotPage } from "@/features/administer/organization/ConsoleSlotPage";
-import { OrganizationConsoleLayout } from "@/features/administer/organization/OrganizationConsoleLayout";
-import { OrganizationOverviewPage } from "@/features/administer/organization/OrganizationOverviewPage";
-import {
-  OrganizationSettingsDetailPage,
-  OrganizationSettingsPage,
-} from "@/features/administer/organization/OrganizationSettingsPage";
-import { WorkspaceDetailPage } from "@/features/administer/organization/WorkspaceDetailPage";
-import { WorkspaceListPage } from "@/features/administer/organization/WorkspaceListPage";
-import { WorkspaceMembershipPage } from "@/features/administer/organization/WorkspaceMembershipPage";
-import { WorkspaceInvitationsPage } from "@/features/administer/organization/WorkspaceInvitationsPage";
-import { WorkspaceRangeScopingPage } from "@/features/administer/organization/WorkspaceRangeScopingPage";
-import { WorkspaceQuotaPage } from "@/features/administer/organization/WorkspaceQuotaPage";
-import { WorkspaceScopeLayout } from "@/features/administer/organization/WorkspaceScopeLayout";
-import {
-  WORKSPACE_SURFACES,
-  type WorkspaceSurface,
-} from "@/features/administer/organization/surfaces";
+import { AccountAdministrationEntry } from "@/features/administer/accounts/AccountAdministrationPage";
+import { PlatformAdministrationPage } from "@/features/administer/accounts/PlatformAdministrationPage";
 import { ChallengeDetailPage } from "@/features/ctf/ChallengeDetailPage";
 import { ChallengesPage } from "@/features/ctf/ChallengesPage";
 import { AdminDashboardPage } from "@/features/ctf/admin/AdminDashboardPage";
@@ -36,12 +19,16 @@ import { ChallengesAdminPage } from "@/features/ctf/admin/ChallengesAdminPage";
 import { EventDetailPage } from "@/features/ctf/admin/EventDetailPage";
 import { EventFormPage } from "@/features/ctf/admin/EventFormPage";
 import { EventsListPage } from "@/features/ctf/admin/EventsListPage";
+import { EventSubmissionsPage } from "@/features/ctf/admin/EventSubmissionsPage";
 import { MonitoringPage } from "@/features/ctf/admin/MonitoringPage";
+import { CommunicationDetailPage } from "@/features/ctf/admin/communications/CommunicationDetailPage";
+import { CommunicationsPage } from "@/features/ctf/admin/communications/CommunicationsPage";
 import { ParticipantDetailPage } from "@/features/ctf/admin/ParticipantDetailPage";
 import { ParticipantsPage } from "@/features/ctf/admin/ParticipantsPage";
 import { BriefingPage } from "@/features/ctf/BriefingPage";
 import { EventHomePage } from "@/features/ctf/EventHomePage";
 import { HelpPage } from "@/features/ctf/HelpPage";
+import { InboxPage } from "@/features/ctf/inbox/InboxPage";
 import { RangePage } from "@/features/ctf/RangePage";
 import { ScoreboardPage } from "@/features/ctf/ScoreboardPage";
 import { AccountPage } from "@/features/ctf/AccountPage";
@@ -49,19 +36,14 @@ import { CtfWorkspaceLayout } from "@/features/ctf/CtfWorkspaceLayout";
 import { CtfTerminalPage } from "@/features/ctf/CtfTerminalPage";
 import { TeamPage } from "@/features/ctf/TeamPage";
 import { HomePage } from "@/features/home/HomePage";
+import { AccessCredentialsPage } from "@/features/credentials/AccessCredentialsPage";
 import { AgentsPage } from "@/features/mission-control/AgentsPage";
+import { FilesPage } from "@/features/mission-control/FilesPage";
 import { CredentialsPage } from "@/features/mission-control/CredentialsPage";
 import { NgfwDetailPage } from "@/features/mission-control/NgfwDetailPage";
 import { NgfwListPage } from "@/features/mission-control/NgfwListPage";
 import { NgfwWizardPage } from "@/features/mission-control/NgfwWizardPage";
 
-function workspaceSurfaceElement(surface: WorkspaceSurface) {
-  if (surface.key === "membership") return <WorkspaceMembershipPage />;
-  if (surface.key === "invitations") return <WorkspaceInvitationsPage />;
-  if (surface.key === "range-scoping") return <WorkspaceRangeScopingPage />;
-  if (surface.key === "quota") return <WorkspaceQuotaPage />;
-  return <ConsoleSlotPage title={surface.label} />;
-}
 import { RangeDashboardPage } from "@/features/mission-control/RangeDashboardPage";
 import { RangeDetailPage } from "@/features/mission-control/RangeDetailPage";
 import { RangeHistoryPage } from "@/features/mission-control/RangeHistoryPage";
@@ -82,9 +64,9 @@ const missionControlHandle: RouteHandle = { permissionPolicy: "authenticated" };
 const scenarioEditorHandle: RouteHandle = { permissionPolicy: "threat_research" };
 // RAES image registry (#1566) shares the "Author" CMS-authoring gate.
 const raesImageRegistryHandle: RouteHandle = { permissionPolicy: "threat_research" };
-// Administer workspace (#1373) is gated on staff, the same advisory policy the
-// "Administer" nav group and the /api/v1/administer/ endpoints enforce.
-const administerHandle: RouteHandle = { permissionPolicy: "staff" };
+// The Administer shell is authenticated; each child is gated by the exact
+// server-returned policy decision relevant to that surface.
+const administerHandle: RouteHandle = { permissionPolicy: "authenticated" };
 // CTF participant workspace (#1372) is gated on CTF-participant access, the same
 // advisory policy the legacy participant Django views use.
 const ctfHandle: RouteHandle = { permissionPolicy: "ctf_participant" };
@@ -94,6 +76,7 @@ const ctfHandle: RouteHandle = { permissionPolicy: "ctf_participant" };
 // so the more-specific admin paths carry the organizer gate while participant
 // paths keep the participant gate.
 const ctfOrganizerHandle: RouteHandle = { permissionPolicy: "ctf_organizer" };
+const eventStaffHandle: RouteHandle = { permissionPolicy: "authenticated" };
 
 export const router = createBrowserRouter(
   [
@@ -102,6 +85,7 @@ export const router = createBrowserRouter(
       element: <RootLayout />,
       children: [
         { index: true, element: <HomePage /> },
+        { path: "access-credentials", element: <AccessCredentialsPage />, handle: { permissionPolicy: "authenticated" } },
         {
           // The F1 foundation chunk registered only the dashboard; the
           // live-access chunk added the per-instance terminal page; the
@@ -125,12 +109,13 @@ export const router = createBrowserRouter(
             { path: "terminal", element: <TerminalWorkspacePage /> },
             { path: "terminal/:instanceUuid", element: <TerminalWorkspacePage /> },
             { path: "agents", element: <AgentsPage /> },
+            { path: "files", element: <FilesPage /> },
             { path: "ngfw", element: <NgfwListPage /> },
             { path: "ngfw/setup", element: <NgfwWizardPage /> },
             { path: "ngfw/:appId", element: <NgfwDetailPage /> },
             { path: "credentials", element: <CredentialsPage /> },
             // Preserve the stable Django route/bookmark while keeping Platform
-            // Settings owned and staff-gated by the Administer workspace.
+            // Settings owned and policy-gated by the Administer workspace.
             { path: "settings", element: <Navigate to={platformSettingsPath()} replace /> },
           ],
         },
@@ -164,10 +149,15 @@ export const router = createBrowserRouter(
             { path: "terminal", element: <CtfTerminalPage /> },
             { path: "terminal/:instanceUuid", element: <TerminalPage /> },
             { path: "scoreboard", element: <ScoreboardPage /> },
+            // Explicit boards of a team-mode event (#2968). Distinct keys reset
+            // the bracket filter when the user switches boards.
+            { path: "individual-scoreboard", element: <ScoreboardPage key="individual" kind="individual" /> },
+            { path: "team-scoreboard", element: <ScoreboardPage key="team" kind="team" /> },
             { path: "team", element: <TeamPage /> },
             { path: "account", element: <AccountPage /> },
             { path: "help", element: <HelpPage /> },
             { path: "briefing", element: <BriefingPage /> },
+            { path: "inbox", element: <InboxPage /> },
           ],
         },
         {
@@ -198,10 +188,15 @@ export const router = createBrowserRouter(
             { path: "events/:eventId/scoreboard", element: <MonitoringPage defaultTab="scoreboard" /> },
             { path: "events/:eventId/monitoring", element: <MonitoringPage defaultTab="scoreboard" /> },
             { path: "events/:eventId/ranges", element: <MonitoringPage defaultTab="ranges" /> },
+            { path: "events/:eventId/alerts", element: <MonitoringPage defaultTab="alerts" /> },
             { path: "events/:eventId/notifications", element: <MonitoringPage defaultTab="notifications" /> },
             { path: "events/:eventId/analytics", element: <MonitoringPage defaultTab="analytics" /> },
+            // Event staff (for example a judge) can review submissions without the
+            // organizer role; the API authorizes the event grant on each read.
+            { path: "events/:eventId/submissions", element: <EventSubmissionsPage />, handle: eventStaffHandle },
             { path: "events/:eventId/brackets", element: <MonitoringPage defaultTab="scoreboard" /> },
-            { path: "events/:eventId/email-templates", element: <MonitoringPage defaultTab="notifications" /> },
+            { path: "communications", element: <CommunicationsPage /> },
+            { path: "communications/:campaignId", element: <CommunicationDetailPage /> },
           ],
         },
         {
@@ -219,44 +214,16 @@ export const router = createBrowserRouter(
           path: "administer",
           handle: administerHandle,
           children: [
-            { index: true, element: <UsersListPage /> },
-            { path: "users/:id", element: <UserDetailPage /> },
-            { path: "cost", element: <CostPage /> },
-            { path: "settings", element: <PlatformSettingsPage /> },
+            { index: true, element: <PlatformAdministrationPage />, handle: { permissionPolicy: "platform_admin" } },
+            { path: "accounts", element: <AccountAdministrationEntry />, handle: { permissionPolicy: "account_admin" } },
+            { path: "organization/*", element: <Navigate to="/administer/accounts" replace />, handle: { permissionPolicy: "account_admin" } },
+            { path: "cost", element: <CostPage />, handle: { permissionPolicy: "platform_admin" } },
+            { path: "settings", element: <PlatformSettingsPage />, handle: { permissionPolicy: "lease_admin" } },
+            { path: "adapters", element: <AdaptersPage />, handle: { permissionPolicy: "adapter_admin" } },
             // Administrator audit / activity history (#1947, PLAT-240): a
-            // deployment-global, staff-only surface. Top-level (not workspace
+            // deployment-global, policy-gated surface. Top-level (not workspace
             // scoped) because the audit store carries no per-row tenant scope.
-            { path: "audit", element: <AuditPage /> },
-            {
-              // Organization/workspace admin console (#1938, PLAT-231). The shell
-              // owns routing, the switcher, context, and capability-aware nav; the
-              // child surface slots (org settings, workspaces, membership, and
-              // invitations are implemented; later scoped surfaces remain
-              // placeholders owned by PLAT-236–239). The
-              // selected workspace is the public-UUID route param; the host
-              // catch-all already serves /administer/* so deep links resolve.
-              path: "organization",
-              element: <OrganizationConsoleLayout />,
-              children: [
-                { index: true, element: <OrganizationOverviewPage /> },
-                { path: "settings", element: <OrganizationSettingsPage /> },
-                { path: "settings/:organizationUuid", element: <OrganizationSettingsDetailPage /> },
-                { path: "workspaces", element: <WorkspaceListPage /> },
-                {
-                  path: "workspaces/:workspaceUuid",
-                  element: <WorkspaceScopeLayout />,
-                  children: [
-                    { index: true, element: <WorkspaceDetailPage /> },
-                    // Membership (#1941) and invitations (#1942) are real surfaces;
-                    // later scoped slots stay placeholders until PLAT-236–239 land.
-                    ...WORKSPACE_SURFACES.map((surface) => ({
-                      path: surface.key,
-                      element: workspaceSurfaceElement(surface),
-                    })),
-                  ],
-                },
-              ],
-            },
+            { path: "audit", element: <AuditPage />, handle: { permissionPolicy: "audit_admin" } },
           ],
         },
         { path: "*", element: <NotFoundPage /> },

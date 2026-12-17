@@ -1,4 +1,223 @@
+override_data {
+  target = data.aws_ssm_parameters_by_path.range_network
+  values = {
+    names  = ["/shifter/test/range/vpc_id", "/shifter/test/range/vpc_cidr", "/shifter/test/range/private_route_table_id"]
+    values = ["vpc-mock-range", "10.50.0.0/16", "rtb-mock-range"]
+  }
+}
+
+# Portal-stack keys for platform application access (#2466); queue and topic
+# ARNs are built from their stable names, so they need no lookup.
+override_data {
+  target = data.aws_kms_alias.portal_messaging
+  values = {
+    target_key_arn = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-messaging"
+  }
+}
+
+override_data {
+  target = data.aws_kms_alias.portal_storage
+  values = {
+    target_key_arn = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-storage"
+  }
+}
+
+# Canonical secrets owned outside this module (#3032): the RDS-managed master
+# credential, the portal Cognito client, and the portal Secrets Manager key.
+override_data {
+  target = data.aws_db_instance.portal
+  values = {
+    address     = "test-portal-db.example.rds.amazonaws.com"
+    port        = 5432
+    resource_id = "db-MOCKRESOURCEID"
+    master_user_secret = [{
+      secret_arn    = "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock"
+      kms_key_id    = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager"
+      secret_status = "active"
+    }]
+  }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.portal_cognito_secret_arn
+  values = { value = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-cognito" }
+}
+
+override_data {
+  target = data.aws_kms_alias.portal_secrets
+  values = { target_key_arn = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager" }
+}
+
+# Portal Secrets Manager CMK the provisioner encrypts range guest credentials with.
+override_data {
+  target = data.aws_kms_alias.range_credential_secrets
+  values = {
+    target_key_arn = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager"
+  }
+}
+
+# Portal data plane discovered by name for the portal<->EKS peering
+# (portal_network.tf). Under mock_provider these resolve to unknowns, which would
+# break the peering precondition's cidrhost() math and the aws_route for_each, so
+# pin concrete disjoint values (portal 10.0.0.0/16 vs eks 10.42.0.0/16, range 10.50.0.0/16).
+override_data {
+  target = data.aws_vpc.portal
+  values = {
+    id         = "vpc-mock-portal"
+    cidr_block = "10.0.0.0/16"
+  }
+}
+
+override_data {
+  target = data.aws_route_tables.portal_private
+  values = {
+    ids = ["rtb-mock-portal-a", "rtb-mock-portal-b"]
+  }
+}
+
 mock_provider "aws" {}
+
+override_resource {
+  target = aws_iam_role.openfga_rotation
+  values = {
+    arn = "arn:aws:iam::123456789012:role/shifter-test-openfga-rotation"
+  }
+}
+
+override_data {
+  target = module.lambda_code_signing.data.aws_caller_identity.current
+  values = {
+    account_id = "123456789012"
+  }
+}
+
+override_resource {
+  target = module.lambda_code_signing.aws_kms_key.artifacts
+  values = {
+    arn = "arn:aws:kms:us-east-2:123456789012:key/mock-lambda-artifacts"
+  }
+}
+
+override_resource {
+  target = module.lambda_code_signing.aws_signer_signing_profile.lambda
+  values = {
+    name        = "shifter_test_lambda_mock"
+    arn         = "arn:aws:signer:us-east-2:123456789012:/signing-profiles/shifter_test_lambda_mock"
+    version_arn = "arn:aws:signer:us-east-2:123456789012:/signing-profiles/shifter_test_lambda_mock/abcdefghij"
+  }
+}
+
+override_resource {
+  target = module.lambda_code_signing.aws_lambda_code_signing_config.this
+  values = {
+    arn = "arn:aws:lambda:us-east-2:123456789012:code-signing-config:csc-0123456789abcdef0"
+  }
+}
+
+override_resource {
+  target = module.openfga_rotation_package.aws_signer_signing_job.this
+  values = {
+    signed_object = [{ s3 = [{ bucket = "test-lambda-artifacts", key = "signed/openfga-rotation/mock-job.zip" }] }]
+  }
+}
+
+override_resource {
+  target = aws_kms_key.openfga_rotation
+  values = {
+    arn = "arn:aws:kms:us-east-2:123456789012:key/mock-openfga-rotation"
+  }
+}
+
+override_resource {
+  target = aws_sqs_queue.openfga_rotation_dlq
+  values = {
+    arn = "arn:aws:sqs:us-east-2:123456789012:shifter-test-openfga-rotation-dlq"
+  }
+}
+
+override_resource {
+  target = aws_lambda_function.openfga_rotation
+  values = {
+    arn = "arn:aws:lambda:us-east-2:123456789012:function:shifter-test-openfga-rotation"
+  }
+}
+
+override_resource {
+  target = module.platform_secret_rotation.module.rotation_package.aws_signer_signing_job.this
+  values = {
+    signed_object = [{ s3 = [{ bucket = "test-lambda-artifacts", key = "signed/shifter-test-secret-rotation/mock-job.zip" }] }]
+  }
+}
+
+override_resource {
+  target = module.platform_secret_rotation.aws_lambda_function.rotation
+  values = {
+    arn = "arn:aws:lambda:us-east-2:123456789012:function:shifter-test-secret-rotation"
+  }
+}
+
+override_resource {
+  target = module.platform_secret_rotation.aws_iam_role.rotation
+  values = {
+    arn = "arn:aws:iam::123456789012:role/shifter-test-secret-rotation"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.platform["django"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/django"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.platform["guacamole-db"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/guacamole-db"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.platform["guacamole-json-auth"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/guacamole-json-auth"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.openfga_datastore["runtime"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/openfga-runtime-datastore"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.openfga_datastore["admin"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/openfga-admin-datastore"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.openfga_datastore["migrator"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/openfga-migrator-datastore"
+  }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.operator_access_ami
+  values = {
+    value = "ami-0123456789abcdef0"
+  }
+}
+
+override_data {
+  target = data.aws_iam_outbound_web_identity_federation.account
+  values = {
+    issuer_identifier = "https://11111111-2222-3333-4444-555555555555.tokens.sts.global.api.aws"
+  }
+}
 
 override_resource {
   target = aws_iam_role.cluster
@@ -112,8 +331,9 @@ override_resource {
 override_resource {
   target = aws_eks_cluster.this
   values = {
-    arn      = "arn:aws:eks:us-east-2:123456789012:cluster/shifter-test"
-    endpoint = "https://example.test"
+    arn                       = "arn:aws:eks:us-east-2:123456789012:cluster/shifter-test"
+    endpoint                  = "https://example.test"
+    kubernetes_network_config = { service_ipv4_cidr = "172.20.0.0/16" }
     certificate_authority = [{
       data = "dGVzdA=="
     }]
@@ -133,20 +353,36 @@ override_resource {
   }
 }
 
+override_resource {
+  target = aws_eks_node_group.runtime_plugins[0]
+  values = {
+    resources = [{ autoscaling_groups = [{ name = "eks-shifter-test-plugins-asg" }] }]
+  }
+}
+
+override_resource {
+  target = aws_launch_template.runtime_plugins[0]
+  values = {
+    id             = "lt-22222222222222222"
+    latest_version = 1
+  }
+}
+
 variables {
-  environment              = "test"
-  aws_region               = "us-east-2"
-  cluster_name             = "shifter-test"
-  deployment_role_arn      = "arn:aws:iam::123456789012:role/shifter-test-deploy"
-  permissions_boundary_arn = "arn:aws:iam::123456789012:policy/shifter-test-ci-role-boundary"
-  vpc_cidr                 = "10.42.0.0/16"
-  availability_zones       = ["us-east-2a", "us-east-2b"]
-  private_subnet_cidrs     = ["10.42.0.0/20", "10.42.16.0/20"]
-  public_subnet_cidrs      = ["10.42.128.0/24", "10.42.129.0/24"]
-  kubernetes_version       = "1.31"
-  domain_name              = "shifter.test.example.com"
-  oidc_thumbprints         = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
-  node_instance_types      = ["m7i.large"]
+  environment               = "test"
+  aws_region                = "us-east-2"
+  cluster_name              = "shifter-test"
+  deployment_role_arn       = "arn:aws:iam::123456789012:role/shifter-test-deploy"
+  permissions_boundary_arn  = "arn:aws:iam::123456789012:policy/shifter-test-ci-role-boundary"
+  vpc_cidr                  = "10.42.0.0/16"
+  access_log_retention_days = 30
+  availability_zones        = ["us-east-2a", "us-east-2b"]
+  private_subnet_cidrs      = ["10.42.0.0/20", "10.42.16.0/20"]
+  public_subnet_cidrs       = ["10.42.128.0/24", "10.42.129.0/24"]
+  kubernetes_version        = "1.31"
+  domain_name               = "shifter.test.example.com"
+  oidc_thumbprints          = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+  node_instance_types       = ["m7i.large"]
   addon_versions = {
     vpc_cni           = "v1.22.4-eksbuild.3"
     ebs_csi           = "v1.63.1-eksbuild.1"
@@ -166,9 +402,51 @@ variables {
       service_account = "aws-load-balancer-controller"
     }
     portal = {
-      namespace       = "shifter-platform"
-      service_account = "shifter-portal"
-      policy_arns     = ["arn:aws:iam::123456789012:policy/shifter-test-portal"]
+      namespace                     = "shifter-platform"
+      service_account               = "shifter-portal"
+      policy_arns                   = ["arn:aws:iam::123456789012:policy/shifter-test-portal"]
+      range_participant_secret_read = true
+      platform_application_access   = true
+      secret_names                  = ["django", "guacamole-json-auth"]
+      rds_iam_db_user               = "portal_web"
+      cognito_admin_get_user        = true
+    }
+    guacamoleClient = {
+      namespace             = "shifter-platform"
+      service_account       = "guacamole-client"
+      web_identity_audience = "https://shifter.test.example.com/guacamole-control"
+    }
+    policyCredentialRefresh = {
+      namespace                      = "shifter-platform"
+      service_account                = "openfga-credential-refresh"
+      openfga_datastore_secrets_read = true
+    }
+    guacamoleProvisioner = {
+      namespace                      = "shifter-platform"
+      service_account                = "guacamole-db-provisioner"
+      secret_names                   = ["database", "guacamole-db"]
+      openfga_datastore_secrets_read = true
+    }
+    workers = {
+      namespace                   = "shifter-platform"
+      service_account             = "shifter-workers"
+      platform_application_access = true
+      cognito_admin_get_user      = true
+    }
+    artifactAcquirer = {
+      namespace                    = "shifter-acquisition"
+      service_account              = "artifact-acquirer"
+      feature_artifact_store_write = true
+    }
+    nodePoolLabeler = {
+      namespace         = "shifter-platform"
+      service_account   = "node-pool-labeler"
+      node_pool_labeler = true
+    }
+    migrator = {
+      namespace                   = "shifter-platform"
+      service_account             = "migrator"
+      feature_artifact_store_read = true
     }
     provisionerLauncher = {
       namespace       = "shifter-platform"
@@ -191,10 +469,17 @@ variables {
       policy_arns     = ["arn:aws:iam::aws:policy/service-role/AmazonEFSCSIDriverPolicy"]
     }
   }
+  storage_bucket_name      = "test-storage-bucket"
+  openfga_rotation_package = "tests/fixtures/openfga-rotation.zip"
+  cognito_user_pool_arn    = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Synthetic1"
   secret_names = [
-    "database",
     "django",
+    "guacamole-db",
+    "guacamole-json-auth",
   ]
+  # Validate the runtime-plugin sandbox pool contract; the trusted node-pool
+  # labeler applies its restricted pool label (#2526).
+  enable_runtime_plugins = true
   tags = {
     Environment = "test"
     Project     = "shifter"
@@ -203,6 +488,51 @@ variables {
 
 run "security_contract" {
   command = apply
+
+  assert {
+    condition = (
+      aws_eks_node_group.runtime_plugins[0].ami_type == "AL2023_x86_64_STANDARD" &&
+      length(coalesce(aws_eks_node_group.runtime_plugins[0].labels, {})) == 0 &&
+      aws_eks_node_group.runtime_plugins[0].node_role_arn == aws_iam_role.runtime_plugin_node[0].arn &&
+      aws_iam_role.runtime_plugin_node[0].arn != aws_iam_role.node.arn &&
+      one(aws_eks_node_group.runtime_plugins[0].taint).key == "shifter.dev/runtime-plugin" &&
+      one(aws_eks_node_group.runtime_plugins[0].taint).effect == "NO_SCHEDULE" &&
+      aws_eks_node_group.runtime_plugins[0].scaling_config[0].min_size == 1
+    )
+    error_message = "Tenant runtime plugins require a warm, exclusive AL2023 sandbox pool with its own node role and no kubelet-set labels."
+  }
+
+  assert {
+    condition = (
+      keys(aws_iam_role_policy.workload_node_pool_labeler) == ["nodePoolLabeler"] &&
+      jsondecode(aws_iam_role_policy.workload_node_pool_labeler["nodePoolLabeler"].policy).Statement[0].Action == ["ec2:DescribeInstances"] &&
+      length(jsondecode(aws_iam_role_policy.workload_node_pool_labeler["nodePoolLabeler"].policy).Statement) == 1 &&
+      !contains(keys(aws_iam_role_policy.workload_platform_application), "nodePoolLabeler") &&
+      !contains(keys(aws_iam_role_policy.workload_rds_iam), "nodePoolLabeler") &&
+      output.runtime_plugin_node_group_asg == "eks-shifter-test-plugins-asg"
+    )
+    error_message = "The node-pool labeler may only read node instances."
+  }
+
+  assert {
+    condition = (
+      aws_launch_template.runtime_plugins[0].metadata_options[0].http_tokens == "required" &&
+      aws_launch_template.runtime_plugins[0].metadata_options[0].http_put_response_hop_limit == 1 &&
+      aws_launch_template.runtime_plugins[0].block_device_mappings[0].ebs[0].encrypted
+    )
+    error_message = "Sandbox node storage and metadata must preserve the hardened node boundary."
+  }
+
+  assert {
+    condition = (
+      strcontains(base64decode(aws_launch_template.runtime_plugins[0].user_data), "sha512sum --check --status") &&
+      strcontains(base64decode(aws_launch_template.runtime_plugins[0].user_data), "release/20260914.0/") &&
+      strcontains(base64decode(aws_launch_template.runtime_plugins[0].user_data), "io.containerd.runsc.v1") &&
+      strcontains(base64decode(aws_launch_template.runtime_plugins[0].user_data), "node.eks.aws/v1alpha1")
+    )
+    error_message = "Node bootstrap must verify the pinned gVisor archive and configure the runtime through nodeadm."
+  }
+
 
   assert {
     condition     = aws_eks_cluster.this.vpc_config[0].endpoint_private_access && !aws_eks_cluster.this.vpc_config[0].endpoint_public_access
@@ -297,6 +627,91 @@ run "security_contract" {
     error_message = "The provisioner IRSA role must bind the exact shifter-jobs/provisioner subject."
   }
 
+  # Only identities that opt in may read range participant-delivery credentials.
+  assert {
+    condition     = keys(aws_iam_role_policy.workload_range_participant_secrets) == ["portal"]
+    error_message = "Range participant-secret read must be granted only to identities that opt in (the portal)."
+  }
+
+  # GCP parity: participant-delivery kinds only. Provisioner management keys, host
+  # identities and directory admin material must never be readable by the portal.
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.workload_range_participant_secrets["portal"].policy).Statement[0].Resource == [
+        "arn:aws:secretsmanager:us-east-2:${data.aws_caller_identity.current.account_id}:secret:shifter/test/range/*/raes/account-key/*",
+        "arn:aws:secretsmanager:us-east-2:${data.aws_caller_identity.current.account_id}:secret:shifter/test/range/*/raes/account-password/*",
+        "arn:aws:secretsmanager:us-east-2:${data.aws_caller_identity.current.account_id}:secret:shifter/test/range/*/raes/domain-account/*",
+      ] &&
+      alltrue([
+        for kind in ["host-ssh", "host-identity", "domain-dsrm", "domain-authority"] :
+        !strcontains(aws_iam_role_policy.workload_range_participant_secrets["portal"].policy, "/raes/${kind}/")
+      ])
+    )
+    error_message = "The portal may read only participant-delivery range secrets, never host-management or directory-admin secrets."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.workload_range_participant_secrets["portal"].policy).Statement[1].Resource == "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager" &&
+      jsondecode(aws_iam_role_policy.workload_range_participant_secrets["portal"].policy).Statement[1].Condition.StringEquals["kms:ViaService"] == "secretsmanager.us-east-2.amazonaws.com" &&
+      jsondecode(aws_iam_role_policy.workload_range_participant_secrets["portal"].policy).Statement[1].Condition.StringLike["kms:EncryptionContext:SecretARN"] == jsondecode(aws_iam_role_policy.workload_range_participant_secrets["portal"].policy).Statement[0].Resource
+    )
+    error_message = "Range-credential Decrypt must be confined to the key the provisioner encrypts with, via Secrets Manager, for exactly the participant-delivery secret ARNs."
+  }
+
+  # Platform application access (#2466): only opted-in Django identities, exact
+  # portal-stack resources, KMS confined by service, metrics by namespace.
+  assert {
+    condition     = toset(keys(aws_iam_role_policy.workload_platform_application)) == toset(["portal", "workers"])
+    error_message = "Platform application access must be granted only to identities that opt in."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[0].Resource == ["arn:aws:sqs:us-east-2:${data.aws_caller_identity.current.account_id}:test-portal-cms-tasks", "arn:aws:sqs:us-east-2:${data.aws_caller_identity.current.account_id}:test-portal-engine-tasks", "arn:aws:sqs:us-east-2:${data.aws_caller_identity.current.account_id}:test-portal-mc-tasks"] &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[1].Resource == "arn:aws:sns:us-east-2:${data.aws_caller_identity.current.account_id}:test-portal-range-events" &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[2].Resource == "arn:aws:kms:us-east-2:123456789012:key/mock-portal-messaging" &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[2].Condition.StringEquals["kms:ViaService"] == ["sqs.us-east-2.amazonaws.com", "sns.us-east-2.amazonaws.com"] &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[3].Resource == "arn:aws:s3:::test-storage-bucket/*" &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[4].Resource == "arn:aws:s3:::test-storage-bucket" &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[5].Resource == "arn:aws:kms:us-east-2:123456789012:key/mock-portal-storage" &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[5].Condition.StringEquals["kms:ViaService"] == "s3.us-east-2.amazonaws.com" &&
+      jsondecode(aws_iam_role_policy.workload_platform_application["workers"].policy).Statement[6].Condition.StringEquals["cloudwatch:namespace"] == ["Shifter/PortalCapacity", "Shifter/WarmPool", "Shifter/CtfCommunication"]
+    )
+    error_message = "Platform application access must target exactly the portal-stack queues, topic, storage bucket and their keys, and the application metric namespaces."
+  }
+
+  # Isolated acquisition Job (#2463): only the opted-in identity, object get/put
+  # under the delivery prefix only (no list, no delete), storage key via S3 only.
+  assert {
+    condition = (
+      keys(aws_iam_role_policy.workload_feature_artifact_store) == ["artifactAcquirer"] &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store["artifactAcquirer"].policy).Statement[0].Action == ["s3:PutObject"] &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store["artifactAcquirer"].policy).Statement[0].Resource == "arn:aws:s3:::test-storage-bucket/raes/content-delivery/*" &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store["artifactAcquirer"].policy).Statement[1].Resource == "arn:aws:kms:us-east-2:123456789012:key/mock-portal-storage" &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store["artifactAcquirer"].policy).Statement[1].Condition.StringEquals["kms:ViaService"] == "s3.us-east-2.amazonaws.com" &&
+      !contains(keys(aws_iam_role_policy.workload_platform_application), "artifactAcquirer") &&
+      !contains(keys(aws_iam_role_policy.workload_rds_iam), "artifactAcquirer")
+    )
+    error_message = "The acquisition Job may only put objects under the delivery prefix, with no database or platform application access."
+  }
+
+  # Deploy content bootstrap checks inventoried artifacts exist: HEAD (s3:GetObject)
+  # under the delivery prefix plus ListBucket for 404s, and no storage-key KMS grant.
+  assert {
+    condition = (
+      keys(aws_iam_role_policy.workload_feature_artifact_store_read) == ["migrator"] &&
+      length(jsondecode(aws_iam_role_policy.workload_feature_artifact_store_read["migrator"].policy).Statement) == 2 &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store_read["migrator"].policy).Statement[0].Action == ["s3:GetObject"] &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store_read["migrator"].policy).Statement[0].Resource == "arn:aws:s3:::test-storage-bucket/raes/content-delivery/*" &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store_read["migrator"].policy).Statement[1].Action == ["s3:ListBucket"] &&
+      jsondecode(aws_iam_role_policy.workload_feature_artifact_store_read["migrator"].policy).Statement[1].Resource == "arn:aws:s3:::test-storage-bucket" &&
+      !contains(keys(aws_iam_role_policy.workload_feature_artifact_store), "migrator") &&
+      !contains(keys(aws_iam_role_policy.workload_platform_application), "migrator")
+    )
+    error_message = "The migrator may only check object existence under the delivery prefix, without decrypt or write access."
+  }
+
   assert {
     condition     = strcontains(aws_iam_role.workload["provisionerLauncher"].assume_role_policy, "system:serviceaccount:shifter-platform:provisioner-launcher")
     error_message = "The provisioner-launcher IRSA role must bind the exact shifter-platform/provisioner-launcher subject."
@@ -315,10 +730,16 @@ run "security_contract" {
   }
 
   # The VPC CNI network-policy agent must be enabled so the chart's default-deny
-  # NetworkPolicies are actually enforced on EKS, not merely rendered.
+  # NetworkPolicies are actually enforced on EKS, not merely rendered. Mode is
+  # "standard", not "strict": standard enforces every policy that selects a pod
+  # (the chart's shifter-namespace default-deny applies in full) while leaving
+  # unselected kube-system pods (coredns, CSI) reachable. strict default-denies
+  # ALL pod traffic until an allow-policy exists, which severs coredns/CSI from
+  # the API server and DNS cluster-wide. GKE Dataplane V2 parity likewise
+  # default-allows pods no policy selects.
   assert {
-    condition     = strcontains(aws_eks_addon.vpc_cni.configuration_values, "enableNetworkPolicy") && strcontains(aws_eks_addon.vpc_cni.configuration_values, "NETWORK_POLICY_ENFORCING_MODE") && strcontains(aws_eks_addon.vpc_cni.configuration_values, "strict")
-    error_message = "The vpc-cni add-on must enable the NetworkPolicy agent in strict startup mode."
+    condition     = strcontains(aws_eks_addon.vpc_cni.configuration_values, "enableNetworkPolicy") && strcontains(aws_eks_addon.vpc_cni.configuration_values, "NETWORK_POLICY_ENFORCING_MODE") && strcontains(aws_eks_addon.vpc_cni.configuration_values, "standard")
+    error_message = "The vpc-cni add-on must enable the NetworkPolicy agent in standard enforcement mode."
   }
 
   assert {
@@ -341,6 +762,17 @@ run "security_contract" {
   assert {
     condition     = aws_iam_role_policy.load_balancer_controller.role == aws_iam_role.workload["ingress"].id
     error_message = "The module-owned Load Balancer Controller policy must attach only to the exact ingress IRSA role."
+  }
+
+  # IP targets sit in the EKS-managed cluster security group; it carries the
+  # exact cluster ownership tag so the controller's tag-scoped rule edits reach it.
+  assert {
+    condition = (
+      aws_ec2_tag.cluster_security_group_lb_controller.resource_id == aws_eks_cluster.this.vpc_config[0].cluster_security_group_id &&
+      aws_ec2_tag.cluster_security_group_lb_controller.key == "elbv2.k8s.aws/cluster" &&
+      aws_ec2_tag.cluster_security_group_lb_controller.value == var.cluster_name
+    )
+    error_message = "The EKS cluster security group must carry the Load Balancer Controller's exact cluster ownership tag."
   }
 
   # EBS/EFS CSI drivers are installed as managed add-ons bound to their own
@@ -390,5 +822,315 @@ run "security_contract" {
   assert {
     condition     = aws_wafv2_web_acl_logging_configuration.ingress.resource_arn == aws_wafv2_web_acl.ingress.arn
     error_message = "The ingress WAF must publish request logs."
+  }
+}
+
+
+run "private_route_tables" {
+  command = apply
+  assert {
+    condition = alltrue([for table in aws_route_table.private :
+      length([for route in table.route : route if route.cidr_block == "10.50.0.0/16" && route.vpc_peering_connection_id == aws_vpc_peering_connection.range.id]) == 1
+    ])
+    error_message = "Every private EKS route table must return admitted guest traffic over the owned direct peering."
+  }
+  assert {
+    condition = alltrue([for table in aws_route_table.private :
+      length([for route in table.route : route if route.cidr_block == data.aws_vpc.portal.cidr_block && route.vpc_peering_connection_id == aws_vpc_peering_connection.portal.id]) == 1
+    ])
+    error_message = "Every private EKS route table must reach the portal data plane (RDS/Redis) over the portal peering."
+  }
+  assert {
+    condition = alltrue(flatten([for table in aws_route_table.private : [
+      for route in table.route :
+      (route.vpc_peering_connection_id == null || route.vpc_peering_connection_id == "") || route.cidr_block == "10.50.0.0/16" || route.cidr_block == data.aws_vpc.portal.cidr_block
+    ]]))
+    error_message = "Peering routes must stay bounded to the range + portal CIDRs; the default route uses NAT."
+  }
+}
+
+run "private_ecr_image_pull_has_registry_endpoints" {
+  command = apply
+
+  assert {
+    condition = toset([
+      for service, endpoint in aws_vpc_endpoint.interface : service
+      if endpoint.vpc_id == aws_vpc.this.id
+      && endpoint.private_dns_enabled
+      && endpoint.vpc_endpoint_type == "Interface"
+      && endpoint.security_group_ids == toset([aws_security_group.interface_endpoints.id])
+      && endpoint.subnet_ids == toset([for subnet in aws_subnet.private : subnet.id])
+      && endpoint.service_name == "com.amazonaws.${var.aws_region}.${service}"
+      && contains(["ecr.api", "ecr.dkr"], service)
+    ]) == toset(["ecr.api", "ecr.dkr"])
+    error_message = "Private nodes need regional ECR API and registry endpoints with private DNS in the EKS VPC."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_endpoint.s3.vpc_endpoint_type == "Gateway" &&
+      aws_vpc_endpoint.s3.route_table_ids == toset([for table in aws_route_table.private : table.id]) &&
+      aws_vpc_security_group_egress_rule.primary_s3.prefix_list_id == aws_vpc_endpoint.s3.prefix_list_id &&
+      aws_vpc_security_group_egress_rule.primary_s3.security_group_id == aws_eks_cluster.this.vpc_config[0].cluster_security_group_id &&
+      aws_vpc_security_group_egress_rule.primary_s3.from_port == 443 &&
+      aws_vpc_security_group_egress_rule.primary_s3.to_port == 443
+    )
+    error_message = "ECR layers need an S3 gateway route and scoped HTTPS egress from the primary group."
+  }
+}
+
+run "range_management_routes" {
+  command = apply
+  assert {
+    condition     = length(aws_route.range_to_management) == 2 && aws_vpc_peering_connection.range.peer_vpc_id == "vpc-mock-range"
+    error_message = "Native guest management must reach every private EKS subnet over the range peering."
+  }
+}
+
+run "native_identity_contract" {
+  command = apply
+  variables {
+    openfga_rotation_schedule = true
+  }
+
+  assert {
+    condition = (
+      aws_secretsmanager_secret_rotation.django.secret_id == aws_secretsmanager_secret.platform["django"].id &&
+      aws_secretsmanager_secret_rotation.guacamole_json_auth.secret_id == aws_secretsmanager_secret.platform["guacamole-json-auth"].id &&
+      one(aws_secretsmanager_secret_rotation.django.rotation_rules).automatically_after_days == 30 &&
+      one(aws_secretsmanager_secret_rotation.guacamole_json_auth.rotation_rules).automatically_after_days == 30 &&
+      aws_secretsmanager_secret_rotation.django.rotation_lambda_arn == module.platform_secret_rotation.function_arn
+    )
+    error_message = "The Django keys and the Guacamole JSON-auth key rotate every 30 days with their fixed strategies (#3032)."
+  }
+
+  assert {
+    condition = (
+      !contains(keys(output.secret_arns), "redis") &&
+      output.secret_arns["database"] == "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock" &&
+      output.secret_arns["cognito"] == "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-cognito"
+    )
+    error_message = "Workloads read the canonical RDS master and Cognito secrets; no copy exists (#3032)."
+  }
+
+  assert {
+    condition = (
+      !contains(jsondecode(aws_iam_role_policy.workload_secrets["portal"].policy).Statement[0].Resource, "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock") &&
+      !contains(jsondecode(aws_iam_role_policy.workload_secrets["portal"].policy).Statement[0].Resource, aws_secretsmanager_secret.platform["guacamole-db"].arn) &&
+      endswith(jsondecode(aws_iam_role_policy.workload_rds_iam["portal"].policy).Statement[0].Resource, "/portal_web")
+    )
+    error_message = "The portal must connect as its own RDS IAM login and must not read master or Guacamole database credentials."
+  }
+
+  assert {
+    condition = (
+      toset(keys(aws_iam_role_policy.workload_openfga_secret)) == toset(["guacamoleProvisioner", "policyCredentialRefresh"]) &&
+      toset(jsondecode(aws_iam_role_policy.workload_openfga_secret["policyCredentialRefresh"].policy).Statement[0].Resource) == toset([
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/openfga-runtime-datastore",
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/openfga-admin-datastore",
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/openfga-migrator-datastore",
+      ]) &&
+      jsondecode(aws_iam_role_policy.workload_openfga_secret["policyCredentialRefresh"].policy).Statement[0].Action == ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
+    )
+    error_message = "Only the provisioning Job and the credential refresh may read the OpenFGA datastore secrets, read-only."
+  }
+
+  assert {
+    condition = (
+      keys(aws_iam_role_policy.workload_web_identity) == ["guacamoleClient"] &&
+      jsondecode(aws_iam_role_policy.workload_web_identity["guacamoleClient"].policy).Statement[0].Action == "sts:GetWebIdentityToken" &&
+      jsondecode(aws_iam_role_policy.workload_web_identity["guacamoleClient"].policy).Statement[0].Condition.StringEquals["sts:IdentityTokenAudience"] == "https://shifter.test.example.com/guacamole-control" &&
+      jsondecode(aws_iam_role_policy.workload_web_identity["guacamoleClient"].policy).Statement[0].Condition.StringEquals["sts:SigningAlgorithm"] == "ES384" &&
+      jsondecode(aws_iam_role_policy.workload_web_identity["guacamoleClient"].policy).Statement[0].Condition.NumericLessThanEquals["sts:DurationSeconds"] == 900
+    )
+    error_message = "Only the gateway may mint STS web identity tokens, for one audience, ES384 and at most 900 seconds."
+  }
+
+  assert {
+    condition = (
+      keys(aws_iam_role_policy.workload_cognito_admin_get_user) == ["portal", "workers"] &&
+      alltrue([
+        for identity in ["portal", "workers"] :
+        jsondecode(aws_iam_role_policy.workload_cognito_admin_get_user[identity].policy).Statement[0].Action == "cognito-idp:AdminGetUser" &&
+        jsondecode(aws_iam_role_policy.workload_cognito_admin_get_user[identity].policy).Statement[0].Resource == "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Synthetic1"
+      ])
+    )
+    error_message = "Only identities that recheck sessions may read Cognito user state, with AdminGetUser on one user pool."
+  }
+
+  assert {
+    condition = alltrue([
+      for rotation in [
+        aws_secretsmanager_secret_rotation.openfga_runtime[0],
+        aws_secretsmanager_secret_rotation.openfga_admin[0],
+        aws_secretsmanager_secret_rotation.openfga_migrator[0],
+        aws_secretsmanager_secret_rotation.guacamole_db[0],
+      ] :
+      rotation.rotate_immediately == false && one(rotation.rotation_rules).automatically_after_days == 30
+    ]) && output.openfga_rotation_scheduled && aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.ROTATION_STRATEGY == "alternating" && aws_iam_role.openfga_rotation.permissions_boundary == var.permissions_boundary_arn
+    error_message = "OpenFGA logins rotate every 30 days, after provisioning, through the bounded in-repo function."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.ROTATION_LOGINS) == {
+        (aws_secretsmanager_secret.openfga_datastore["runtime"].arn) = "openfga_runtime"
+        (aws_secretsmanager_secret.openfga_datastore["admin"].arn)   = "openfga_admin"
+        (aws_secretsmanager_secret.platform["guacamole-db"].arn)     = "guacamole_admin"
+      } &&
+      jsondecode(aws_lambda_function.openfga_rotation["single"].environment[0].variables.ROTATION_LOGINS) == {
+        (aws_secretsmanager_secret.openfga_datastore["migrator"].arn) = "openfga_migrator"
+      } &&
+      aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.MASTER_SECRET_ARN == "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock" &&
+      !contains(keys(aws_lambda_function.openfga_rotation["single"].environment[0].variables), "MASTER_SECRET_ARN")
+    )
+    error_message = "Configuration binds each rotated secret to its own login; only the alternating function names the master secret."
+  }
+
+  assert {
+    condition = alltrue([
+      for strategy in ["alternating", "single"] :
+      aws_lambda_function.openfga_rotation[strategy].kms_key_arn == aws_kms_key.openfga_rotation.arn &&
+      aws_lambda_function.openfga_rotation[strategy].reserved_concurrent_executions == 10 &&
+      one(aws_lambda_function.openfga_rotation[strategy].tracing_config).mode == "Active" &&
+      one(aws_lambda_function.openfga_rotation[strategy].dead_letter_config).target_arn == aws_sqs_queue.openfga_rotation_dlq.arn &&
+      aws_lambda_function.openfga_rotation[strategy].s3_key == "signed/openfga-rotation/mock-job.zip" &&
+      aws_lambda_function.openfga_rotation[strategy].code_signing_config_arn == "arn:aws:lambda:us-east-2:123456789012:code-signing-config:csc-0123456789abcdef0"
+    ]) && aws_sqs_queue.openfga_rotation_dlq.kms_master_key_id == aws_kms_key.openfga_rotation.arn && aws_kms_key.openfga_rotation.enable_key_rotation
+    error_message = "Rotation functions deploy only signed code, encrypt their environment with a rotating CMK, trace, cap concurrency and keep failed invocations in an encrypted queue."
+  }
+
+  assert {
+    condition = (
+      aws_instance.operator_access.associate_public_ip_address == false &&
+      aws_instance.operator_access.metadata_options[0].http_tokens == "required" &&
+      aws_instance.operator_access.root_block_device[0].encrypted == true &&
+      aws_instance.operator_access.tags["shifter:operator-access"] == "test" &&
+      length(aws_security_group.operator_access.ingress) == 0 &&
+      aws_iam_role_policy_attachment.operator_access_ssm.policy_arn == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+    )
+    error_message = "The operator access node must have no public address or inbound rule, IMDSv2 and only the Session Manager core policy."
+  }
+
+  assert {
+    condition = alltrue([
+      for group in [aws_security_group.operator_access, aws_security_group.openfga_rotation] :
+      alltrue([for rule in group.egress : !contains(coalesce(rule.cidr_blocks, []), "0.0.0.0/0")])
+    ])
+    error_message = "Management helpers must not send traffic to the internet (#2566)."
+  }
+
+  assert {
+    condition = alltrue([
+      for group in [aws_security_group.operator_access, aws_security_group.openfga_rotation] :
+      anytrue([
+        for rule in group.egress :
+        rule.from_port == 443 && rule.to_port == 443 && rule.protocol == "tcp" &&
+        contains(coalesce(rule.security_groups, []), aws_security_group.interface_endpoints.id)
+      ])
+    ])
+    error_message = "Management helpers reach AWS APIs only through the VPC interface endpoints."
+  }
+
+  assert {
+    condition = (
+      toset(keys(aws_vpc_endpoint.interface)) == toset(["ec2messages", "ecr.api", "ecr.dkr", "secretsmanager", "ssm", "ssmmessages"]) &&
+      alltrue([
+        for endpoint in aws_vpc_endpoint.interface :
+        endpoint.vpc_endpoint_type == "Interface" && endpoint.private_dns_enabled &&
+        contains(endpoint.security_group_ids, aws_security_group.interface_endpoints.id) && length(endpoint.security_group_ids) == 1
+      ]) &&
+      anytrue([
+        for rule in aws_security_group.interface_endpoints.ingress :
+        rule.from_port == 443 && rule.to_port == 443 && tolist(rule.cidr_blocks) == tolist(["10.42.0.0/16"])
+      ])
+    )
+    error_message = "The EKS VPC has private-DNS interface endpoints for Secrets Manager and Session Manager, open to the VPC on HTTPS."
+  }
+
+  assert {
+    condition = (
+      module.lambda_code_signing.signing.bucket != "" &&
+      contains(module.s3_access_logs.source_bucket_names, module.lambda_code_signing.signing.bucket)
+    )
+    error_message = "The Lambda artifact bucket sends S3 server access logs to this root's destination."
+  }
+}
+
+run "rotation_schedules_wait_for_the_logins" {
+  command = plan
+
+  # A first install passes false until the provisioning Jobs create the logins.
+  variables {
+    openfga_rotation_schedule = false
+  }
+  assert {
+    condition = (
+      length(aws_secretsmanager_secret_rotation.openfga_runtime) == 0 &&
+      length(aws_secretsmanager_secret_rotation.openfga_admin) == 0 &&
+      length(aws_secretsmanager_secret_rotation.openfga_migrator) == 0 &&
+      length(aws_secretsmanager_secret_rotation.guacamole_db) == 0 &&
+      output.openfga_rotation_scheduled == false
+    )
+    error_message = "Without the deploy's go-ahead no rotation schedule exists, because creating one tests the login at once."
+  }
+}
+
+run "channels_follow_an_in_memory_portal" {
+  command = plan
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_channel_layer_backend
+    values = { value = "in_memory" }
+  }
+
+  assert {
+    condition     = output.channel_runtime_env == { CHANNEL_LAYER_BACKEND = "in_memory" }
+    error_message = "Without a portal Redis layer the EKS runtime env names only the in-memory posture and no Redis host."
+  }
+}
+
+run "channels_follow_a_redis_portal" {
+  command = apply
+
+  variables {
+    secret_names = ["django", "guacamole-db", "guacamole-json-auth"]
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_channel_layer_backend
+    values = { value = "redis" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_redis_endpoint
+    values = { value = "test-portal-redis.example.cache.amazonaws.com" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_redis_secret_arn
+    values = { value = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-redis-auth" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_redis_tls
+    values = { value = "true" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_redis_ca_mode
+    values = { value = "system" }
+  }
+
+  assert {
+    condition = (
+      output.channel_runtime_env["CHANNEL_LAYER_BACKEND"] == "redis" &&
+      output.channel_runtime_env["REDIS_HOST"] == "test-portal-redis.example.cache.amazonaws.com" &&
+      output.channel_runtime_env["REDIS_PORT"] == "6379" &&
+      output.channel_runtime_env["REDIS_TLS"] == "true" &&
+      output.channel_runtime_env["REDIS_CA_MODE"] == "system" &&
+      output.channel_runtime_env["REDIS_SECRET_ID"] == "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-redis-auth"
+    )
+    error_message = "A Redis portal gives every EKS pod the shared TLS channel layer and only a secret reference for its AUTH token."
   }
 }

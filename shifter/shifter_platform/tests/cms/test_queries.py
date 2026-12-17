@@ -2,7 +2,7 @@
 
 Covers get_range_target_instances, which selects the instances shown on the
 CTF participant range page. Explicit scenario ``participant_access`` bindings
-are authoritative: POLARIS exposes the Kali workstation, not the DC. A
+are authoritative: EXAMPLE exposes the Kali workstation, not the DC. A
 single-seat lab that provisions only an attacker-tagged seat must still show it.
 
 The selector reads the user's ready range from the engine, so these exercise
@@ -13,13 +13,10 @@ each case seeds an engine ``Range`` and asserts what the selector returns.
 from datetime import timedelta
 from uuid import uuid4
 
-import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from cms.services import get_range_target_instances
-
-User = get_user_model()
+from tests.factories import EngineRangeFactory
 
 _ATTACKER = {
     "name": "single-seat-lab",
@@ -28,12 +25,12 @@ _ATTACKER = {
     "private_ip": "10.1.2.22",
     "uuid": "aaaa",
 }
-_POLARIS_KALI = {
+_EXAMPLE_KALI = {
     **_ATTACKER,
     "name": "kali",
     "participant_access_channels": ["ssh", "rdp"],
 }
-_AWS_POLARIS_KALI = {
+_AWS_EXAMPLE_KALI = {
     **_ATTACKER,
     "name": "kali",
     "cloud_provider": "aws",
@@ -46,11 +43,6 @@ _DC = {
     "private_ip": "10.1.2.30",
     "uuid": "bbbb",
 }
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="queries@example.com", email="queries@example.com")
 
 
 def _ready_range(user, provisioned_instances, *, workspace_id=None, range_source=None):
@@ -84,7 +76,7 @@ def _ready_range(user, provisioned_instances, *, workspace_id=None, range_source
         status=ResourceStatus.READY.value,
         range_source=range_source,
     )
-    engine_range = EngineRange.objects.create(
+    engine_range = EngineRangeFactory(
         workspace_id=workspace_id,
         user=user,
         request=engine_request,
@@ -98,14 +90,14 @@ class TestGetRangeTargetInstances:
     """Behavior of the CTF range-page instance selector."""
 
     def test_explicit_participant_access_returns_declared_target(self, user):
-        """POLARIS-style range: the declared Kali workstation is the user target."""
-        _ready_range(user, [_POLARIS_KALI, _DC])
-        assert get_range_target_instances(user) == [_POLARIS_KALI]
+        """EXAMPLE-style range: the declared Kali workstation is the user target."""
+        _ready_range(user, [_EXAMPLE_KALI, _DC])
+        assert get_range_target_instances(user) == [_EXAMPLE_KALI]
 
     def test_aws_open_access_returns_attacker_seat(self, user):
-        """AWS POLARIS state exposes the Kali seat when no closed binding exists."""
-        _ready_range(user, [_AWS_POLARIS_KALI, _DC])
-        assert get_range_target_instances(user) == [_AWS_POLARIS_KALI]
+        """AWS EXAMPLE state exposes the Kali seat when no closed binding exists."""
+        _ready_range(user, [_AWS_EXAMPLE_KALI, _DC])
+        assert get_range_target_instances(user) == [_AWS_EXAMPLE_KALI]
 
     def test_legacy_multi_node_hides_attacker_and_shows_targets(self, user):
         """Legacy rows without access channels keep the non-attacker heuristic."""
@@ -124,7 +116,7 @@ class TestGetRangeTargetInstances:
     def test_membership_removal_revokes_targets(self, user):
         from workspaces.models import WorkspaceMembership
 
-        _ready_range(user, [_POLARIS_KALI])
+        _ready_range(user, [_EXAMPLE_KALI])
         WorkspaceMembership.objects.filter(user=user).delete()
 
         assert get_range_target_instances(user) == []
@@ -148,11 +140,11 @@ class TestGetRangeTargetInstances:
         )
         _ready_range(
             user,
-            [{**_POLARIS_KALI, "name": "authorized-range"}],
+            [{**_EXAMPLE_KALI, "name": "authorized-range"}],
             workspace_id=shared_workspace.pk,
         )
         type(personal_engine_range).objects.filter(pk=personal_engine_range.pk).update(
             created_at=timezone.now() + timedelta(minutes=1)
         )
 
-        assert get_range_target_instances(user) == [{**_POLARIS_KALI, "name": "authorized-range"}]
+        assert get_range_target_instances(user) == [{**_EXAMPLE_KALI, "name": "authorized-range"}]

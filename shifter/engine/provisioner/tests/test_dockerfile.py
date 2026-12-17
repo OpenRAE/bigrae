@@ -7,23 +7,28 @@ The runtime smoke test (`TestDockerfileRuntimeSmoke`) opts in via the
 `RUN_DOCKER_TESTS=1` environment variable. It builds the image and verifies
 the actual UID/HOME/cache directories — closing the gap between "Dockerfile
 declares non-root" and "the running container is non-root". Default pytest
-runs (and pre-commit) skip it; CI's `_gcp-dev.yml` build step is the
-canonical production gate that exercises the real build.
+runs (and pre-commit) skip it; `release-gcp.yml` and `_quality.yml`'s container
+image checks exercise the real build in CI.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 DOCKERFILE_PATH = Path(__file__).resolve().parent.parent / "Dockerfile"
 PROVISIONER_DIR = DOCKERFILE_PATH.parent
-SHIFTER_DIR = PROVISIONER_DIR.parent.parent
+REPO_ROOT = PROVISIONER_DIR.parent.parent.parent
+DOCKERIGNORE_PATH = PROVISIONER_DIR / "Dockerfile.dockerignore"
 TERRAFORM_RC_PATH = PROVISIONER_DIR / "terraform.tfrc"
 
 
@@ -31,23 +36,126 @@ def _read_dockerfile() -> str:
     return DOCKERFILE_PATH.read_text(encoding="utf-8")
 
 
+def _dockerfile_export_argv() -> list[str]:
+    """Return the image's ``uv export`` command, without its output file."""
+    lines = _read_dockerfile().splitlines(keepends=True)
+    logical = "".join(line for line in lines if not line.lstrip().startswith("#")).replace("\\\n", " ")
+    match = re.search(r"\buv export\b[^&|>\n]*", logical)
+    assert match, "The provisioner image must export its dependencies with uv export"
+    argv = shlex.split(match.group(0))
+    if "--output-file" in argv:
+        index = argv.index("--output-file")
+        del argv[index : index + 2]
+    return argv
+
+
+def image_requirement_pins(python_full_version: str = "3.12.0") -> dict[str, str]:
+    """Run the image's export command against the committed lock; return pins for the image Python."""
+    uv = shutil.which("uv")
+    assert uv, "uv must be on PATH to export the image requirements"
+    result = subprocess.run(  # noqa: S603 - absolute uv path, argv parsed from the Dockerfile, no shell
+        [uv, *_dockerfile_export_argv()[1:], "--quiet"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.replace("\\\n", " ").splitlines()
+    pins = [line for line in lines if line and not line.startswith(("#", " "))]
+    unhashed = [line for line in pins if " --hash=sha256:" not in line]
+    assert pins and not unhashed, f"Every exported requirement must carry a hash: {unhashed}"
+    environment = {
+        "python_version": ".".join(python_full_version.split(".")[:2]),
+        "python_full_version": python_full_version,
+        "sys_platform": "linux",
+    }
+    requirements = [Requirement(line.split(" --hash=")[0]) for line in pins]
+    return {
+        canonicalize_name(req.name): next(iter(req.specifier)).version
+        for req in requirements
+        if req.marker is None or req.marker.evaluate(environment)
+    }
+
+
+class TestDockerfilePythonDependencies:
+    """The image installs one hash-pinned export of the root workspace uv.lock (#3060).
+
+    The GCP SDKs are base dependencies, so the export selects no extra (#2868).
+    """
+
+    def test_exports_frozen_lock_without_extras_or_dev_groups(self):
+        argv = _dockerfile_export_argv()
+        assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-workspace"} <= set(argv)
+        assert argv[argv.index("--package") + 1] == "provisioner"
+        assert "--extra" not in argv
+        assert "--all-extras" not in argv
+        assert "--no-hashes" not in argv
+
+    def test_export_stage_reads_the_root_workspace_lock(self):
+        content = _read_dockerfile()
+        assert "COPY pyproject.toml uv.lock ./" in content
+        assert "COPY shifter/engine/provisioner/pyproject.toml shifter/engine/provisioner/" in content
+        assert not (PROVISIONER_DIR / "uv.lock").exists()
+
+    def test_build_context_admits_only_the_copied_paths(self):
+        lines = [
+            line.strip()
+            for line in DOCKERIGNORE_PATH.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        assert lines[0] == "*"
+        admitted = {line[1:] for line in lines if line.startswith("!") and not line.startswith("!**")}
+        assert admitted == {
+            "pyproject.toml",
+            "uv.lock",
+            "shifter/engine/provisioner/",
+            "shifter/installation/",
+            "shifter/shifter_adapter_sdk/",
+            "shifter/shifter_platform/shared/__init__.py",
+            "shifter/shifter_platform/shared/contracts/",
+        }
+        assert {"**/.env", "**/.venv/", "**/__pycache__/"} <= set(lines)
+
+    def test_installs_export_with_hash_enforcement_and_no_committed_lock(self):
+        content = _read_dockerfile()
+        assert "pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt" in content
+        assert "requirements.lock" not in content
+        assert "requirements-gcp" not in content
+
+    def test_image_requirements_include_gcp_sdks_and_exclude_dev_tools(self):
+        pins = image_requirement_pins()
+        gcp = {
+            "google-auth",
+            "google-cloud-compute",
+            "google-cloud-iam",
+            "google-cloud-pubsub",
+            "google-cloud-secret-manager",
+            "google-cloud-storage",
+            "pycdlib",
+        }
+        assert gcp <= pins.keys()
+        assert not {"pytest", "ruff", "mypy", "debugpy", "shifter-openvpn"} & pins.keys()
+        assert Version(pins["oauthlib"]) >= Version("4.0.1")
+
+
 class TestDockerfileNonRootUser:
     def test_dockerfile_exists(self):
         assert DOCKERFILE_PATH.is_file(), f"Dockerfile not found at {DOCKERFILE_PATH}"
 
-    def test_creates_appgroup_with_gid_1000(self):
+    def test_creates_appgroup_with_gid_10001(self):
         content = _read_dockerfile()
         assert re.search(
-            r"groupadd[^\n]*--gid\s+1000[^\n]*appgroup",
+            r"groupadd[^\n]*--gid\s+10001[^\n]*appgroup",
             content,
-        ), "Dockerfile must create appgroup with --gid 1000"
+        ), "Dockerfile must create appgroup with --gid 10001"
 
-    def test_creates_appuser_with_uid_1000(self):
+    def test_creates_appuser_with_uid_10001(self):
         content = _read_dockerfile()
         assert re.search(
-            r"useradd[^\n]*--uid\s+1000[^\n]*appuser",
+            r"useradd[^\n]*--uid\s+10001[^\n]*appuser",
             content,
-        ), "Dockerfile must create appuser with --uid 1000"
+        ), "Dockerfile must create appuser with --uid 10001"
 
     def test_switches_to_non_root_user_before_entrypoint(self):
         # Numeric UID:GID is required so Kubernetes admission with
@@ -56,8 +164,8 @@ class TestDockerfileNonRootUser:
         content = _read_dockerfile()
         lines = content.splitlines()
 
-        user_line_indices = [i for i, line in enumerate(lines) if re.match(r"\s*USER\s+1000:1000\b", line)]
-        assert user_line_indices, "Dockerfile must include `USER 1000:1000` directive"
+        user_line_indices = [i for i, line in enumerate(lines) if re.match(r"\s*USER\s+10001:10001\b", line)]
+        assert user_line_indices, "Dockerfile must include `USER 10001:10001` directive"
 
         entrypoint_indices = [i for i, line in enumerate(lines) if re.match(r"\s*ENTRYPOINT\b", line)]
         assert entrypoint_indices, "Dockerfile must declare an ENTRYPOINT"
@@ -65,7 +173,7 @@ class TestDockerfileNonRootUser:
         last_user_index = user_line_indices[-1]
         first_entrypoint_index = entrypoint_indices[0]
         assert last_user_index < first_entrypoint_index, (
-            "USER 1000:1000 must appear before ENTRYPOINT so the runtime process drops privileges"
+            "USER 10001:10001 must appear before ENTRYPOINT so the runtime process drops privileges"
         )
 
     def test_last_user_directive_is_numeric_non_root(self):
@@ -81,8 +189,8 @@ class TestDockerfileNonRootUser:
         assert user_directives, "Dockerfile must contain a USER directive"
         last_index, last_directive = user_directives[-1]
         token = last_directive.split()[1]
-        assert token == "1000:1000", (
-            f"Last USER directive must be `USER 1000:1000` (numeric form for "
+        assert token == "10001:10001", (
+            f"Last USER directive must be `USER 10001:10001` (numeric form for "
             f"k8s runAsNonRoot admission); got `{last_directive}` at line {last_index + 1}"
         )
 
@@ -135,9 +243,9 @@ class TestDockerfileNonRootUser:
         ), "Dockerfile must chown /var/run/provisioner to appuser:appgroup"
 
     def test_sets_home_for_non_root_user(self):
-        # Docker's USER directive does NOT change HOME; Terraform/Pulumi
-        # write plugin caches and config to $HOME, so HOME must be set
-        # explicitly to a directory writable by appuser.
+        # Docker's USER directive does NOT change HOME; Terraform writes
+        # plugin caches and config to $HOME, so HOME must be set explicitly
+        # to a directory writable by appuser.
         content = _read_dockerfile()
         assert re.search(
             r"ENV\s+([A-Z_]+=\S+\s+)*HOME=/home/appuser\b",
@@ -145,43 +253,68 @@ class TestDockerfileNonRootUser:
         ) or re.search(
             r"ENV\s+HOME\s+/home/appuser\b",
             content,
-        ), "Dockerfile must set HOME=/home/appuser so Terraform/Pulumi find a writable home"
+        ), "Dockerfile must set HOME=/home/appuser so Terraform finds a writable home"
 
     def test_creates_writable_tool_caches(self):
-        # The runtime user needs writable Terraform/Pulumi cache directories
-        # under HOME; they must exist and be appuser-owned at image build time.
+        # The runtime user needs a writable Terraform cache directory under
+        # HOME; it must exist and be appuser-owned at image build time.
         content = _read_dockerfile()
         assert re.search(
             r"mkdir[^\n]*/home/appuser/\.terraform\.d",
             content,
         ), "Dockerfile must pre-create /home/appuser/.terraform.d for Terraform plugin cache"
         assert re.search(
-            r"mkdir[^\n]*/home/appuser/\.pulumi\b",
-            content,
-        ), "Dockerfile must pre-create /home/appuser/.pulumi for Pulumi state/config"
-        assert re.search(
             r"chown\s+-R\s+appuser:appgroup\s+/home/appuser\b",
             content,
         ), "Dockerfile must chown /home/appuser recursively to appuser:appgroup"
 
     def test_sets_tool_home_env_vars(self):
-        # TF_PLUGIN_CACHE_DIR and PULUMI_HOME must point at the pre-created
-        # writable directories under /home/appuser. Without these env vars,
-        # Terraform/Pulumi may default to paths outside HOME (or the wrong
-        # subdir under HOME) and fail to write under the non-root identity.
+        # TF_PLUGIN_CACHE_DIR must point at the pre-created writable directory
+        # under /home/appuser. Without it, Terraform may default to a path
+        # outside HOME (or the wrong subdir under HOME) and fail to write
+        # under the non-root identity.
         content = _read_dockerfile()
         assert re.search(
             r"\bTF_PLUGIN_CACHE_DIR=/home/appuser/\.terraform\.d/plugin-cache\b",
             content,
         ), "Dockerfile must set TF_PLUGIN_CACHE_DIR=/home/appuser/.terraform.d/plugin-cache"
-        assert re.search(
-            r"\bPULUMI_HOME=/home/appuser/\.pulumi\b",
-            content,
-        ), "Dockerfile must set PULUMI_HOME=/home/appuser/.pulumi"
 
     def test_tool_downloads_retry_transient_failures(self):
         content = _read_dockerfile()
-        assert content.count("--retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20") >= 2
+        helper = re.search(r"fetch\(\) \{(.*?)\n\s*\} &&", content, re.DOTALL)
+        assert helper is not None
+        assert "--proto '=https' --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20" in helper.group(1)
+        # Every download goes through the helper, so each one retries.
+        downloads = re.findall(r"^\s*(\w+) \S+ \\?\s*\"https://", content, re.MULTILINE)
+        assert len(downloads) == 3
+        assert set(downloads) == {"fetch"}
+        instructions = "\n".join(line for line in content.splitlines() if not line.lstrip().startswith("#"))
+        assert len(re.findall(r"\bcurl -", instructions)) == 1
+
+    def test_builds_terraform_from_the_verified_release_commit(self):
+        """Terraform comes from its tagged commit with a fixed Go toolchain (CVE-2026-97054,
+        CVE-2026-97044), github.com/klauspost/compress 1.20.2 (CVE-2026-116591), and
+        golang.org/x/net 0.64.0 (CVE-2026-97044)."""
+        content = _read_dockerfile()
+        assert "AS terraform-source" in content
+        assert "# base image: golang:1.27.5-trixie" in content
+        assert "ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2" in content
+        assert "ARG GOLANG_X_NET_VERSION=v0.64.0" in content
+        assert '-require="golang.org/x/net@${GOLANG_X_NET_VERSION}"' in content
+        # Lock-enforced override: pin go.mod, record the checksum-database hash in
+        # go.sum, then build with the default read-only module mode (docker:S8545).
+        assert 'go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}"' in content
+        assert "go mod download github.com/klauspost/compress" in content
+        # Go 1.27.5 and golang.org/x/net 0.64.0 fix CVE-2026-97044.
+        assert "# base image: golang:1.27.5-trixie" in content
+        assert "ARG GOLANG_X_NET_VERSION=v0.64.0" in content
+        assert '-require="golang.org/x/net@${GOLANG_X_NET_VERSION}"' in content
+        assert "go get " not in content
+        assert "go mod tidy" not in content
+        assert "-mod=mod" not in content
+        assert 'test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}"' in content
+        assert "COPY --from=terraform-source /out/terraform /usr/local/bin/terraform" in content
+        assert "releases.hashicorp.com/terraform" not in content
 
     def test_bakes_terraform_provider_mirror(self):
         content = _read_dockerfile()
@@ -228,7 +361,7 @@ class TestDockerfileRuntimeSmoke:
     def built_image(self):
         docker = self._docker_bin()
         result = subprocess.run(  # noqa: S603 — absolute docker path, list args, no shell
-            [docker, "build", "-f", str(DOCKERFILE_PATH), "-t", self.IMAGE_TAG, str(SHIFTER_DIR)],
+            [docker, "build", "-f", str(DOCKERFILE_PATH), "-t", self.IMAGE_TAG, str(REPO_ROOT)],
             capture_output=True,
             text=True,
             timeout=900,
@@ -259,16 +392,16 @@ class TestDockerfileRuntimeSmoke:
 
     @pytest.mark.parametrize(
         ("flag", "expected"),
-        [("-u", "1000"), ("-g", "1000")],
+        [("-u", "10001"), ("-g", "10001")],
     )
     def test_runs_with_correct_id(self, built_image, flag, expected):
-        # Both UID and GID must be 1000 so Kubernetes runAsNonRoot admission
+        # Both UID and GID must be 10001 so Kubernetes runAsNonRoot admission
         # accepts the pod and the runtime can chown into appuser-owned dirs.
         assert self._docker_run(built_image, ["id", flag]).strip() == expected
 
     def test_home_is_writable(self, built_image):
         # Ensure $HOME is set to /home/appuser AND is writable under the
-        # runtime user (Terraform/Pulumi caches depend on this).
+        # runtime user (Terraform caches depend on this).
         home = self._docker_run(built_image, ["sh", "-c", "echo $HOME"]).strip()
         assert home == "/home/appuser"
         # If this fails, the runtime user cannot write to its own HOME.
@@ -278,15 +411,13 @@ class TestDockerfileRuntimeSmoke:
         "path",
         [
             "/home/appuser/.terraform.d/plugin-cache",
-            "/home/appuser/.pulumi",
             "/var/run/provisioner/workspace",
         ],
-        ids=["terraform_plugin_cache", "pulumi_home", "terraform_workspace"],
+        ids=["terraform_plugin_cache", "terraform_workspace"],
     )
     def test_runtime_path_writable(self, built_image, path):
         # Each path must be writable by the non-root runtime user:
         # - terraform plugin cache: Terraform downloads providers here
-        # - pulumi home: Pulumi state/config
         # - terraform workspace: terraform_base._stage_workspace copies the
         #   read-only module source from /app/terraform/modules/<name> here
         #   per request, then runs terraform init/apply/destroy from the
@@ -308,16 +439,13 @@ class TestDockerfileRuntimeSmoke:
         workspace_path = "/var/run/provisioner/workspace"
         tmp_path = "/tmp"  # noqa: S108 — Docker tmpfs mount target, not a tempfile API call
         tf_cache_path = "/home/appuser/.terraform.d/plugin-cache"
-        pulumi_path = "/home/appuser/.pulumi"
         tmpfs_args = [
             "--tmpfs",
-            f"{workspace_path}:rw,uid=1000,gid=1000",
+            f"{workspace_path}:rw,uid=10001,gid=10001",
             "--tmpfs",
-            f"{tmp_path}:rw,uid=1000,gid=1000",
+            f"{tmp_path}:rw,uid=10001,gid=10001",
             "--tmpfs",
-            f"{tf_cache_path}:rw,uid=1000,gid=1000",
-            "--tmpfs",
-            f"{pulumi_path}:rw,uid=1000,gid=1000",
+            f"{tf_cache_path}:rw,uid=10001,gid=10001",
         ]
 
         # 1) Writes to /app fail under --read-only (expected non-zero exit).
@@ -361,6 +489,43 @@ class TestDockerfileRuntimeSmoke:
     def test_tool_env_vars_set(self, built_image):
         env_dump = self._docker_run(built_image, ["env"])
         assert "TF_PLUGIN_CACHE_DIR=/home/appuser/.terraform.d/plugin-cache" in env_dump
-        assert "PULUMI_HOME=/home/appuser/.pulumi" in env_dump
         assert "TF_CLI_CONFIG_FILE=/app/terraform.tfrc" in env_dump
         assert "TERRAFORM_WORKSPACE_DIR=/var/run/provisioner/workspace" in env_dump
+
+    def test_installed_dependencies_are_consistent_and_gcp_sdks_import(self, built_image):
+        # Issue #3060: the single uv.lock export carries the GCP extra into the
+        # Python 3.12 runtime image. Import only; no client is constructed.
+        self._docker_run(built_image, ["python", "-m", "pip", "check"])
+        probe = (
+            "import google.auth, google.cloud.compute_v1, google.cloud.iam_admin_v1, "
+            "google.cloud.pubsub_v1, google.cloud.secretmanager, google.cloud.storage, pycdlib, kubernetes"
+        )
+        self._docker_run(built_image, ["python", "-c", probe])
+
+    def test_image_contains_no_module_importing_django_or_drf(self, built_image):
+        # Issue #2869: scan every shipped Python file in /app, /opt/shifter-libs,
+        # and installed site-packages inside the Python 3.12 runtime image to
+        # verify zero modules import django or rest_framework.
+        scan_script = (
+            "import ast, pathlib, site, sys\n"
+            "roots = [pathlib.Path('/app'), pathlib.Path('/opt/shifter-libs'), "
+            "*[pathlib.Path(p) for p in site.getsitepackages()]]\n"
+            "offenders = []\n"
+            "for root in roots:\n"
+            "    if not root.exists():\n"
+            "        continue\n"
+            "    for py_file in sorted(root.rglob('*.py')):\n"
+            "        tree = ast.parse(py_file.read_text(encoding='utf-8', errors='replace'), filename=str(py_file))\n"
+            "        for node in ast.walk(tree):\n"
+            "            if isinstance(node, ast.Import):\n"
+            "                for alias in node.names:\n"
+            "                    if alias.name.split('.', 1)[0] in {'django', 'rest_framework'}:\n"
+            "                        offenders.append(f'{py_file}:{node.lineno}:{alias.name}')\n"
+            "            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:\n"
+            "                if node.module.split('.', 1)[0] in {'django', 'rest_framework'}:\n"
+            "                    offenders.append(f'{py_file}:{node.lineno}:{node.module}')\n"
+            "assert not offenders, 'Django/DRF imports in image:\\n' + '\\n'.join(offenders[:30])\n"
+            "import main, shared.contracts.schemas\n"
+            "assert 'django' not in sys.modules and 'rest_framework' not in sys.modules\n"
+        )
+        self._docker_run(built_image, ["python", "-c", scan_script])

@@ -24,7 +24,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from cms.api.permissions import CMS_READ_PERMISSIONS, CMS_WRITE_PERMISSIONS
+from cms.api.permissions import CMS_READ_PERMISSIONS, CMS_WRITE_PERMISSIONS, cms_actor_credential
 from engine.services import (
     RaesImageMappingError,
     RaesImageMappingOptions,
@@ -53,6 +53,14 @@ class RaesImageMappingViewSerializer(serializers.Serializer):
     machine_type = serializers.CharField(read_only=True, allow_blank=True)
     disk_size_gb = serializers.IntegerField(read_only=True, allow_null=True)
     disk_type = serializers.CharField(read_only=True, allow_blank=True)
+    management_ssh_username = serializers.CharField(read_only=True, allow_blank=True)
+    management_ssh_port = serializers.IntegerField(read_only=True)
+    image_kind = serializers.CharField(read_only=True)
+    bootstrap_capability = serializers.CharField(read_only=True)
+    participant_container_name = serializers.CharField(read_only=True, allow_blank=True)
+    participant_username = serializers.CharField(read_only=True, allow_blank=True)
+    participant_readiness_contract = serializers.CharField(read_only=True, allow_blank=True)
+    participant_readiness_manifest_sha256 = serializers.CharField(read_only=True, allow_blank=True)
     enabled = serializers.BooleanField(read_only=True)
     notes = serializers.CharField(read_only=True, allow_blank=True)
     artifact_id = serializers.CharField(read_only=True, allow_blank=True)
@@ -81,6 +89,16 @@ class RaesImageMappingRegisterSerializer(serializers.Serializer):
     machine_type = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
     disk_size_gb = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     disk_type = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    management_ssh_username = serializers.CharField(max_length=32, allow_blank=True, required=False, default="")
+    management_ssh_port = serializers.IntegerField(min_value=1, max_value=65535, required=False, default=22)
+    image_kind = serializers.ChoiceField(choices=("image", "machine-image"), required=False, default="image")
+    bootstrap_capability = serializers.CharField(max_length=64, required=False, default="standard")
+    participant_container_name = serializers.CharField(max_length=128, allow_blank=True, required=False, default="")
+    participant_username = serializers.CharField(max_length=32, allow_blank=True, required=False, default="")
+    participant_readiness_contract = serializers.CharField(max_length=64, allow_blank=True, required=False, default="")
+    participant_readiness_manifest_sha256 = serializers.CharField(
+        max_length=64, allow_blank=True, required=False, default=""
+    )
     enabled = serializers.BooleanField(required=False, default=True)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
     # Portable RAES artifact identity + admission evidence (#1580); supply all five
@@ -112,10 +130,15 @@ def _domain_error(request: Request, exc: RaesImageMappingError) -> Response:
     """Render an RAES registry domain-validation error as the shared 400 envelope."""
     return api_error_response(
         code="invalid",
-        message=str(exc),
+        message=exc.message,
         status_code=status.HTTP_400_BAD_REQUEST,
         request=request,
     )
+
+
+def _authority_error(request: Request) -> Response:
+    """Keep image-registry denial behind the bounded public error envelope."""
+    return api_error_response(code="forbidden", message="Image registry unavailable", status_code=403, request=request)
 
 
 class RaesImageMappingListCreateView(APIView):
@@ -141,7 +164,11 @@ class RaesImageMappingListCreateView(APIView):
             rows = list_raes_image_mappings(
                 provider=query.validated_data.get("provider"),
                 include_disabled=query.validated_data["include_disabled"],
+                credential=cms_actor_credential(request),
+                for_administration=True,
             )
+        except PermissionError:
+            return _authority_error(request)
         except RaesImageMappingError as exc:
             return _domain_error(request, exc)
         return Response(RaesImageMappingViewSerializer(rows, many=True).data)
@@ -154,6 +181,7 @@ class RaesImageMappingListCreateView(APIView):
         data = body.validated_data
         try:
             mapping = upsert_raes_image_mapping(
+                credential=cms_actor_credential(request),
                 provider=data["provider"],
                 source_name=data["source_name"],
                 image_ref=data["image_ref"],
@@ -162,6 +190,14 @@ class RaesImageMappingListCreateView(APIView):
                     machine_type=data["machine_type"],
                     disk_size_gb=data["disk_size_gb"],
                     disk_type=data["disk_type"],
+                    management_ssh_port=data["management_ssh_port"],
+                    management_ssh_username=data["management_ssh_username"],
+                    image_kind=data["image_kind"],
+                    bootstrap_capability=data["bootstrap_capability"],
+                    participant_container_name=data["participant_container_name"],
+                    participant_username=data["participant_username"],
+                    participant_readiness_contract=data["participant_readiness_contract"],
+                    participant_readiness_manifest_sha256=data["participant_readiness_manifest_sha256"],
                     enabled=data["enabled"],
                     notes=data["notes"],
                     artifact_id=data["artifact_id"],
@@ -172,6 +208,8 @@ class RaesImageMappingListCreateView(APIView):
                     provenance_ref=data["provenance_ref"],
                 ),
             )
+        except PermissionError:
+            return _authority_error(request)
         except RaesImageMappingError as exc:
             return _domain_error(request, exc)
         logger.info(
@@ -196,10 +234,13 @@ class RaesImageMappingDisableView(APIView):
         data = body.validated_data
         try:
             view = disable_raes_image_mapping(
+                credential=cms_actor_credential(request),
                 provider=data["provider"],
                 source_name=data["source_name"],
                 source_version=data["source_version"],
             )
+        except PermissionError:
+            return _authority_error(request)
         except RaesImageMappingError as exc:
             return _domain_error(request, exc)
         logger.info(

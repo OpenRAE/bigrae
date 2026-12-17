@@ -14,18 +14,22 @@ import json
 import time
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
 
 @pytest.fixture
-def user(db):
-    return User.objects.create_user(username="ngfw-views@example.com", email="ngfw-views@example.com")
+def ngfw_user(user, settings):
+    """The shared user with an individual account and the AWS NGFW task settings."""
+    from tests._mission_control_fixtures import individual_account
+
+    settings.CLOUD_PROVIDER = "aws"
+    settings.ENGINE_TASK_CLUSTER = "synthetic-namespace"
+    settings.ENGINE_TASK_DEFINITION = "example.test/synthetic@sha256:" + "1" * 64
+    individual_account(user)
+    return user
 
 
 @pytest.fixture
@@ -58,12 +62,12 @@ class TestApiNGFWCreate:
             content_type="application/json",
         )
 
-    def test_creates_ngfw_and_returns_201(self, user, client_for, ngfw_catalog, ngfw_credentials):
+    def test_creates_ngfw_and_returns_201(self, ngfw_user, client_for, ngfw_catalog, ngfw_credentials):
         from cms.models import App
 
-        deployment_profile, scm_credential = ngfw_credentials(user)
+        deployment_profile, scm_credential = ngfw_credentials(ngfw_user)
         response = self._create(
-            client_for(user),
+            client_for(ngfw_user),
             {
                 "name": "My NGFW",
                 "deployment_profile_id": str(deployment_profile.id),
@@ -74,23 +78,23 @@ class TestApiNGFWCreate:
 
         assert response.status_code == 201
         assert _json(response)["status"] == "provisioning"
-        assert App.objects.filter(name="My NGFW", instance__request__user=user).exists()
+        assert App.objects.filter(name="My NGFW", instance__request__user=ngfw_user).exists()
 
-    def test_returns_400_for_invalid_json(self, user, client_for):
-        response = client_for(user).post(
+    def test_returns_400_for_invalid_json(self, ngfw_user, client_for):
+        response = client_for(ngfw_user).post(
             reverse("v1:mission_control:ngfw-create"), data="not json", content_type="application/json"
         )
         assert response.status_code == 400
         assert _json(response)["error"]["code"] == "parse_error"
 
     def test_returns_400_when_user_already_has_active_ngfw(
-        self, user, client_for, ngfw_catalog, ngfw_credentials, cms_ngfw_app
+        self, ngfw_user, client_for, ngfw_catalog, ngfw_credentials, cms_ngfw_app
     ):
-        cms_ngfw_app(user, name="Existing")  # an active NGFW already exists
-        deployment_profile, scm_credential = ngfw_credentials(user)
+        cms_ngfw_app(ngfw_user, name="Existing")  # an active NGFW already exists
+        deployment_profile, scm_credential = ngfw_credentials(ngfw_user)
 
         response = self._create(
-            client_for(user),
+            client_for(ngfw_user),
             {
                 "name": "Second NGFW",
                 "deployment_profile_id": str(deployment_profile.id),
@@ -102,10 +106,10 @@ class TestApiNGFWCreate:
         assert response.status_code == 400
         assert "error" in _json(response)
 
-    def test_returns_400_for_missing_name(self, user, client_for, ngfw_catalog, ngfw_credentials):
-        deployment_profile, _scm = ngfw_credentials(user)
+    def test_returns_400_for_missing_name(self, ngfw_user, client_for, ngfw_catalog, ngfw_credentials):
+        deployment_profile, _scm = ngfw_credentials(ngfw_user)
         response = self._create(
-            client_for(user),
+            client_for(ngfw_user),
             {"name": "", "deployment_profile_id": str(deployment_profile.id), "registration_method": "otp"},
         )
         assert response.status_code == 400
@@ -117,10 +121,10 @@ class TestApiNGFWCreate:
 
 
 class TestApiNGFWList:
-    def test_returns_serialized_ngfws(self, user, client_for, cms_ngfw_app):
-        cms_ngfw_app(user, name="JsonNGFW", serial="SER-123")
+    def test_returns_serialized_ngfws(self, ngfw_user, client_for, cms_ngfw_app):
+        cms_ngfw_app(ngfw_user, name="JsonNGFW", serial="SER-123")
 
-        response = client_for(user).get(reverse("v1:mission_control:ngfw-list"))
+        response = client_for(ngfw_user).get(reverse("v1:mission_control:ngfw-list"))
 
         assert response.status_code == 200
         ngfws = _json(response)["ngfws"]
@@ -142,37 +146,37 @@ class TestApiNGFWDestroy:
             content_type="application/json",
         )
 
-    def test_destroys_ngfw_on_matching_name(self, user, client_for, cms_ngfw_app):
+    def test_destroys_ngfw_on_matching_name(self, ngfw_user, client_for, cms_ngfw_app):
         from shared.enums import ResourceStatus
 
-        app = cms_ngfw_app(user, name="KillMe")
+        app = cms_ngfw_app(ngfw_user, name="KillMe")
 
-        response = self._destroy(client_for(user), app.id, "KillMe")
+        response = self._destroy(client_for(ngfw_user), app.id, "KillMe")
 
         assert response.status_code == 200
         assert _json(response)["status"] == "deprovisioning"
         app.refresh_from_db()
         assert app.status == ResourceStatus.DESTROYING.value
 
-    def test_returns_400_for_invalid_json(self, user, client_for):
+    def test_returns_400_for_invalid_json(self, ngfw_user, client_for):
         from uuid import uuid4
 
-        response = client_for(user).post(
+        response = client_for(ngfw_user).post(
             reverse("v1:mission_control:ngfw-destroy", kwargs={"app_id": str(uuid4())}),
             data="x",
             content_type="application/json",
         )
         assert response.status_code == 400
 
-    def test_returns_404_when_missing(self, user, client_for):
+    def test_missing_device_has_bounded_denial(self, ngfw_user, client_for):
         from uuid import uuid4
 
-        response = self._destroy(client_for(user), uuid4(), "anything")
-        assert response.status_code == 404
+        response = self._destroy(client_for(ngfw_user), uuid4(), "anything")
+        assert response.status_code == 400
 
-    def test_returns_400_on_name_mismatch(self, user, client_for, cms_ngfw_app):
-        app = cms_ngfw_app(user, name="RealName")
+    def test_returns_400_on_name_mismatch(self, ngfw_user, client_for, cms_ngfw_app):
+        app = cms_ngfw_app(ngfw_user, name="RealName")
 
-        response = self._destroy(client_for(user), app.id, "WrongName")
+        response = self._destroy(client_for(ngfw_user), app.id, "WrongName")
 
         assert response.status_code == 400

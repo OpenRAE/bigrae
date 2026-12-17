@@ -9,60 +9,70 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import UUID
 
 from django.conf import settings
 
+import ctf.bridges as ctf_bridges
+from ctf.bridges import cms_start_range, cms_stop_range
 from ctf.exceptions import CTFNotFoundError, CTFRangeError
-from ctf.models import CTFEvent, CTFParticipant
+from ctf.models import CTFEvent, CTFParticipant, CTFSpareRange
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.launch_cleanup import cleanup_cancelled_launches
+from ctf.services.range.launch_intents import cancel_event_launches
+from ctf.services.range.spares import cleanup_event_spares
 from ctf.services.range.status import _get_participant_with_range
+from shared.credentials import CredentialContext
 from shared.log_sanitize import safe_log_value
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
 
 
-def stop_participant_range(participant_id: UUID) -> dict[str, Any]:
+def _authorize_participant_range(participant: CTFParticipant, actor: object) -> CredentialContext:
+    """Return the exact credential after event range authorization."""
+    credential = event_actor_credential(actor)
+    assert_event_action(credential, participant.event, "event.manage_ranges")
+    return credential
+
+
+def stop_participant_range(participant_id: UUID, *, actor: object) -> dict[str, Any]:
     """Stop (pause) a participant's range."""
     logger.info("Stopping range for participant %s", safe_log_value(participant_id))
     participant = _get_participant_with_range(participant_id)
-
-    from ctf.bridges import cms_stop_range
+    credential = _authorize_participant_range(participant, actor)
 
     # guaranteed by _get_participant_with_range
     assert participant.range_instance_id is not None
-    cms_stop_range(participant.user, participant.range_instance_id)
+    cms_stop_range(credential, participant.event_id, participant.range_instance_id)
     participant.range_status = "stopping"
     participant.save(update_fields=["range_status", "updated_at"])
     return {"participant_id": str(participant_id), "status": "stopping"}
 
 
-def start_participant_range(participant_id: UUID) -> dict[str, Any]:
+def start_participant_range(participant_id: UUID, *, actor: object) -> dict[str, Any]:
     """Start (resume) a participant's stopped range."""
     logger.info("Starting range for participant %s", safe_log_value(participant_id))
     participant = _get_participant_with_range(participant_id)
-
-    from ctf.bridges import cms_start_range
+    credential = _authorize_participant_range(participant, actor)
 
     # guaranteed by _get_participant_with_range
     assert participant.range_instance_id is not None
-    cms_start_range(participant.user, participant.range_instance_id)
+    cms_start_range(credential, participant.event_id, participant.range_instance_id)
     participant.range_status = "resuming"
     participant.save(update_fields=["range_status", "updated_at"])
     return {"participant_id": str(participant_id), "status": "resuming"}
 
 
-def restart_participant_range(participant_id: UUID) -> dict[str, Any]:
+def restart_participant_range(participant_id: UUID, *, actor: object) -> dict[str, Any]:
     """Restart a participant's range (stop then start)."""
     logger.info("Restarting range for participant %s", safe_log_value(participant_id))
-    stop_participant_range(participant_id)
-    return start_participant_range(participant_id)
+    stop_participant_range(participant_id, actor=actor)
+    return start_participant_range(participant_id, actor=actor)
 
 
-def destroy_participant_range(participant_id: UUID) -> dict[str, Any]:
+def destroy_participant_range(participant_id: UUID, *, actor: object) -> dict[str, Any]:
     """Destroy range for a single participant.
 
     Args:
@@ -85,28 +95,32 @@ def destroy_participant_range(participant_id: UUID) -> dict[str, Any]:
             details={"participant_id": str(participant_id)},
         ) from None
 
+    credential = _authorize_participant_range(participant, actor)
+
     if not participant.range_instance_id:
         raise CTFRangeError(
             "No range assigned to participant",
             details={"participant_id": str(participant_id)},
         )
 
-    _destroy_single_range(participant, participant.user)
+    _destroy_single_range(participant, credential)
 
+    # Truthful outcome (ADR-063-R4): the destroy is dispatched, not verified gone.
+    # The terminal DESTROYED projection is what confirms teardown.
     return {
         "participant_id": str(participant_id),
-        "status": "destroyed",
+        "status": "destroying",
     }
 
 
-def cleanup_event_ranges(event_id: UUID) -> dict[str, Any]:
+def cleanup_event_ranges(event_id: UUID, *, actor: object) -> dict[str, Any]:
     """Cleanup (destroy) all ranges for an event.
 
     Args:
         event_id: UUID of the event.
 
     Returns:
-        Dict with counts of destroyed and failed cleanups.
+        Dict with counts of teardowns dispatched (not verified destroyed) and failed.
 
     Raises:
         CTFNotFoundError: If event doesn't exist.
@@ -121,15 +135,27 @@ def cleanup_event_ranges(event_id: UUID) -> dict[str, Any]:
             details={"event_id": str(event_id)},
         ) from None
 
+    credential = event_actor_credential(actor)
+    admission = admit_event_actions(credential, event, "event.manage_ranges")
+    intents = cancel_event_launches(event_id, admission)
+
+    consumed_spares = set(
+        CTFSpareRange.objects.filter(event=event, consumed_by__isnull=False).values_list("pk", flat=True)
+    )
+    dispatched, failed, covered = cleanup_cancelled_launches(
+        event_id,
+        credential,
+        [intent for intent in intents if intent.subject_kind != "spare" or intent.subject_uuid in consumed_spares],
+    )
+
     participants = list(
         CTFParticipant.objects.filter(
             event=event,
             range_instance_id__isnull=False,
-        ).select_related("user")
+        )
+        .exclude(range_instance_id__in=covered)
+        .select_related("user")
     )
-
-    destroyed = 0
-    failed = 0
 
     # CTF-1003: destroy in batches with a pause between them so a large event
     # does not hammer the cloud APIs into throttling.
@@ -140,60 +166,67 @@ def cleanup_event_ranges(event_id: UUID) -> dict[str, Any]:
             time.sleep(batch_pause)
         for participant in participants[start : start + batch_size]:
             try:
-                _destroy_single_range(participant, participant.user)
-                destroyed += 1
+                if _destroy_single_range(participant, credential):
+                    dispatched += 1
             except Exception:
                 failed += 1
                 logger.exception(
-                    "Failed to destroy range for participant %s",
+                    "Failed to dispatch range destroy for participant %s",
                     participant.pk,
                 )
 
-    _cleanup_event_spares_best_effort(event_id)
+    spare_cleanup = _cleanup_event_spares_best_effort(event_id, credential)
+    dispatched += spare_cleanup["destroyed"]
+    failed += spare_cleanup["failed"]
 
+    # Counts are teardowns *dispatched*, not verified destroyed: terminal cleanup
+    # is confirmed later by scoped provider inventory/readback (ADR-063-R4).
     return {
         "event_id": str(event_id),
-        "total": destroyed + failed,
-        "destroyed": destroyed,
+        "total": dispatched + failed,
+        "dispatched": dispatched,
         "failed": failed,
     }
 
 
-def _cleanup_event_spares_best_effort(event_id: UUID) -> None:
+def _cleanup_event_spares_best_effort(event_id: UUID, credential: CredentialContext) -> dict[str, Any]:
     """Tear down the event's spare pool alongside participant-range cleanup (#1018).
 
     Best-effort: a spare-cleanup failure must never abort the participant-range
     cleanup this runs after, so it is logged and swallowed here.
     """
-    from ctf.services.range.spares import cleanup_event_spares
-
     try:
-        cleanup_event_spares(event_id)
+        return cleanup_event_spares(event_id, actor=credential)
     except Exception:
         logger.exception(
             "cleanup_event_ranges: spare-pool cleanup failed for event %s",
             safe_log_value(event_id),
         )
+        return {"destroyed": 0, "failed": 1}
 
 
-def _destroy_single_range(participant: CTFParticipant, user: User | None) -> None:
-    """Destroy a single participant's range and clear fields."""
-    from ctf.bridges import cms_destroy_range
+def _destroy_single_range(participant: CTFParticipant, credential: CredentialContext) -> bool:
+    """Dispatch a participant range destroy without pre-empting terminal cleanup (#1919).
 
+    ``cms_destroy_range`` only *dispatches* the asynchronous destroy; the range is
+    not gone when it returns. Capacity release and linkage clearing are deferred to
+    the verified terminal cleanup projection (``ctf.signals.
+    sync_ctf_participant_range_status`` gated on scoped provider inventory/readback
+    evidence) so the participant/range/reservation linkage is retained until the
+    resources are actually gone -- a reusable slot is never returned, and cleanup
+    success is never reported, while unresolved resources can still own it
+    (ADR-063-R4/R5). The reconciler remains the backstop for a range whose terminal
+    projection never arrives.
+
+    Returns the dispatch disposition: ``True`` when a destroy was dispatched,
+    ``False`` when skipped (no range). It is a dispatch signal, never a
+    "destroyed" or verified-cleanup signal -- callers must not report completion
+    from it.
+    """
     if participant.range_instance_id is None:
         logger.warning("No range_instance_id for participant %s, skipping destroy", participant.pk)
-        return
-    if user is None:
-        logger.warning("No user for participant %s, skipping destroy", participant.pk)
-        return
-    cms_destroy_range(user, participant.range_instance_id)
-    # PLAT-201: the range is gone, so return its share of the event capacity
-    # budget. The reconciler is the backstop for anything that slips, but a draw
-    # released here keeps the ledger honest for the rest of a live event rather
-    # than only after the window closes.
-    from ctf.services.range.capacity import release_range
-
-    release_range(participant.pk)
-    participant.range_instance_id = None
-    participant.range_status = ""
-    participant.save(update_fields=["range_instance_id", "range_status", "updated_at"])
+        return False
+    ctf_bridges.cms_destroy_recovery_range(credential, participant.event_id, participant.range_instance_id)
+    participant.range_status = "destroying"
+    participant.save(update_fields=["range_status", "updated_at"])
+    return True

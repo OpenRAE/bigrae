@@ -1,0 +1,81 @@
+{
+  "schema_version": "associated-artifact-manifest/v1",
+  "manifest_id": "smoke-linux-associated-artifacts",
+  "manifest_version": "0.4.0",
+  "canonicalization_profile": "associated-artifact-set/v1",
+  "scope": "scenario",
+  "parent_ref": {
+    "ref_kind": "scenario",
+    "ref_id": "smoke-linux",
+    "ref_version": null,
+    "ref_digest": null,
+    "ref_path": null
+  },
+  "artifacts": {
+    "artifact-0": {
+      "artifact_id": "artifact-0",
+      "role": "other",
+      "media_type": "application/octet-stream",
+      "uri": "raes-environment-pack:/docs/concepts.md",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "032329a9ddb2a9e501682b92a6c0989b09a1ef06628869ea59a72740da769059"
+      },
+      "size_bytes": 613,
+      "created_at": "2026-09-09T00:00:00Z",
+      "source": "shifter",
+      "satisfies_refs": [],
+      "sensitivity": "internal",
+      "description": null
+    },
+    "artifact-1": {
+      "artifact_id": "artifact-1",
+      "role": "other",
+      "media_type": "application/octet-stream",
+      "uri": "raes-environment-pack:/docs/provenance-ledger.yaml",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "434c81fbfee2af9cac639a6fc00fac0a961690d9eb84809f3ff2622a6d778d79"
+      },
+      "size_bytes": 814,
+      "created_at": "2026-09-09T00:00:00Z",
+      "source": "shifter",
+      "satisfies_refs": [],
+      "sensitivity": "internal",
+      "description": null
+    },
+    "artifact-2": {
+      "artifact_id": "artifact-2",
+      "role": "other",
+      "media_type": "application/octet-stream",
+      "uri": "raes-environment-pack:/pack.yaml",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "79dcb8362618d3cfd2bb6e92128b36e9ddc0a20ab85445fb056942d8dca00fa5"
+      },
+      "size_bytes": 517,
+      "created_at": "2026-09-09T00:00:00Z",
+      "source": "shifter",
+      "satisfies_refs": [],
+      "sensitivity": "internal",
+      "description": null
+    },
+    "artifact-3": {
+      "artifact_id": "artifact-3",
+      "role": "other",
+      "media_type": "application/octet-stream",
+      "uri": "raes-environment-pack:/sdl/smoke-linux.sdl.yaml",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "c14ad8e8bbc8b4b971934dd0a83699179629c736ae5570d33f8b19e8e90acfbb"
+      },
+      "size_bytes": 2858,
+      "created_at": "2026-09-09T00:00:00Z",
+      "source": "shifter",
+      "satisfies_refs": [],
+      "sensitivity": "internal",
+      "description": null
+    }
+  },
+  "set_digest": "sha256:7e96c1da428b525330376a1f1b3d6eb0de11ff81576063dd8bb7addf92b57c49"
+}

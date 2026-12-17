@@ -17,6 +17,8 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
+from config._product_env import product_env
+
 load_dotenv()
 
 # Sub-module re-exports. Each sub-module declares ``__all__`` so the
@@ -27,36 +29,46 @@ load_dotenv()
 # pattern uses ``from .base import *``).
 from config._api_token_settings import *  # NOSONAR  # noqa: E402
 from config._browser_security import *  # NOSONAR  # noqa: E402
+
+# Every browser session carries a stable, revocable, non-secret credential
+# reference used by delayed-operation reauthorization.
+SESSION_ENGINE = "management.session_backend"
 from config._cache_settings import *  # NOSONAR  # noqa: E402
 from config._channels import *  # NOSONAR  # noqa: E402
 from config._channels import _build_channel_layers  # noqa: E402
 from config._cloud import *  # NOSONAR  # noqa: E402
+from config._credential_settings import *  # NOSONAR  # noqa: E402
 from config._ctf_communication_settings import *  # NOSONAR  # noqa: E402
 from config._ctf_content_settings import *  # NOSONAR  # noqa: E402
+from config._ctf_egress_settings import *  # NOSONAR  # noqa: E402
 from config._drf_settings import *  # NOSONAR  # noqa: E402
 from config._email import *  # NOSONAR  # noqa: E402
 from config._guacamole_settings import *  # NOSONAR  # noqa: E402
 from config._logging_config import *  # NOSONAR  # noqa: E402
+from config._openfga_settings import *  # NOSONAR  # noqa: E402
 from config._rate_limit_settings import *  # NOSONAR  # noqa: E402
 from config._runtime_env import AUTH_PROVIDER, IS_TEST_RUN, require_environment, required_runtime_env  # noqa: E402
-from config._terminal_assets import *  # NOSONAR  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Stable cloud/account deployment identity for the tamper-evident audit chain.
+# Cloud renderers set this explicitly; local development may leave it blank.
+AUDIT_DEPLOYMENT_SCOPE = product_env("AUDIT_DEPLOYMENT_SCOPE", "").strip()
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
     """Parse boolean environment variables using explicit true/false strings."""
-    return os.environ.get(name, str(default)).lower() == "true"
+    return product_env(name, str(default)).lower() == "true"
 
 
 def _env_csv(name: str) -> list[str]:
     """Parse comma-separated environment variables into normalized lists."""
-    return [item.strip().lower() for item in os.environ.get(name, "").split(",") if item.strip()]
+    return [item.strip().lower() for item in product_env(name, "").split(",") if item.strip()]
 
 
 def _env_list(name: str) -> list[str]:
     """Parse comma-separated environment variables into stripped string lists."""
-    return [item.strip() for item in os.environ.get(name, "").split(",") if item.strip()]
+    return [item.strip() for item in product_env(name, "").split(",") if item.strip()]
 
 
 def _env_int(name: str, default: int) -> int:
@@ -65,7 +77,7 @@ def _env_int(name: str, default: int) -> int:
     An empty/unset value uses the default; a non-integer value is a
     configuration error and fails loud rather than silently degrading.
     """
-    raw = os.environ.get(name, "").strip()
+    raw = product_env(name, "").strip()
     if not raw:
         return default
     try:
@@ -77,7 +89,7 @@ def _env_int(name: str, default: int) -> int:
 # Security
 _test_secret_key_default = "django-tests-secret-key" if IS_TEST_RUN else None
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", _test_secret_key_default)
+SECRET_KEY = product_env("DJANGO_SECRET_KEY", _test_secret_key_default)
 if not SECRET_KEY:
     raise ValueError("DJANGO_SECRET_KEY environment variable is required")
 # SECRET_KEY_FALLBACKS (zero-downtime rotation) lives in config._database_settings.
@@ -106,23 +118,19 @@ FIELD_ENCRYPTION_KEY = required_runtime_env(
     "FIELD_ENCRYPTION_KEY",
     dev_default="YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=",  # NOSONAR - dev/test/build synthetic key
 )
-_csrf_origins = os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+_csrf_origins = product_env("DJANGO_CSRF_TRUSTED_ORIGINS", "")
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_origins.split(",") if o.strip()]
 
 # Site URL for internal callbacks (e.g., provisioner callback)
 # Required in all environments - no default fallback
-SITE_URL = os.environ.get("SITE_URL")
-
-# Public documentation site (ADR-038). Templates link out to the hosted mkdocs
-# site rather than the retired in-app docs reader; kept here (config, not
-# hardcoded in templates) and exposed via mission_control.context_processors.
-# docs_site_url. Trailing slash so template paths append directly.
-DOCS_SITE_URL = os.environ.get("DOCS_SITE_URL", "https://brad-edwards.github.io/shifter/")
+SITE_URL = product_env("SITE_URL")
 
 # Application definition
 INSTALLED_APPS = [
     "daphne",
-    "django.contrib.admin",
+    # Explicit registration only: config.policy_admin_site is the sole admin
+    # site, so no app or library autodiscovers onto the unmounted default site.
+    "django.contrib.admin.apps.SimpleAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -136,6 +144,7 @@ INSTALLED_APPS = [
     "health_check.storage",
     "config.apps.PortalConfig",
     "rest_framework",
+    "knox",
     "drf_spectacular",
     "drf_spectacular_sidecar",
     # GCP SendGrid/Mailgun email backends (AWS uses django-ses); see config/_email.py.
@@ -171,6 +180,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "config.session_credentials.CredentialSessionMiddleware",
     "config.middleware.CTFAccountBoundaryMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -191,13 +201,10 @@ TEMPLATES = [
             "context_processors": [
                 "django.template.context_processors.debug",
                 "django.template.context_processors.request",
+                # Lazy per-response CSP nonce (ADR-036); only the SPA host reads it.
+                "django.template.context_processors.csp",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "mission_control.context_processors.active_range",
-                "mission_control.context_processors.terminal_cdn_assets",
-                "mission_control.context_processors.docs_site_url",
-                "config.context_processors.user_permissions",
-                "ctf.context_processors.ctf_navigation",
             ],
         },
     },
@@ -212,16 +219,15 @@ ASGI_APPLICATION = "config.asgi.application"
 # Channel-layer construction lives in ``config._channels`` so this module
 # stays under the 500-line cap. See that module's docstring for the
 # AWS/GCP TLS posture matrix.
-REDIS_HOST = os.environ.get("REDIS_HOST", "")
-REDIS_PORT = int(os.environ.get("REDIS_PORT", "6379"))
+REDIS_HOST = product_env("REDIS_HOST", "")
+REDIS_PORT = int(product_env("REDIS_PORT", "6379"))
 CHANNEL_LAYERS = _build_channel_layers(os.environ)
 
-# Shared WebSocket notification subsystem enablement (issue #941). The shared
-# persisted notification path (``/ws/notifications/``) has no front-end consumer,
-# so it is disabled by default: when off, publishing creates no per-recipient rows
-# and performs no channel-layer fan-out, and the shared socket is parked. Set to
-# "true" only once a real browser consumer, bounded fan-out, and scheduled pruning
-# exist. Non-secret boolean; absent env means disabled.
+# Shared WebSocket notification capability (issue #941, ADR-072). Supported
+# deployments render "true"; each CTF event then selects its live notification
+# kinds, so an unused event does no work. When off, publishing creates no
+# per-recipient rows and performs no channel-layer fan-out, and the shared socket
+# is parked. Non-secret boolean; absent env means disabled (local and test).
 WEBSOCKET_NOTIFICATIONS_ENABLED = _env_bool("WEBSOCKET_NOTIFICATIONS_ENABLED", False)
 
 # Shared WebSocket notification replay bounds (issue #679).
@@ -245,7 +251,7 @@ from config._terminal_settings import *  # noqa: E402  # NOSONAR
 # exceed the maximum gap between heartbeats; the default is set well above the
 # legitimate spin-up window (default range_spinup_minutes=30) plus retry/poll
 # jitter so a genuinely in-flight spin-up is never marked FAILED on the
-# multi-node portal. See docs/architecture/ctf-scheduler-concurrency-preflight-942.md.
+# multi-node portal. See the #942 architecture preflight.
 CTF_SCHEDULER_STALE_TASK_MINUTES = _env_int("CTF_SCHEDULER_STALE_TASK_MINUTES", 120)
 
 # CTF-1003: automated range cleanup destroys ranges in batches with a pause
@@ -274,7 +280,6 @@ from config._database_settings import *  # noqa: E402  # NOSONAR
 # #27: deployment-owned Mission Control lease policy (parsed/validated by
 # shared.mission_control_lease); canonical 30/30/365 defaults when unset.
 from config._mission_control_lease_settings import *  # noqa: E402  # NOSONAR
-from config._model_access_settings import *  # noqa: E402  # NOSONAR
 from config._raes_settings import *  # noqa: E402  # NOSONAR
 
 # #28: deployment-owned warm-pool policy (parsed/validated by shared.warm_pool.policy),
@@ -307,7 +312,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 MEDIA_ROOT = BASE_DIR / "media"
 
 # Use simple static storage for tests (no manifest required)
-if os.environ.get("TESTING") == "1":
+if product_env("TESTING") == "1":
     STORAGES = {
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
         "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
@@ -344,7 +349,7 @@ if not DEBUG:
     # is opt-in because submission to the browser-baked preload list is
     # near-irreversible (chromium docs: weeks-to-months to remove); only
     # enable once you actually intend to submit chrome://net-internals.
-    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_SECONDS = int(product_env("SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", True)
     SECURE_HSTS_PRELOAD = _env_bool("SECURE_HSTS_PRELOAD", False)
 
@@ -365,13 +370,6 @@ from config._oidc_settings import *  # noqa: E402  # NOSONAR
 # Shifter Configuration
 # ------------------------------------------------------------------------------
 
-SHIFTER_SUPPORT_EMAIL = os.environ.get("SHIFTER_SUPPORT_EMAIL", "noreply@shifter.local")  # NOSONAR
-
-# Provisioning timeout - how long dashboard waits before showing timeout error
-# UI fallback is 60 min if not provided (avoids long range standup issues during testing)
-# 30 minutes
-PROVISIONING_TIMEOUT_MS = 30 * 60 * 1000
-
 # Agent upload limits
 # 2GB max per file
 AGENT_MAX_FILE_SIZE_MB = 2048
@@ -390,7 +388,7 @@ AGENT_UPLOAD_URL_EXPIRES = 600
 # remain inspectable.
 _UPLOAD_INSPECTION_FLOOR = 512
 try:
-    _UPLOAD_INSPECTION_RAW = int(os.environ.get("UPLOAD_INSPECTION_MAX_HEADER_BYTES", str(_UPLOAD_INSPECTION_FLOOR)))
+    _UPLOAD_INSPECTION_RAW = int(product_env("UPLOAD_INSPECTION_MAX_HEADER_BYTES", str(_UPLOAD_INSPECTION_FLOOR)))
 except ValueError:
     _UPLOAD_INSPECTION_RAW = _UPLOAD_INSPECTION_FLOOR
 UPLOAD_INSPECTION_MAX_HEADER_BYTES = max(_UPLOAD_INSPECTION_RAW, _UPLOAD_INSPECTION_FLOOR)
@@ -422,8 +420,8 @@ SECRET_CACHE_MAX_ENTRIES = _env_int("SECRET_CACHE_MAX_ENTRIES", 256)
 # Bounded exponential backoff inside mission_control.guacamole guards against the
 # token-readiness race that surfaces as a redirect to the Guacamole login page on
 # the user's first click.
-GUACAMOLE_TOKEN_RETRY_ATTEMPTS = int(os.environ.get("GUACAMOLE_TOKEN_RETRY_ATTEMPTS", "3"))
-GUACAMOLE_TOKEN_RETRY_BASE_DELAY_MS = int(os.environ.get("GUACAMOLE_TOKEN_RETRY_BASE_DELAY_MS", "200"))
+GUACAMOLE_TOKEN_RETRY_ATTEMPTS = int(product_env("GUACAMOLE_TOKEN_RETRY_ATTEMPTS", "3"))
+GUACAMOLE_TOKEN_RETRY_BASE_DELAY_MS = int(product_env("GUACAMOLE_TOKEN_RETRY_BASE_DELAY_MS", "200"))
 
 # ------------------------------------------------------------------------------
 # Range event reconciliation (Phase 3, #476)
@@ -431,26 +429,32 @@ GUACAMOLE_TOKEN_RETRY_BASE_DELAY_MS = int(os.environ.get("GUACAMOLE_TOKEN_RETRY_
 
 # Seconds a RangeInstance must remain in a non-terminal status without being
 # updated before the reconciler considers it stale and re-drives the projection.
-RANGE_RECONCILE_STALE_SECONDS: int = int(os.environ.get("RANGE_RECONCILE_STALE_SECONDS", "300"))
+RANGE_RECONCILE_STALE_SECONDS: int = int(product_env("RANGE_RECONCILE_STALE_SECONDS", "300"))
 
 # Maximum RangeInstance rows the reconciler processes per run (bounded batch).
-RANGE_RECONCILE_BATCH_SIZE: int = int(os.environ.get("RANGE_RECONCILE_BATCH_SIZE", "100"))
+RANGE_RECONCILE_BATCH_SIZE: int = int(product_env("RANGE_RECONCILE_BATCH_SIZE", "100"))
 
-# ADR-008-R7: size of the pre-provisioned GCP OpenVPN gateway service-account
-# pool. Each active range that requests OpenVPN reserves one slot
-# (Range.allocate_vpn_gateway_slot -> sh-vpn-pool-<slot>); this bounds concurrent
-# OpenVPN ranges and MUST match the Terraform `vpn_gateway_pool_size` that
-# pre-creates the pool SAs. Single isolated tenant / single project.
-VPN_GATEWAY_POOL_SIZE: int = int(os.environ.get("VPN_GATEWAY_POOL_SIZE", "24"))
+# ADR-039-R10: deployment opt-in for participant OpenVPN access (#2030, #2480).
+# When true, a GCE RAES launch whose scenario declares exactly one
+# participant-access target mints an OpenVPN capability. The participant then
+# connects through the tenant's shared OpenVPN server pool.
+RANGE_OPENVPN_ENABLED: bool = _env_bool("RANGE_OPENVPN_ENABLED", False)
+
+# The shared OpenVPN pool controller authenticates to the portal with a
+# Google-signed identity token for this audience. The token email and immutable
+# numeric subject must match the pool service account (#2480). Unset values
+# refuse every controller request.
+VPN_CONTROL_AUDIENCE: str = product_env("VPN_CONTROL_AUDIENCE", "")
+VPN_CONTROLLER_SERVICE_ACCOUNT_EMAIL: str = product_env("VPN_CONTROLLER_SERVICE_ACCOUNT_EMAIL", "")
+VPN_CONTROLLER_SERVICE_ACCOUNT_ID: str = product_env("VPN_CONTROLLER_SERVICE_ACCOUNT_ID", "")
 
 # ------------------------------------------------------------------------------
 # CTF Configuration
 # ------------------------------------------------------------------------------
 
-CTF_FROM_EMAIL = os.environ.get("CTF_FROM_EMAIL", "ctf@example.com")
-CTF_DEFAULT_RANGE_SPINUP_MINUTES = int(os.environ.get("CTF_DEFAULT_RANGE_SPINUP_MINUTES", "30"))
-CTF_DEFAULT_CLEANUP_DELAY_HOURS = int(os.environ.get("CTF_DEFAULT_CLEANUP_DELAY_HOURS", "24"))
-CTFD_PLATFORM_URL = os.environ.get("CTFD_PLATFORM_URL", "https://ctf.shifter.example.com/login")
+CTF_FROM_EMAIL = product_env("CTF_FROM_EMAIL", "ctf@example.com")
+CTF_DEFAULT_RANGE_SPINUP_MINUTES = int(product_env("CTF_DEFAULT_RANGE_SPINUP_MINUTES", "30"))
+CTF_DEFAULT_CLEANUP_DELAY_HOURS = int(product_env("CTF_DEFAULT_CLEANUP_DELAY_HOURS", "24"))
 
 # ------------------------------------------------------------------------------
 # Environment

@@ -7,23 +7,33 @@ authorized for the event's viewing participants, staff, and the owning
 organizer. Publishing is best-effort — a bus outage never affects the
 triggering action — and disconnected participants receive pending
 notifications on their next connection (shared-bus replay).
+
+Frames stay in a closed, content-free set (ADR-072-R4): a message reference,
+a ``position_changed`` or ``range_ready`` hint, or a generic ``refresh``.
+Each hint has its own occurrence identity, so distinct hints never collapse.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from collections.abc import Mapping
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
 
-if TYPE_CHECKING:
-    from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
-
-    from ctf.models import CTFEvent
+from ctf.enums import LiveNotificationKind
+from ctf.exceptions import CTFError
+from ctf.models import CTFEvent
+from ctf.services.event_projection import authorize_event_projection
+from shared.credentials import CredentialContext
+from shared.notifications import notifications_enabled, publish_notification, register_notification_type
 
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_TYPE = "ctf_event"
 TOPIC_PREFIX = "ctf:event"
+
+# Content-free socket hints; the browser reads detail only through authenticated APIs.
+HINT_KINDS = frozenset({LiveNotificationKind.POSITION_CHANGED, LiveNotificationKind.RANGE_READY})
 
 
 def event_topic(event_id: object) -> str:
@@ -33,10 +43,6 @@ def event_topic(event_id: object) -> str:
 
 def _topic_event(topic: str) -> CTFEvent | None:
     """Resolve a ``ctf:event:<uuid>`` topic to a live event, or None."""
-    from uuid import UUID
-
-    from ctf.models import CTFEvent
-
     try:
         event_id = UUID(topic.rsplit(":", 1)[-1])
     except ValueError:
@@ -44,92 +50,97 @@ def _topic_event(topic: str) -> CTFEvent | None:
     return CTFEvent.objects.filter(pk=event_id, deleted_at__isnull=True).only("id", "created_by_id").first()
 
 
-def _can_subscribe(user: AbstractBaseUser | AnonymousUser, topic: str) -> bool:
-    """Authorize a subscription: event organizer, eligible staff, or viewing participant.
-
-    A live staff row authorizes only while the account still holds the global CTF
-    Organizer role (#1922 review — no stale-row bypass).
-    """
-    from ctf.models import CTFEventStaff, CTFParticipant
-    from ctf.services.event.staff import actor_is_active_ctf_organizer
-    from ctf.services.participant import viewing_participant_q
-
-    user_id = getattr(user, "pk", None)
-    if user_id is None:
+def _can_subscribe(credential: CredentialContext, topic: str) -> bool:
+    """Authorize the actual current browser proof, never SQL owner/group flags."""
+    if not isinstance(credential, CredentialContext) or credential.principal.kind != "human":
         return False
     event = _topic_event(topic)
     if event is None:
         return False
-    return (
-        event.created_by_id == user_id
-        or (
-            CTFEventStaff.objects.filter(event=event, user_id=user_id, deleted_at__isnull=True).exists()
-            and actor_is_active_ctf_organizer(user_id)
-        )
-        or CTFParticipant.objects.filter(viewing_participant_q(), event=event, user_id=user_id).exists()
-    )
+    try:
+        authorize_event_projection(credential, event.pk)
+        allowed = True
+    except CTFError:
+        allowed = False
+    return allowed
+
+
+def _reference_payload(payload: Mapping[str, Any]) -> dict[str, str]:
+    """Never replay retained legacy content through the newly admitted socket."""
+    kind = payload.get("kind")
+    if kind in {hint.value for hint in HINT_KINDS}:
+        return {"kind": kind}
+    return _communication_reference(payload) if kind == "communication" else {"kind": "refresh"}
+
+
+def _communication_reference(payload: Mapping[str, Any]) -> dict[str, str]:
+    """Project a message wake-up to its validated identifiers, or a refresh hint."""
+    try:
+        return {
+            "kind": "communication",
+            "snapshot_id": str(UUID(payload["snapshot_id"])),
+            "intent_id": str(UUID(payload["intent_id"])),
+        }
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return {"kind": "refresh"}
+
+
+def live_kind_enabled(event: CTFEvent, kind: LiveNotificationKind | str) -> bool:
+    """Return True when the deployment capability is on and the event selects ``kind``."""
+    return notifications_enabled() and LiveNotificationKind(kind).value in (event.live_notifications or [])
+
+
+def event_selects(event_id: UUID, kind: LiveNotificationKind) -> bool:
+    """Return True when the event row lists ``kind``; reads one column only."""
+    kinds = CTFEvent.objects.filter(pk=event_id).values_list("live_notifications", flat=True).first() or []
+    return kind.value in kinds
 
 
 def register_ctf_notifications() -> None:
     """Register the CTF notification type with the shared bus (idempotent)."""
-    from shared.notifications import register_notification_type
-
     register_notification_type(
         name=NOTIFICATION_TYPE,
         topic_prefix=TOPIC_PREFIX,
         can_subscribe=_can_subscribe,
+        payload_handler=_reference_payload,
     )
 
 
-def publish_event_notification(
+def publish_live_hint(
     event: CTFEvent,
-    kind: str,
-    payload: dict[str, Any],
+    kind: LiveNotificationKind,
     *,
-    recipient_ids: list[int] | None = None,
-) -> None:
-    """Publish one event-scoped browser notification, best-effort.
+    recipient_ids: list[int],
+    occurrence: str,
+) -> int:
+    """Publish one content-free hint to ``recipient_ids``, best-effort (CTF-802).
 
-    ``recipient_ids`` narrows delivery (e.g. a single participant's
-    range-ready notice); by default every viewing participant with an
-    account plus the organizer receives it.
+    ``occurrence`` names this hint (for example, a range generation or one
+    reconcile result), so a replay maps to the same row and distinct hints never
+    collapse onto the event's identity. Returns the number of rows published; 0
+    when the event does not select ``kind`` or there is no account recipient.
     """
-    from shared.notifications import notifications_enabled, publish_notification
-
+    kind = LiveNotificationKind(kind)
+    if kind not in HINT_KINDS:
+        raise ValueError("Unsupported live hint")
+    recipients = [int(user_id) for user_id in recipient_ids if user_id is not None]
+    if not recipients or not live_kind_enabled(event, kind):
+        return 0
+    published: list[Any] = []
     try:
-        if not notifications_enabled():
-            return
         # Idempotent re-registration: registration normally happens in
-        # apps.ready, but test isolation (and any future registry reset)
-        # must not silently drop CTF publishes.
+        # apps.ready, but a registry reset must not silently drop the hint.
         register_ctf_notifications()
-        if recipient_ids is None:
-            from ctf.models import CTFParticipant
-            from ctf.services.event.staff import eligible_co_organizer_ids
-            from ctf.services.participant import viewing_participant_q
-
-            recipient_ids = list(
-                CTFParticipant.objects.filter(viewing_participant_q(), event=event, user_id__isnull=False)
-                .values_list("user_id", flat=True)
-                .distinct()
-            )
-            # Organizer-directed recipients are the canonical owner plus live full
-            # co-organizers who are still eligible (active + global CTF Organizer
-            # role), derived from current assignments and de-duplicated (#1922).
-            # Distinct from notification sender/`created_by` attribution;
-            # moderators/judges are unchanged.
-            recipient_ids.append(event.created_by_id)
-            recipient_ids.extend(eligible_co_organizer_ids(event))
-            recipient_ids = list(dict.fromkeys(recipient_ids))
-        publish_notification(
+        published = publish_notification(
             NOTIFICATION_TYPE,
             topic=event_topic(event.pk),
-            payload={"kind": kind, "event_name": event.name, **payload},
-            recipient_ids=recipient_ids,
-            event_id=event.pk,
+            payload={"kind": kind.value},
+            recipient_ids=recipients,
+            event_id=uuid5(NAMESPACE_URL, f"shifter:ctf-live-hint:{event.pk}:{kind.value}:{occurrence}"),
         )
     except Exception:
-        logger.exception("Failed to publish %s notification for event %s", kind, event.pk)
+        logger.exception("Failed to publish %s hint for event %s", kind.value, event.pk)
+    return len(published)
 
 
 def publish_communication_wakeup(
@@ -142,21 +153,18 @@ def publish_communication_wakeup(
     """Publish one reference-only in-app communication wake-up, best-effort (#2098).
 
     The wake-up is an accelerator over the durable inbox (the ``RecipientSnapshot`` /
-    ``ParticipantReceipt`` committed at admission), never the source of truth. It
+    ``RecipientReceipt`` committed at admission), never the source of truth. It
     uses the stable per-recipient ``snapshot_id`` as the shared replay identity so
     distinct communications never collapse onto one row and a replayed wake-up maps
-    to the same row (no duplicate visible entries) -- unlike the event-scoped
-    ``publish_event_notification``, which keys on the event UUID. It carries only
+    to the same row (no duplicate visible entries). It carries only
     identifiers, never message subject, body, recipient PII, or secrets.
 
     Returns True when a wake-up row was published, False when the subsystem is
     disabled or there is no account recipient to wake.
     """
-    from shared.notifications import notifications_enabled, publish_notification
-
     if not notifications_enabled() or recipient_user_id is None:
         return False
-    # Idempotent re-registration (mirrors publish_event_notification): a registry
+    # Idempotent re-registration (mirrors publish_live_hint): a registry
     # reset or test isolation must not silently drop the wake-up.
     register_ctf_notifications()
     published = publish_notification(

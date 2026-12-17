@@ -3,14 +3,12 @@
 import json
 from typing import Any
 
-from shared.cloud.preparation_installation import PreparationInstallation
+from shared.cloud.preparation_installation_spec import PreparationInstallation, _resource
 from shared.preparation_grant import PreparationGrantConfiguration
 
 
 def preparation_policy(installation: PreparationInstallation) -> dict[str, Any]:
     """The operator owns this policy; adapter installers cannot edit its authority."""
-    from shared.cloud.preparation_installation import _resource
-
     grant = installation.grant
     accounts = {
         grant.builder_service_account: grant.approved_worker_images,
@@ -160,8 +158,8 @@ def _sandbox_checks(pull_check: str) -> list[tuple[str, str]]:
         ),
         (
             """
-            variables.c.securityContext.runAsNonRoot && variables.c.securityContext.runAsUser == 1000 &&
-            variables.c.securityContext.runAsGroup == 1000 &&
+            variables.c.securityContext.runAsNonRoot && variables.c.securityContext.runAsUser == 10001 &&
+            variables.c.securityContext.runAsGroup == 10001 &&
             !variables.c.securityContext.allowPrivilegeEscalation &&
             variables.c.securityContext.readOnlyRootFilesystem && (!has(variables.c.securityContext.privileged)
             || !variables.c.securityContext.privileged) && variables.c.securityContext.capabilities.drop ==

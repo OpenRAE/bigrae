@@ -41,6 +41,10 @@ WS_ROUTES: dict[str, str] = {
     "ws:range-status": "/ws/range-status/{request_id}/",
 }
 
+# Dedicated lifecycle executors that cannot be selected by the generic
+# weighted-route runner. The strict gate drives this exactly once per actor.
+GATE_ROUTES = frozenset({"guacamole:session-hold"})
+
 
 def http_method_and_path(route_class: str) -> tuple[str, str]:
     """Return ``(method, path)`` for an active HTTP route class. Raises KeyError if unknown."""
@@ -108,7 +112,7 @@ class LiveRouteExecutor:
                     uuid = instances[0].get("uuid") or instances[0].get("instance_uuid")
                     if uuid:
                         targets["instance_uuid"] = str(uuid)
-        except Exception:
+        except Exception:  # noqa: BLE001  # best-effort discovery: target-dependent routes then record no_target
             return targets
         return targets
 
@@ -130,7 +134,7 @@ class LiveRouteExecutor:
         start = time.monotonic()
         try:
             resp = await client.request(method, path, **({"json": body} if body else {}))
-        except Exception:
+        except Exception:  # noqa: BLE001  # load-route boundary: the result records transport_error
             elapsed = (time.monotonic() - start) * 1000.0
             return RouteResult(
                 route_class, "http", ok=False, status_code=None, latency_ms=elapsed, error_category="transport_error"
@@ -190,7 +194,7 @@ class LiveRouteExecutor:
             return RouteResult(
                 route_class, "ws", ok=True, status_code=None, latency_ms=open_ms, ws_opened=True, close_code=1000
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # load-route boundary: the result records the close code or ws_drop
             elapsed = (time.monotonic() - start) * 1000.0
             code = _extract_close_code(exc)
             ok, category = ws_close_result(code) if code is not None else (False, "ws_drop")
@@ -213,6 +217,7 @@ class LiveRouteExecutor:
 
     async def aclose(self) -> None:
         for client in self._clients.values():
+            # Best-effort shutdown: one failed close must not stop the others.
             with contextlib.suppress(Exception):
                 await client.aclose()
 

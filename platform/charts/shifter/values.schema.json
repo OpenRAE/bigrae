@@ -1,17 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Shifter Helm values",
+  "title": "BigRAE Helm values",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "provider",
     "profile",
     "deployment",
+    "capacityProfile",
     "capabilities",
     "namespaces",
     "serviceAccounts",
     "runtimeEnv",
     "guacamoleRuntimeSecret",
+    "openfga",
     "images",
     "imagePullPolicy",
     "identity",
@@ -29,76 +31,269 @@
     "edge"
   ],
   "properties": {
-    "modelBroker": {
+    "rdsIam": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "databaseUsers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "portal": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$"
+            },
+            "workers": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$"
+            },
+            "ctf-scheduler": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$"
+            },
+            "provisioner-launcher": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$"
+            }
+          }
+        }
+      }
+    },
+    "openfga": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "enabled"
+        "enabled",
+        "image",
+        "replicas",
+        "hostname",
+        "storeId",
+        "modelId",
+        "listObjectsDeadlineMs",
+        "runtimeSecretName",
+        "caConfigMapName",
+        "databaseCidrs",
+        "databasePort",
+        "pools",
+        "resources",
+        "migrationSecretName",
+        "adminSecretName",
+        "runtimeDatabaseUser",
+        "adminDatabaseUser"
       ],
       "properties": {
         "enabled": {
           "type": "boolean"
         },
-        "global_access": {
-          "type": "boolean"
+        "image": {
+          "type": "string",
+          "const": "docker.io/openfga/openfga@sha256:d53ce5c48413d01e75ecf375f3f74eb35c50f155fc028c41d03dbc7c9838fb38"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10
         },
         "hostname": {
           "type": "string",
-          "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$|^$"
+          "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])$"
         },
-        "vip": {
+        "storeId": {
           "type": "string",
-          "pattern": "^(10\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])|172\\.(1[6-9]|2[0-9]|3[01])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])|192\\.168\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]))$|^$"
+          "pattern": "^$|^[0-9A-HJKMNP-TV-Z]{26}$"
         },
-        "tls_secret_name": {
+        "modelId": {
           "type": "string",
-          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$|^$"
+          "pattern": "^$|^[0-9A-HJKMNP-TV-Z]{26}$"
         },
-        "control_tls_secret_name": {
+        "listObjectsDeadlineMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 10000
+        },
+        "runtimeSecretName": {
+          "$ref": "#/$defs/dnsLabel"
+        },
+        "caConfigMapName": {
+          "$ref": "#/$defs/dnsLabel"
+        },
+        "databaseCidrs": {
+          "$ref": "#/$defs/cidrList"
+        },
+        "databasePort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "pools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minOpen",
+            "minIdle",
+            "maxOpen"
+          ],
+          "properties": {
+            "minOpen": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "minIdle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "maxOpen": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "migrationSecretName": {
+          "$ref": "#/$defs/dnsLabel"
+        },
+        "adminSecretName": {
+          "$ref": "#/$defs/dnsLabel"
+        },
+        "runtimeDatabaseUser": {
           "type": "string",
-          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$|^$"
+          "maxLength": 63,
+          "pattern": "^[a-zA-Z0-9_@.-]*$"
         },
-        "trust_configmap_name": {
+        "adminDatabaseUser": {
           "type": "string",
-          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$|^$"
+          "maxLength": 63,
+          "pattern": "^[a-zA-Z0-9_@.-]*$"
         },
-        "gsa": {
+        "migrationDatabaseUser": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$|^$"
+          "maxLength": 63,
+          "pattern": "^[a-zA-Z0-9_@.-]*$"
         },
-        "region": {
-          "type": "string",
-          "pattern": "^[a-z]+-[a-z]+[0-9]+$|^$"
-        },
-        "control_env": {
+        "serviceAccountAnnotations": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "MODEL_ACCESS_ENABLED": {"enum": ["true", "false"]},
-            "MODEL_ACCESS_CATALOG_PATH": {"const": "/etc/shifter/model-access/catalog.json"},
-            "MODEL_ACCESS_CATALOG_DIGEST": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+            "runtime": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "admin": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "migrator": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "passwordDatastore": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+            },
+            "caBundleB64": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9+/=]*$"
+            },
+            "secretArns": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "runtime": {
+                  "type": "string",
+                  "pattern": "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+                },
+                "admin": {
+                  "type": "string",
+                  "pattern": "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+                },
+                "migrator": {
+                  "type": "string",
+                  "pattern": "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+                }
+              }
+            },
+            "credentialRefresh": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "schedule": {
+                  "type": "string",
+                  "minLength": 9
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "requests",
+                    "limits"
+                  ],
+                  "properties": {
+                    "requests": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "databaseCidrs": {
+            "minItems": 1
           },
-          "if": {"minProperties": 1},
-          "then": {"required": ["MODEL_ACCESS_ENABLED", "MODEL_ACCESS_CATALOG_PATH", "MODEL_ACCESS_CATALOG_DIGEST"]}
-        },
-        "catalog_json": {
-          "type": "string"
-        },
-        "catalog_digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$|^$"
-        },
-        "admitted_subnets": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^(10\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])/(8|9|[12][0-9]|3[0-2])|172\\.(1[6-9]|2[0-9]|3[01])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])/(1[2-9]|2[0-9]|3[0-2])|192\\.168\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])/(1[6-9]|2[0-9]|3[0-2]))$"
+          "runtimeDatabaseUser": {
+            "minLength": 1
           },
-          "maxItems": 256,
-          "uniqueItems": true
-        },
-        "identities_json": {
-          "type": "string"
+          "adminDatabaseUser": {
+            "minLength": 1
+          }
         }
       }
     },
@@ -127,6 +322,18 @@
         }
       }
     },
+    "capacityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "participants"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(?:|gcp-shared-v[1-9][0-9]*-p(?:10|30|50|100|200|300|500))$"
+        },
+        "participants": { "type": "integer", "minimum": 0, "maximum": 10000 }
+      }
+    },
     "capabilities": {
       "type": "object",
       "additionalProperties": false,
@@ -140,7 +347,8 @@
         "gcpBackendConfig": { "type": "boolean" },
         "gcpManagedTls": { "type": "boolean" },
         "kubernetesJobLauncher": { "type": "boolean" },
-        "gcpAccessNodePool": { "type": "boolean" }
+        "gcpAccessNodePool": { "type": "boolean" },
+        "featureArtifactAcquisition": { "type": "boolean" }
       }
     },
     "namespaces": {
@@ -152,22 +360,71 @@
         "jobs": { "$ref": "#/$defs/dnsLabel" }
       }
     },
+    "featureArtifactAcquisition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serviceAccountAnnotations", "egressCidrs", "egressExcept"],
+      "properties": {
+        "serviceAccountAnnotations": { "$ref": "#/$defs/annotations" },
+        "egressCidrs": { "$ref": "#/$defs/cidrList" },
+        "egressExcept": { "$ref": "#/$defs/cidrList" }
+      }
+    },
+    "runtimePluginPool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["labeler"],
+      "properties": {
+        "labeler": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "nodeGroupAsg", "resources"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "nodeGroupAsg": { "type": "string", "pattern": "^[A-Za-z0-9_+=,.@/:-]{0,255}$" },
+            "resources": { "type": "object" }
+          }
+        }
+      }
+    },
     "serviceAccounts": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "portal",
         "workers",
+        "guacamoleClient",
         "ctfScheduler",
+        "migrator",
         "provisionerLauncher",
-        "provisioner"
+        "provisioner",
+        "guacd"
       ],
       "properties": {
-        "portal": { "$ref": "#/$defs/serviceAccount" },
-        "workers": { "$ref": "#/$defs/serviceAccount" },
-        "ctfScheduler": { "$ref": "#/$defs/serviceAccount" },
-        "provisionerLauncher": { "$ref": "#/$defs/serviceAccount" },
-        "provisioner": { "$ref": "#/$defs/serviceAccount" }
+        "portal": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "workers": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "guacamoleClient": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "ctfScheduler": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "migrator": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "provisionerLauncher": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "provisioner": {
+          "$ref": "#/$defs/serviceAccount"
+        },
+        "guacd": {
+          "$ref": "#/$defs/serviceAccount"
+        }
       }
     },
     "runtimeEnv": {
@@ -214,12 +471,45 @@
         }
       }
     },
+    "platformCredentialRefresh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "schedule", "guacamoleDbSecretArn", "guacamoleJsonAuthSecretArn", "deployments", "resources"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "schedule": { "type": "string", "minLength": 9 },
+        "guacamoleDbSecretArn": { "type": "string", "pattern": "^(|arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+)$" },
+        "guacamoleJsonAuthSecretArn": { "type": "string", "pattern": "^(|arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+)$" },
+        "deployments": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requests", "limits"],
+          "properties": {
+            "requests": { "type": "object", "additionalProperties": { "type": ["string", "number"] } },
+            "limits": { "type": "object", "additionalProperties": { "type": ["string", "number"] } }
+          }
+        }
+      }
+    },
     "provisioner": {
       "type": "object",
       "additionalProperties": false,
       "required": ["taskRunner"],
       "properties": {
         "taskRunner": { "enum": ["gcp", "aws"] }
+      }
+    },
+    "provisionerAdmission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inlineParams": { "type": "boolean" }
       }
     },
     "runtime": {
@@ -250,11 +540,13 @@
         "ctfCommunicationWorker",
         "guacamolePrune",
         "raesOperationRecordPrune",
+        "notificationPrune",
         "operationResultApplier",
         "outboxDrainer",
         "provisionerLauncher",
         "reconciler",
-        "warmPoolReconciler"
+        "warmPoolReconciler",
+        "packRemovalReconciler"
       ],
       "properties": {
         "cms": { "$ref": "#/$defs/scaledWorkload" },
@@ -264,24 +556,49 @@
         "ctfCommunicationWorker": { "$ref": "#/$defs/scaledWorkload" },
         "guacamolePrune": { "$ref": "#/$defs/scaledWorkload" },
         "raesOperationRecordPrune": { "$ref": "#/$defs/scaledWorkload" },
+        "notificationPrune": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schedule", "batchSize", "maxBatches", "resources"],
+          "properties": {
+            "schedule": { "type": "string", "pattern": "^\\S+( \\S+){4}$" },
+            "batchSize": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "maxBatches": { "type": "integer", "minimum": 1, "maximum": 1000 },
+            "resources": { "$ref": "#/$defs/resources" }
+          }
+        },
         "operationResultApplier": { "$ref": "#/$defs/scaledWorkload" },
         "outboxDrainer": { "$ref": "#/$defs/scaledWorkload" },
         "provisionerLauncher": { "$ref": "#/$defs/scaledWorkload" },
         "reconciler": { "$ref": "#/$defs/scaledWorkload" },
-        "warmPoolReconciler": { "$ref": "#/$defs/scaledWorkload" }
+        "warmPoolReconciler": { "$ref": "#/$defs/scaledWorkload" },
+        "packRemovalReconciler": { "$ref": "#/$defs/scaledWorkload" }
       }
     },
     "guacd": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["replicas", "resources", "freerdpConfigVolume"],
+      "required": ["replicas", "resources", "freerdpConfigVolume", "autoscaling", "terminationGracePeriodSeconds"],
       "properties": {
         "replicas": { "type": "integer", "minimum": 1 },
         "resources": { "$ref": "#/$defs/resources" },
-        "freerdpConfigVolume": { "$ref": "#/$defs/volume" }
+        "freerdpConfigVolume": { "$ref": "#/$defs/volume" },
+        "autoscaling": { "$ref": "#/$defs/autoscaling" },
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 30 }
       }
     },
-    "guacamoleClient": { "$ref": "#/$defs/scaledWorkload" },
+    "guacamoleClient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["replicas", "resources", "terminationGracePeriodSeconds", "postgresqlAbsoluteMaxConnections"],
+      "properties": {
+        "replicas": { "const": 1 },
+        "resources": { "$ref": "#/$defs/resources" },
+        "autoscaling": { "$ref": "#/$defs/autoscaling" },
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 30 },
+        "postgresqlAbsoluteMaxConnections": { "type": "integer", "minimum": 1, "maximum": 1000 }
+      }
+    },
     "security": {
       "type": "object",
       "additionalProperties": false,
@@ -313,7 +630,7 @@
           "required": ["annotations", "backendConfig"],
           "properties": {
             "annotations": { "$ref": "#/$defs/annotations" },
-            "backendConfig": { "$ref": "#/$defs/portalBackendConfig" }
+            "backendConfig": { "$ref": "#/$defs/backendConfig" }
           }
         },
         "guacamoleClient": {
@@ -334,17 +651,20 @@
         "enabled",
         "ingressSourceCidrs",
         "providerApiCidrs",
+        "providerApiEgressExcept",
         "privateServiceCidrs",
         "kubernetesApiCidrs",
         "rangeClusterApiCidrs",
         "rangeClusterApiPort",
         "rangeAccessCidrs",
-        "rangeAccessPorts"
+        "rangeAccessPorts",
+        "rangeProvisionerPorts"
       ],
       "properties": {
         "enabled": { "const": true },
         "ingressSourceCidrs": { "$ref": "#/$defs/cidrList" },
         "providerApiCidrs": { "$ref": "#/$defs/cidrList" },
+        "providerApiEgressExcept": { "$ref": "#/$defs/cidrList" },
         "privateServiceCidrs": { "$ref": "#/$defs/cidrList" },
         "kubernetesApiCidrs": { "$ref": "#/$defs/cidrList" },
         "rangeClusterApiCidrs": { "$ref": "#/$defs/cidrList" },
@@ -355,6 +675,15 @@
         },
         "rangeAccessCidrs": { "$ref": "#/$defs/cidrList" },
         "rangeAccessPorts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        },
+        "rangeProvisionerPorts": {
           "type": "array",
           "uniqueItems": true,
           "items": {
@@ -435,6 +764,101 @@
                 "frontendConfigName": { "$ref": "#/$defs/dnsLabel" }
               }
             }
+          }
+        }
+      }
+    }
+  ,
+    "cloudSqlProxy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "instanceConnectionName",
+        "databaseUsers",
+        "databaseCidrs"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "instanceConnectionName": {
+          "type": "string",
+          "pattern": "^$|^[a-z][a-z0-9-]{4,28}[a-z0-9]:[a-z][a-z0-9-]+:[a-z][a-z0-9-]{0,97}$"
+        },
+        "databaseUsers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "portal": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "workers": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "ctf-scheduler": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "provisioner-launcher": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "provisioner": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "openfga-runtime": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "openfga-admin": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            },
+            "openfga-migrator": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9][.]iam$"
+            }
+          }
+        },
+        "databaseCidrs": {
+          "$ref": "#/$defs/cidrList"
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "instanceConnectionName": {
+            "minLength": 1
+          },
+          "databaseUsers": {
+            "required": [
+              "portal",
+              "workers",
+              "ctf-scheduler",
+              "provisioner-launcher",
+              "provisioner"
+            ]
+          },
+          "databaseCidrs": {
+            "minItems": 1
           }
         }
       }
@@ -702,7 +1126,27 @@
       "required": ["replicas", "resources"],
       "properties": {
         "replicas": { "type": "integer", "minimum": 1 },
-        "resources": { "$ref": "#/$defs/resources" }
+        "resources": { "$ref": "#/$defs/resources" },
+        "autoscaling": { "$ref": "#/$defs/autoscaling" },
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 30 }
+      }
+    },
+    "autoscaling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "cpuUtilizationPercentage",
+        "scaleDownStabilizationSeconds"
+      ],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minReplicas": { "type": "integer", "minimum": 1 },
+        "maxReplicas": { "type": "integer", "minimum": 1 },
+        "cpuUtilizationPercentage": { "type": "integer", "minimum": 20, "maximum": 90 },
+        "scaleDownStabilizationSeconds": { "type": "integer", "minimum": 300, "maximum": 3600 }
       }
     },
     "securityIdentity": {
@@ -750,24 +1194,13 @@
     "backendConfig": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["enabled", "name", "securityPolicyName"],
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "name": { "$ref": "#/$defs/dnsLabel" },
-        "securityPolicyName": {
-          "type": "string",
-          "pattern": "^(?:|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
-        }
-      }
-    },
-    "portalBackendConfig": {
-      "type": "object",
-      "additionalProperties": false,
       "required": [
         "enabled",
         "name",
         "securityPolicyName",
-        "healthCheck"
+        "healthCheck",
+        "timeoutSec",
+        "connectionDraining"
       ],
       "properties": {
         "enabled": { "type": "boolean" },
@@ -776,7 +1209,17 @@
           "type": "string",
           "pattern": "^(?:|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
         },
-        "healthCheck": { "$ref": "#/$defs/healthCheck" }
+        "healthCheck": { "$ref": "#/$defs/healthCheck" },
+        "timeoutSec": { "type": "integer", "minimum": 30, "maximum": 86400 },
+        "connectionDraining": { "$ref": "#/$defs/connectionDraining" }
+      }
+    },
+    "connectionDraining": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["drainingTimeoutSec"],
+      "properties": {
+        "drainingTimeoutSec": { "type": "integer", "minimum": 0, "maximum": 3600 }
       }
     },
     "cidrList": {

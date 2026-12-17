@@ -12,7 +12,10 @@ import argparse
 
 from .doctor import CheckScope
 
-DEFAULT_CONFIG_FILENAME = "shifter.yaml"
+# Output description shared by the single-line runtime env renderers.
+_ENV_LINE = "env line"
+
+DEFAULT_CONFIG_FILENAME = "bigrae.yaml"
 
 
 def _add_config_path_argument(parser: argparse.ArgumentParser) -> None:
@@ -20,7 +23,7 @@ def _add_config_path_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "path",
         nargs="?",
-        default=DEFAULT_CONFIG_FILENAME,
+        default=None,
         help=f"Path to the config file (default: ./{DEFAULT_CONFIG_FILENAME}).",
     )
 
@@ -87,7 +90,7 @@ def _add_render_parsers(subcommands: argparse._SubParsersAction) -> None:
         ),
     )
     _add_config_path_argument(render_warm_pool)
-    _add_output_argument(render_warm_pool, "env line")
+    _add_output_argument(render_warm_pool, _ENV_LINE)
     render_mission_control_lease = subcommands.add_parser(
         "render-mission-control-lease-env",
         help="Render settings.mission_control_leases into the MISSION_CONTROL_LEASE_POLICY_JSON env line (#27).",
@@ -99,19 +102,34 @@ def _add_render_parsers(subcommands: argparse._SubParsersAction) -> None:
         ),
     )
     _add_config_path_argument(render_mission_control_lease)
-    _add_output_argument(render_mission_control_lease, "env line")
-    render_model_catalog = subcommands.add_parser(
-        "render-model-access-catalog",
-        help="Render settings.model_access.catalog as a dedicated mounted JSON artifact.",
+    _add_output_argument(render_mission_control_lease, _ENV_LINE)
+    render_range_telemetry = subcommands.add_parser(
+        "render-gcp-range-telemetry-env",
+        help="Render settings.range_telemetry into the GCP_RANGE_TELEMETRY_POLICY_JSON env line (#2535).",
+        description=(
+            "Render the validated GCP settings.range_telemetry policy from shifter.yaml into the "
+            "GCP_RANGE_TELEMETRY_POLICY_JSON runtime env line the deploy pipeline injects into the "
+            "platform-runtime ConfigMap, so range subnet and NAT logging match the Terraform bridge."
+        ),
     )
-    _add_config_path_argument(render_model_catalog)
-    _add_output_argument(render_model_catalog, "catalog JSON")
-    render_model_env = subcommands.add_parser(
-        "render-model-access-env",
-        help="Render model-access activation, mounted path, and expected digest env lines.",
+    _add_config_path_argument(render_range_telemetry)
+    _add_output_argument(render_range_telemetry, _ENV_LINE)
+    render_capacity = subcommands.add_parser(
+        "render-capacity",
+        help="Render the selected GCP shared-service capacity profile.",
+        description=(
+            "Render the immutable selected capacity profile as JSON for the deployment drift "
+            "checker or the public-path event gate."
+        ),
     )
-    _add_config_path_argument(render_model_env)
-    _add_output_argument(render_model_env, "model-access env lines")
+    _add_config_path_argument(render_capacity)
+    render_capacity.add_argument(
+        "--projection",
+        choices=("desired-state", "gate"),
+        default="desired-state",
+        help="Consumer projection to render (default: desired-state).",
+    )
+    _add_output_argument(render_capacity, "capacity JSON")
 
 
 def _add_inventory_parser(subcommands: argparse._SubParsersAction) -> None:
@@ -242,11 +260,47 @@ def _add_contract_parser(subcommands: argparse._SubParsersAction) -> None:
     )
 
 
+def _add_release_manifest_parser(subcommands: argparse._SubParsersAction) -> None:
+    """Wire ``gcp-release-manifest``: write one validated GCP release manifest to stdout (#2571)."""
+    manifest = subcommands.add_parser(
+        "gcp-release-manifest",
+        help="Write a validated bigrae.gcp-release.v1 manifest for one built revision to stdout.",
+        description=(
+            "Write the GCP release manifest that the deploy command consumes to standard output: the "
+            "version, the full source revision, the Helm chart version, and the exact repository@sha256 "
+            "identity of each control-plane image. Every image must be named exactly once. Use a shell "
+            "redirect to write the manifest to a file."
+        ),
+    )
+    manifest.add_argument("--version", required=True, help="Product version or CI label.")
+    manifest.add_argument("--source-revision", required=True, help="Full 40-character commit SHA.")
+    manifest.add_argument("--chart-version", required=True, help="Helm chart version of the revision.")
+    manifest.add_argument(
+        "--image",
+        action="append",
+        default=[],
+        metavar="NAME=REPOSITORY@sha256:DIGEST",
+        help="Exact identity of one release image (portal, provisioner, guacd, guacamole-client, openvpn).",
+    )
+    manifest.add_argument(
+        "--base-image",
+        action="append",
+        default=[],
+        metavar="ROLE=REPOSITORY@sha256:DIGEST",
+        help="Exact identity of one base range image (kali, ubuntu, dc) that tenants import.",
+    )
+    manifest.add_argument(
+        "--authorization-model-stdin",
+        action="store_true",
+        help="Read the OpenFGA authorization model (API JSON form) from standard input; each deploy publishes it.",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the ``shifter-config`` argument parser with every subcommand wired."""
     parser = argparse.ArgumentParser(
-        prog="shifter-config",
-        description="Inspect and validate the root Shifter installation config.",
+        prog="bigrae-config",
+        description="Inspect and validate the root BigRAE installation config.",
     )
     subcommands = parser.add_subparsers(dest="command", metavar="<command>")
     _add_validate_parser(subcommands)
@@ -255,4 +309,5 @@ def build_parser() -> argparse.ArgumentParser:
     _add_init_parser(subcommands)
     _add_doctor_parser(subcommands)
     _add_contract_parser(subcommands)
+    _add_release_manifest_parser(subcommands)
     return parser

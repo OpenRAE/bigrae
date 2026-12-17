@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from urllib.parse import quote
 
 #: Marker joined to the nonce. Alphanumeric so no shell quoting or ANSI
 #: sequence can split it, and distinctive enough not to occur in a prompt.
@@ -82,10 +83,8 @@ def output_text(frame: str | bytes) -> str:
     types, and a malformed frame must not abort a bounded wait.
     """
     if isinstance(frame, bytes):
-        try:
-            frame = frame.decode("utf-8", "replace")
-        except Exception:
-            return ""
+        # "replace" substitutes undecodable bytes, so this decode cannot raise.
+        frame = frame.decode("utf-8", "replace")
     try:
         message = json.loads(frame)
     except (TypeError, ValueError):
@@ -117,4 +116,4 @@ def terminal_ws_url(origin: str, instance_uuid: str) -> str:
     """Build the routed consumer URL for an instance, mirroring the browser path."""
     scheme = "wss" if origin.startswith("https://") else "ws"
     host = origin.split("://", 1)[1]
-    return f"{scheme}://{host}/ws/terminal/{instance_uuid}/"
+    return f"{scheme}://{host}/ws/terminal/{quote(instance_uuid, safe='')}/"

@@ -11,7 +11,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ctf.api._base import CTF_ORGANIZER_PERMISSIONS, CTF_ROLE_PERMISSIONS, _CtfApiError
+import ctf.services.attachment as attachment_service
+from ctf.api._base import CTF_AUTH_PERMISSIONS, CTF_ORGANIZER_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._audit import (
     admin_external_audit,
     audit_admin_event_mutation,
@@ -20,9 +21,10 @@ from ctf.api.organizer._base import (
     _EVENT_OR_PLAY_READ,
     _EVENT_READ,
     _EVENT_WRITE,
-    _actor,
     _actor_may_manage,
+    _credential,
     _delete_via_service,
+    _event_action_allowed,
     _raise_bad_request,
     _raise_forbidden,
     _raise_not_found,
@@ -38,12 +40,17 @@ from ctf.api.serializers import (
     PrerequisiteListResponseSerializer,
     PrerequisiteWriteSerializer,
 )
+from ctf.enums import EventCapability
+from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.models import CTFChallengeFile, CTFChallengePrerequisite
+from ctf.services.attachment import get_challenge_files
+from ctf.services.challenge._access import assert_challenge_available_for_participant
+from ctf.services.challenge._prerequisites import add_prerequisite, get_prerequisites, remove_prerequisite
+from ctf.services.principal_participation import participant_for_credential
 from shared.audit import AuditAction
 
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from ctf.models import CTFChallengeFile
 
 
 def _is_file_download_allowed(request: Request, challenge_file: CTFChallengeFile) -> bool:
@@ -53,29 +60,16 @@ def _is_file_download_allowed(request: Request, challenge_file: CTFChallengeFile
     get full access; otherwise the actor must be a non-disqualified participant
     of the event AND the challenge must be available to them.
     """
-    from ctf.bridges import get_user_role
-    from ctf.exceptions import CTFStateError, CTFValidationError
-    from ctf.services.authorization import resolve_event_authority
-    from ctf.services.challenge import assert_challenge_available_for_participant
-    from ctf.services.participant import get_participant_by_user, is_active_participant
-
-    user = _actor(request)
     event = challenge_file.challenge.event
-    role = get_user_role(user)
-    # Owner-organizer or platform administrator may download for inspection; the
-    # participant availability rules below still gate every other actor.
-    if (role.is_ctf_organizer and event.created_by_id == user.pk) or resolve_event_authority(user, event) is not None:
+    credential = _credential(request)
+    if _event_action_allowed(credential, event.pk, "event.manage_challenges"):
         return True
-    if not is_active_participant(user, event=event):
+    try:
+        participant = participant_for_credential(credential, event.pk)
+        assert_challenge_available_for_participant(participant, challenge_file.challenge)
+    except (CTFPermissionError, CTFStateError, CTFValidationError, ValueError):
         return False
-    participant = get_participant_by_user(user, event_id=event.id)
-    allowed = participant is not None
-    if participant is not None:
-        try:
-            assert_challenge_available_for_participant(participant, challenge_file.challenge)
-        except (CTFStateError, CTFValidationError):
-            allowed = False
-    return allowed
+    return True
 
 
 class ChallengeFilesView(APIView):
@@ -89,8 +83,6 @@ class ChallengeFilesView(APIView):
     @extend_schema(responses=ChallengeFileListResponseSerializer)
     def get(self, request: Request, challenge_id: UUID) -> Response:
         """Return the file attachments for an owned challenge."""
-        from ctf.services.attachment import get_challenge_files
-
         try:
             _resolve_owned_challenge(request, challenge_id)
         except _CtfApiError as exc:
@@ -114,9 +106,6 @@ class ChallengeFilesView(APIView):
     @extend_schema(request=ChallengeFileUploadSerializer, responses={201: ChallengeFileUploadResultSerializer})
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Upload a multipart file attachment to an owned challenge."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services.attachment import add_challenge_file
-
         try:
             _resolve_owned_challenge(request, challenge_id)
             uploaded_file = request.FILES.get("file")
@@ -126,13 +115,13 @@ class ChallengeFilesView(APIView):
             try:
                 # Non-rollbackable object-storage upload: override intent then outcome.
                 with admin_external_audit(request, "file.upload", action=AuditAction.CREATE):
-                    challenge_file = add_challenge_file(
+                    challenge_file = attachment_service.add_challenge_file(
                         challenge_id=challenge_id,
                         file_obj=uploaded_file,
                         filename=uploaded_file.name or "unnamed",
                         display_name=display_name,
                         content_type=uploaded_file.content_type or "application/octet-stream",
-                        actor_id=_actor(request).pk,
+                        actor_id=_credential(request),
                     )
             except CTFPermissionError:
                 _raise_forbidden()
@@ -154,6 +143,15 @@ class ChallengeFilesView(APIView):
             return exc.to_response(request)
 
 
+class ChallengeFileUploadView(ChallengeFilesView):
+    """Upload a multipart file attachment to an owned challenge (API v2).
+
+    The v2 request schema states the file as binary. The list stays in v1.
+    """
+
+    http_method_names = ["post", "options"]
+
+
 class ChallengeFileDeleteView(APIView):
     """Delete a challenge file attachment."""
 
@@ -163,17 +161,16 @@ class ChallengeFileDeleteView(APIView):
     @extend_schema(request=None, responses=DeleteSuccessSerializer)
     def post(self, request: Request, file_id: UUID) -> Response:
         """Resolve the file, enforce ownership, and delete via the service."""
-        from ctf.models import CTFChallengeFile
-        from ctf.services.attachment import remove_challenge_file
-
         try:
             try:
                 challenge_file = CTFChallengeFile.objects.select_related("challenge__event").get(pk=file_id)
             except CTFChallengeFile.DoesNotExist:
                 _raise_not_found("File not found")
-            if not _actor_may_manage(request, challenge_file.challenge.event, None):
+            if not _actor_may_manage(request, challenge_file.challenge.event, EventCapability.CHALLENGES):
                 _raise_forbidden()
-            return _delete_via_service(request, remove_challenge_file, file_id, operation="file.delete")
+            return _delete_via_service(
+                request, attachment_service.remove_challenge_file, file_id, operation="file.delete"
+            )
         except _CtfApiError as exc:
             return exc.to_response(request)
 
@@ -181,16 +178,12 @@ class ChallengeFileDeleteView(APIView):
 class FileDownloadView(APIView):
     """Return a presigned download URL for a challenge file (role-based access)."""
 
-    permission_classes = CTF_ROLE_PERMISSIONS
+    permission_classes = CTF_AUTH_PERMISSIONS
     required_read_scopes = _EVENT_OR_PLAY_READ
 
     @extend_schema(responses=FileDownloadResponseSerializer)
     def get(self, request: Request, file_id: UUID) -> Response:
         """Resolve the file, apply the fine-grained access policy, and issue a URL."""
-        from ctf.exceptions import CTFNotFoundError
-        from ctf.models import CTFChallengeFile
-        from ctf.services.attachment import get_download_url
-
         try:
             try:
                 challenge_file = CTFChallengeFile.objects.select_related("challenge__event").get(pk=file_id)
@@ -199,7 +192,7 @@ class FileDownloadView(APIView):
             if not _is_file_download_allowed(request, challenge_file):
                 _raise_forbidden()
             try:
-                url, filename = get_download_url(file_id)
+                url, filename = attachment_service.get_download_url(file_id)
             except CTFNotFoundError:
                 _raise_not_found("File or challenge not found.")
             return Response({"url": url, "filename": filename})
@@ -217,8 +210,6 @@ class ChallengePrerequisitesView(APIView):
     @extend_schema(responses=PrerequisiteListResponseSerializer)
     def get(self, request: Request, challenge_id: UUID) -> Response:
         """Return the prerequisites for an owned challenge."""
-        from ctf.services.challenge import get_prerequisites
-
         try:
             _resolve_owned_challenge(request, challenge_id)
         except _CtfApiError as exc:
@@ -239,16 +230,15 @@ class ChallengePrerequisitesView(APIView):
     @audit_admin_event_mutation("prerequisite.create", action=AuditAction.CREATE)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Add a prerequisite to an owned challenge."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services.challenge import add_prerequisite
-
         try:
             _resolve_owned_challenge(request, challenge_id)
             serializer = PrerequisiteWriteSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             try:
                 prereq = add_prerequisite(
-                    challenge_id, serializer.validated_data["required_challenge_id"], actor_id=_actor(request).pk
+                    challenge_id,
+                    serializer.validated_data["required_challenge_id"],
+                    actor_id=_credential(request),
                 )
             except CTFPermissionError:
                 _raise_forbidden()
@@ -277,15 +267,12 @@ class PrerequisiteDeleteView(APIView):
     @extend_schema(request=None, responses=DeleteSuccessSerializer)
     def post(self, request: Request, prerequisite_id: UUID) -> Response:
         """Resolve the prerequisite, enforce ownership, and delete via the service."""
-        from ctf.models import CTFChallengePrerequisite
-        from ctf.services.challenge import remove_prerequisite
-
         try:
             try:
                 prereq = CTFChallengePrerequisite.objects.select_related("challenge__event").get(pk=prerequisite_id)
             except CTFChallengePrerequisite.DoesNotExist:
                 _raise_not_found("Prerequisite not found")
-            if not _actor_may_manage(request, prereq.challenge.event, None):
+            if not _actor_may_manage(request, prereq.challenge.event, EventCapability.CHALLENGES):
                 _raise_forbidden()
             return _delete_via_service(request, remove_prerequisite, prerequisite_id, operation="prerequisite.delete")
         except _CtfApiError as exc:

@@ -1,0 +1,195 @@
+import { useState } from "react";
+
+import { useAdministrationMutation, useAdministrationQuery, useHierarchyCreation, type Account, type AdministrationSchemas, type Organization, type Workspace } from "@/api/account-administration";
+import { api } from "@/api/client";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+import { ScopeAuthorizationContent } from "../organization/WorkspaceAuthorizationPage";
+import { AdministrationError, AdministrationPages, AdministrationSection, NameForm } from "./AdministrationForms";
+import { ScopeMembershipPanel } from "./ScopeMembershipPanel";
+import { WorkspaceAdministrationPanel } from "./WorkspaceAdministrationPanel";
+
+/** Policy-filtered account administration entry mounted by the production router. */
+export function AccountAdministrationEntry() {
+  const context = useAdministrationQuery(["accounts", "context"], signal => api.get("/api/v1/accounts/context/", { signal }));
+  const [browse, setBrowse] = useState(false);
+  if (context.isPending) return <p>Loading account context…</p>;
+  if (context.isError) return <AdministrationError error={context.error} />;
+  const personal = context.data.individual_account;
+  const canBrowse = context.data.accounts.count > (personal ? 1 : 0) || context.data.installation_actions.includes("installation.manage_accounts");
+  return <div className="space-y-4">
+    {personal && canBrowse ? <nav aria-label="Account views"><Button variant="outline" onClick={() => setBrowse(false)}>Your account</Button><Button variant="outline" onClick={() => setBrowse(true)}>Other accounts</Button></nav> : null}
+    {context.data.has_descendant_scopes ? <DescendantScopes /> : null}
+    <AccountAdministrationPage key={`${context.data.principal_uuid}-${browse}`} individual={Boolean(personal) && !browse} />
+  </div>;
+}
+
+export function AccountAdministrationPage({ individual = false }: Readonly<{ individual?: boolean }>) {
+  return individual ? <IndividualAccount /> : <AccountCollection />;
+}
+
+function IndividualAccount() {
+  const current = useAdministrationQuery(["accounts", "current"], signal => api.get("/api/v1/accounts/current/", { signal }));
+  if (current.isPending) return <p>Loading account…</p>;
+  if (current.isError) return <AdministrationError error={current.error} />;
+  return <AccountContent key={current.data.uuid} account={current.data} />;
+}
+
+function AccountCollection() {
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Account | null>(null);
+  const accounts = useAdministrationQuery(["accounts", offset, search], signal => api.get("/api/v1/accounts/", { params: { query: { offset, limit: 50, search } }, signal }));
+  return <div className="space-y-6">
+    <PageHeader title="Customer accounts" description="Administer the accounts permitted by your current policy." />
+    <Label htmlFor="account-search">Search accounts</Label><Input id="account-search" value={search} maxLength={200} onChange={event => { setSearch(event.target.value); setOffset(0); }} />
+    <AdministrationError error={accounts.error} />
+    {accounts.isPending ? <p>Loading accounts…</p> : null}
+    {accounts.isSuccess ? <>
+      <ul className="space-y-2">{accounts.data.results.map(account => <li key={account.uuid}><Button variant="outline" onClick={() => setSelected(account)}>{account.name}</Button></li>)}</ul>
+      <AdministrationPages label="accounts" count={accounts.data.count} offset={offset} onOffset={setOffset} />
+    </> : null}
+    <CreateAccount />
+    {selected ? <SelectedAccount key={selected.uuid} uuid={selected.uuid} /> : null}
+  </div>;
+}
+
+function SelectedAccount({ uuid }: Readonly<{ uuid: string }>) {
+  const account = useAdministrationQuery(["accounts", uuid], signal => api.get("/api/v1/accounts/{account_uuid}/", { params: { path: { account_uuid: uuid } }, signal }));
+  if (account.isPending) return <p>Loading selected account…</p>;
+  if (account.isError) return <AdministrationError error={account.error} />;
+  return <AccountContent account={account.data} />;
+}
+
+function CreateAccount() {
+  const [kind, setKind] = useState<AdministrationSchemas["AccountCommand"]["kind"]>("team");
+  const [principal, setPrincipal] = useState("");
+  const create = useHierarchyCreation((body: AdministrationSchemas["AccountCommand"]) => api.post("/api/v1/accounts/", { body }));
+  return <AdministrationSection title="Create account">
+    <label htmlFor="new-account-kind">Account type</label><select id="new-account-kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="individual">Individual</option><option value="team">Team</option><option value="enterprise">Enterprise</option></select>
+    {kind === "individual" ? <><Label htmlFor="individual-principal">Individual principal UUID</Label><Input id="individual-principal" required value={principal} onChange={event => setPrincipal(event.target.value)} /></> : null}
+    <PendingCreation receipt={create.pendingPublication} pending={create.isPending} onRetry={create.retryPublication} />
+    <NameForm label="New account name" submit="Create account" pending={create.isPending || Boolean(create.pendingPublication)} error={create.error} onSave={name => create.mutate({ name, kind, ...(kind === "individual" ? { individual_principal_uuid: principal } : {}) })} />
+  </AdministrationSection>;
+}
+
+function AccountContent({ account }: Readonly<{ account: Account }>) {
+  const save = useAdministrationMutation((body: AdministrationSchemas["SubdivisionCommand"]) => api.patch("/api/v1/accounts/{account_uuid}/", { params: { path: { account_uuid: account.uuid } }, body }));
+  return <div className="space-y-6">
+    <PageHeader title={account.name} description={`${account.kind} account`} />
+    <NameForm label="Account name" initial={account.name} submit="Save account" pending={save.isPending} error={save.error} onSave={name => save.mutate({ name })} />
+    <Tabs defaultValue="members"><TabsList>
+      <TabsTrigger value="members">Members</TabsTrigger><TabsTrigger value="policies">Policies and groups</TabsTrigger>
+      {account.kind === "individual" ? null : <TabsTrigger value="organizations">Organizations</TabsTrigger>}
+    </TabsList>
+      <TabsContent value="members"><ScopeMembershipPanel scope={{ kind: "account", uuid: account.uuid }} /></TabsContent>
+      <TabsContent value="policies"><ScopeAuthorizationContent workspaceUuid={{ kind: "account", uuid: account.uuid }} /></TabsContent>
+      {account.kind === "individual" ? null : <TabsContent value="organizations"><OrganizationCollection accountUuid={account.uuid} /></TabsContent>}
+    </Tabs>
+  </div>;
+}
+
+function OrganizationCollection({ accountUuid }: Readonly<{ accountUuid: string }>) {
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<Organization | null>(null);
+  const path = { account_uuid: accountUuid };
+  const organizations = useAdministrationQuery(["accounts", accountUuid, "organizations", offset], signal =>
+    api.get("/api/v1/accounts/{account_uuid}/organizations/", { params: { path, query: { offset, limit: 50 } }, signal }));
+  const create = useHierarchyCreation((body: AdministrationSchemas["SubdivisionCreationCommand"]) =>
+    api.post("/api/v1/accounts/{account_uuid}/organizations/", { params: { path }, body }));
+  return <div className="space-y-5">
+    <AdministrationError error={organizations.error} />
+    {organizations.isSuccess ? <>
+      <ul>{organizations.data.results.map(organization => <li key={organization.uuid}><Button variant="outline" onClick={() => setSelected(organization)}>{organization.name}{organization.is_default ? " (default)" : ""}</Button></li>)}</ul>
+      <AdministrationPages label="organizations" count={organizations.data.count} offset={offset} onOffset={setOffset} />
+    </> : null}
+    <PendingCreation receipt={create.pendingPublication} pending={create.isPending} onRetry={create.retryPublication} />
+    <NameForm label="New organization name" submit="Create organization" pending={create.isPending || Boolean(create.pendingPublication)} error={create.error} onSave={name => create.mutate({ name })} />
+    {selected ? <OrganizationContent key={selected.uuid} accountUuid={accountUuid} organization={selected} /> : null}
+  </div>;
+}
+
+function OrganizationContent({ accountUuid, organization }: Readonly<{ accountUuid: string; organization: Organization }>) {
+  return <AdministrationSection title={organization.name}>
+    <OrganizationProfile accountUuid={accountUuid} organizationUuid={organization.uuid} />
+    <Tabs defaultValue="workspaces"><TabsList><TabsTrigger value="workspaces">Workspaces</TabsTrigger><TabsTrigger value="members">Members</TabsTrigger><TabsTrigger value="policies">Policies and groups</TabsTrigger></TabsList>
+      <TabsContent value="workspaces"><WorkspaceCollection accountUuid={accountUuid} organizationUuid={organization.uuid} /></TabsContent>
+      <TabsContent value="members"><ScopeMembershipPanel scope={{ kind: "organization", uuid: organization.uuid }} /></TabsContent>
+      <TabsContent value="policies"><ScopeAuthorizationContent workspaceUuid={{ kind: "organization", uuid: organization.uuid, accountUuid }} /></TabsContent>
+    </Tabs>
+  </AdministrationSection>;
+}
+
+function OrganizationProfile({ accountUuid, organizationUuid }: Readonly<{ accountUuid: string; organizationUuid: string }>) {
+  const path = { account_uuid: accountUuid, organization_uuid: organizationUuid };
+  const query = useAdministrationQuery(["accounts", accountUuid, "organizations", organizationUuid], signal =>
+    api.get("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/", { params: { path }, signal }));
+  if (query.isPending) return <p>Loading organization…</p>;
+  if (query.isError) return <AdministrationError error={query.error} />;
+  return <OrganizationProfileForm key={organizationUuid} path={path} profile={query.data} />;
+}
+
+function OrganizationProfileForm({ path, profile }: Readonly<{ path: { account_uuid: string; organization_uuid: string }; profile: AdministrationSchemas["OrganizationProfile"] }>) {
+  const [draft, setDraft] = useState<Partial<AdministrationSchemas["PatchedOrganizationProfileUpdate"]>>({});
+  const save = useAdministrationMutation((body: AdministrationSchemas["PatchedOrganizationProfileUpdate"]) =>
+    api.patch("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/", { params: { path }, body }));
+  const labels = { name: "Organization name", description: "Description", support_email: "Support email", support_url: "Support URL" };
+  return <form className="space-y-3" onSubmit={event => {
+    event.preventDefault();
+    save.mutate(draft, { onSuccess: () => setDraft({}) });
+  }}>
+    {Object.entries(labels).map(([key, label]) => <div key={key}><Label htmlFor={`organization-${key}`}>{label}</Label><Input id={`organization-${key}`} value={draft[key as keyof typeof draft] ?? profile[key as keyof typeof labels]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></div>)}
+    <Button type="submit" disabled={save.isPending}>Save organization</Button><AdministrationError error={save.error} />
+  </form>;
+}
+
+function WorkspaceCollection({ accountUuid, organizationUuid }: Readonly<{ accountUuid: string; organizationUuid: string }>) {
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Workspace | null>(null);
+  const [archived, setArchived] = useState(false);
+  const path = { account_uuid: accountUuid, organization_uuid: organizationUuid };
+  const list = useAdministrationQuery(["accounts", accountUuid, "organizations", organizationUuid, "workspaces", offset, archived, search], signal =>
+    api.get("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/", { params: { path, query: { offset, limit: 50, include_archived: archived, search } }, signal }));
+  const create = useHierarchyCreation((body: AdministrationSchemas["SubdivisionCreationCommand"]) =>
+    api.post("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/", { params: { path }, body }));
+  return <div className="space-y-4">
+    <Label htmlFor="workspace-search">Search workspaces</Label><Input id="workspace-search" maxLength={200} value={search} onChange={event => { setSearch(event.target.value); setOffset(0); }} />
+    <label className="flex gap-2"><input type="checkbox" checked={archived} onChange={event => { setArchived(event.target.checked); setOffset(0); }} />Include archived workspaces</label>
+    <AdministrationError error={list.error} />
+    {list.isSuccess ? <><ul>{list.data.results.map(workspace => <li key={workspace.uuid}><Button variant="outline" onClick={() => setSelected(workspace)}>{workspace.name}{workspace.archived_at ? " (archived)" : ""}</Button></li>)}</ul><AdministrationPages label="workspaces" count={list.data.count} offset={offset} onOffset={setOffset} /></> : null}
+    <PendingCreation receipt={create.pendingPublication} pending={create.isPending} onRetry={create.retryPublication} />
+    <NameForm label="New workspace name" submit="Create workspace" pending={create.isPending || Boolean(create.pendingPublication)} error={create.error} onSave={name => create.mutate({ name })} />
+    {selected ? <WorkspaceAdministrationPanel key={selected.uuid} accountUuid={accountUuid} organizationUuid={organizationUuid} workspaceUuid={selected.uuid} /> : null}
+  </div>;
+}
+
+function PendingCreation({ receipt, pending, onRetry }: Readonly<{
+  receipt: { uuid: string } | null; pending: boolean; onRetry: () => void;
+}>) {
+  return receipt ? <div><output>Creation accepted. Access setup is pending for {receipt.uuid}.</output>
+    <Button disabled={pending} onClick={onRetry}>Retry access setup</Button></div> : null;
+}
+
+function DescendantScopes() {
+  const [kind, setKind] = useState<"organization" | "workspace">("organization");
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<AdministrationSchemas["AdministrationScope"] | null>(null);
+  const scopes = useAdministrationQuery(["administer", "scopes", kind, offset], signal => api.get("/api/v1/administer/scopes/", { params: { query: { kind, offset, limit: 50 } }, signal }));
+  return <AdministrationSection title="Your organizations and workspaces">
+    <Label htmlFor="administration-scope-kind">Scope type</Label>
+    <select id="administration-scope-kind" value={kind} onChange={event => { setKind(event.target.value as typeof kind); setOffset(0); setSelected(null); }}>
+      <option value="organization">Organizations</option><option value="workspace">Workspaces</option>
+    </select>
+    <AdministrationError error={scopes.error} />
+    {scopes.data ? <><ul>{scopes.data.results.map(scope => <li key={scope.uuid}>
+      <Button variant="outline" onClick={() => setSelected(scope)}>{scope.name}</Button>
+    </li>)}</ul><AdministrationPages label="scopes" count={scopes.data.count} offset={offset} onOffset={setOffset} /></> : null}
+    {selected?.kind === "organization" ? <OrganizationContent key={selected.uuid} accountUuid={selected.account_uuid} organization={selected} /> : null}
+    {selected?.kind === "workspace" ? <WorkspaceAdministrationPanel key={selected.uuid} accountUuid={selected.account_uuid} organizationUuid={selected.organization_uuid} workspaceUuid={selected.uuid} /> : null}
+  </AdministrationSection>;
+}

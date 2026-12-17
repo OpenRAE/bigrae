@@ -13,7 +13,7 @@ updated_at: 2026-06-12T23:13:51.078031Z
 
 ## Statement
 
-AWS deploy workflows MUST queue environment-branch apply runs instead of cancelling an in-flight apply, MUST wait on Terraform backend locks for both plan and apply operations, and MUST apply the exact local saved Terraform plan generated in the apply job so safety checks and executed changes cannot diverge without uploading raw binary plan artifacts.
+AWS deployment automation MUST serialize applies through a per-deployment lock instead of cancelling an in-flight apply, MUST wait on Terraform backend locks for both plan and apply operations, and MUST apply the exact local saved Terraform plan that the same run generated so safety checks and executed changes cannot diverge without uploading raw binary plan artifacts.
 
 ## Rationale
 
@@ -22,10 +22,9 @@ Terraform applies mutate cloud infrastructure and state. Cancelling an in-flight
 ## Traceability
 
 - IMPLEMENTS → GITHUB_ISSUE `917` (deploy: Terraform plan/apply integrity and concurrency safety)
-- IMPLEMENTS → CONFIG `.github/workflows/deploy.yml` (AWS deploy workflow dispatcher)
-- IMPLEMENTS → CONFIG `.github/workflows/_core.yml` (Core Terraform deploy workflow)
-- IMPLEMENTS → CONFIG `.github/workflows/_range.yml` (Range Terraform deploy workflow)
-- IMPLEMENTS → CONFIG `.github/workflows/_shifter-platform.yml` (Shifter platform Terraform deploy workflow)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/aws_terraform.py` (Saved-plan apply with backend lock waits for each AWS root, #2573)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/aws_deploy.py` (Per-deployment lock that serializes AWS deploys, #2573)
+- TESTS → TEST `scripts/bootstrap/tests/test_aws_deploy.py` (Saved-plan apply, lock waits, and a held deployment lock)
 - IMPLEMENTS → POLICY `scripts/adr_guard/adr_guard.py` (ADR guard deploy workflow integrity rule)
 - IMPLEMENTS → ADR `docs/adr/index.yaml` (ADR registry Terraform deploy integrity rule)
 - TESTS → TEST `scripts/adr_guard/tests/test_adr_guard.py` (ADR guard deploy workflow integrity tests)

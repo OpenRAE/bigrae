@@ -1,8 +1,6 @@
 """Unit tests for pure helper functions in deploy.py (issue #779 burndown)."""
 
 import os
-import subprocess
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -30,6 +28,10 @@ class TestRedactArgvForLog:
     def test_masks_value_after_sensitive_flag(self):
         out = deploy._redact_argv_for_log(["gcloud", "--password", "SuperSecret123!"])
         assert out == "gcloud --password ***"
+
+    def test_masks_inline_value_of_sensitive_flag_only(self):
+        out = deploy._redact_argv_for_log(["tool", "--password=SuperSecret123!", "--project", "demo"])
+        assert out == "tool --password=*** --project demo"
 
     def test_masks_inline_json_document(self):
         out = deploy._redact_argv_for_log(["aws", "iam", "--policy-document", '{"Version":"2012"}'])
@@ -92,28 +94,3 @@ class TestMissingDependencyLines:
 
     def test_all_present(self):
         assert deploy._missing_dependency_lines({"sh": "POSIX shell"}) == []
-
-
-class TestTerraformHelpersFailurePaths:
-    # Mock subprocess (a process boundary, allowed by ADR-019) so the helpers'
-    # failure/exit branches run without a real terraform invocation.
-    def test_apply_iam_exits_when_apply_fails(self):
-        cfg = SimpleNamespace(env="prod")
-        with (
-            mock.patch.object(deploy.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
-            pytest.raises(SystemExit),
-        ):
-            deploy._terraform_apply_iam(cfg, dry_run=False)
-
-    def test_role_arn_exits_when_output_fails(self):
-        cfg = SimpleNamespace(role_name="github-actions")
-        with (
-            mock.patch.object(deploy.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="")),
-            pytest.raises(SystemExit),
-        ):
-            deploy._terraform_iam_role_arn(cfg, "123456789012", dry_run=False)
-
-    def test_role_arn_dry_run_is_synthetic(self):
-        cfg = SimpleNamespace(role_name="github-actions")
-        arn = deploy._terraform_iam_role_arn(cfg, "123456789012", dry_run=True)
-        assert arn == "arn:aws:iam::123456789012:role/github-actions"

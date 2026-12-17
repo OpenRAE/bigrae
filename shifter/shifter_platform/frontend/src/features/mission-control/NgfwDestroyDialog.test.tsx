@@ -6,13 +6,12 @@ import { ApiError } from "@/api/errors";
 import type { NGFWDestroyResponse, NGFWListItem } from "@/api/types";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { NgfwDestroyDialog } from "./NgfwDestroyDialog";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const NGFW: NGFWListItem = {
   id: "11111111-1111-1111-1111-111111111111",

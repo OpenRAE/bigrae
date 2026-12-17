@@ -9,94 +9,256 @@ root_packages =
     config
     workspaces
 include_external_packages = True
+# ADR-001-R5 and ADR-001-R6: scripts/import_contracts.py adds the implicit parent-package
+# imports that Python runs before a submodule. ADR-001-R1 and ADR-001-R4:
+# scripts/facade_contracts.py reads the imported names, which the module graph does not record.
+contract_types =
+    acyclic_runtime_imports: scripts.import_contracts.AcyclicRuntimeImportsContract
+    public_cross_layer_imports: scripts.facade_contracts.PublicCrossLayerImportsContract
+    facade_symbols: scripts.facade_contracts.FacadeSymbolsContract
 
-[importlinter:contract:engine-forbidden]
-name = Engine may not depend on CMS, Mission Control, or CTF
-type = forbidden
-source_modules =
+# ADR-001-R3: each first-party Django app has one layer role. Import Linter does
+# not read this section; the installed-apps-classified ADR guard check does.
+# domain: owns business state and behavior.
+# presentation: owns HTTP and WebSocket presentation orchestration.
+# support_contracts: owns neutral contracts and cross-cutting platform primitives.
+# support_composition: owns settings, startup binding, root URL and ASGI wiring,
+# identity-provider adapters, and cross-domain read composition.
+[shifter_layers]
+domain =
     engine
-forbidden_modules =
     cms
+    management
+    ctf
+    workspaces
+presentation =
+    mission_control
+support_contracts =
+    shared
+support_composition =
+    config
+
+# ADR-001-R1 and ADR-001-R2: the layers are independent. Each ignore_imports line
+# is one sanctioned seam: the importing layer may use that public module and its
+# descendants. No seam names a models module. The seams are permissions, not
+# waivers, so a seam that no module uses today is not an error.
+# ADR-001-R4: mission_control intentionally consumes both cms.services and
+# engine.services. Facade-symbols contracts below narrow some seams to symbols.
+[importlinter:contract:platform-layer-imports]
+name = Platform layers import each other only through sanctioned seams (ADR-001-R1)
+type = independence
+modules =
+    engine
+    cms
+    management
     mission_control
     ctf
-allow_indirect_imports = True
+    config
+    workspaces
+unmatched_ignore_imports_alerting = none
+ignore_imports =
+    # ADR-041: tenant-owned plugin installation resolves organization authority
+    # through the tenancy facade.
+    engine.** -> management.services
+    engine.** -> workspaces.services
+    engine.** -> workspaces.services.**
+    cms.** -> management.services
+    cms.** -> engine.services
+    cms.** -> engine.services.**
+    cms.** -> workspaces.services
+    cms.** -> workspaces.services.**
+    # ADR-001-R4: CMS owns control-plane orchestration and Engine owns realized
+    # runtime access. Do not add CMS pass-throughs to hide the Engine seam.
+    mission_control.** -> management.services
+    mission_control.** -> cms.services
+    mission_control.** -> cms.services.**
+    mission_control.** -> engine.services
+    mission_control.** -> engine.services.**
+    # ADR-051: CTF resolves event tenancy scope through the tenancy facade.
+    ctf.** -> cms.services
+    ctf.** -> cms.services.**
+    ctf.** -> management.services
+    ctf.** -> workspaces.services
+    ctf.** -> workspaces.services.**
+    # The composition root wires public service facades, the ASGI routing and
+    # terminal session surfaces, and the ADR-066 cross-domain adapter types.
+    config.** -> cms.services
+    config.** -> cms.services.**
+    config.** -> ctf.services
+    config.** -> ctf.services.**
+    config.** -> engine.services
+    config.** -> engine.services.**
+    config.** -> management.services
+    config.** -> management.api.policy_views
+    config.** -> mission_control.routing
+    config.** -> mission_control.terminal_sessions
+    config.** -> workspaces.api.serializers
+    config.** -> workspaces.services
+    config.** -> workspaces.services.**
 
-[importlinter:contract:cms-forbidden]
-name = CMS may not depend on Mission Control or CTF
+# ADR-001-R1: shared is the contracts layer. Every layer may import it, and it
+# imports no other layer.
+[importlinter:contract:shared-layer-imports]
+name = Shared imports no other platform layer (ADR-001-R1)
 type = forbidden
 source_modules =
-    cms
+    shared
 forbidden_modules =
+    engine
+    cms
+    management
     mission_control
     ctf
+    config
+    workspaces
 allow_indirect_imports = True
 
-# ADR-046: the tenancy domain owns Organization/Workspace/WorkspaceMembership and
-# authorizes from an already-authenticated Django user. It must not depend on any
-# other product domain; consumers depend on it, never the reverse.
-[importlinter:contract:workspaces-forbidden]
-name = Workspaces stays isolated from other app layers
+# ADR-001-R1: CyberScript is retired. Retained Shifter-owned contracts live in shared.
+[importlinter:contract:cyberscript-retired]
+name = No platform layer imports the retired CyberScript package (ADR-001-R1)
 type = forbidden
 source_modules =
+    shared
+    engine
+    cms
+    management
+    mission_control
+    ctf
+    config
     workspaces
 forbidden_modules =
+    cyberscript
+allow_indirect_imports = True
+
+# ADR-001-R1: an import into another layer names no private module or name, such
+# as cms.services._range_pause, and imports a module by its full path. shared is
+# not a target: its modules are importable from every layer.
+[importlinter:contract:public-cross-layer-imports]
+name = Cross-layer imports use public names and full module paths (ADR-001-R1)
+type = public_cross_layer_imports
+source_packages =
+    shared
     engine
     cms
-    mission_control
-    ctf
     management
-allow_indirect_imports = True
-
-[importlinter:contract:management-forbidden]
-name = Management stays isolated from other app layers
-type = forbidden
-source_modules =
-    management
-forbidden_modules =
-    engine
-    cms
     mission_control
     ctf
-allow_indirect_imports = True
-
-[importlinter:contract:mission-control-forbidden]
-# ADR-001-R4: mission_control intentionally consumes both cms.services and
-# engine.services (the engine seam narrowed to a per-symbol allowlist). The
-# canonical allowlist is enumerated in scripts/check_layer_imports/layer_imports.yaml;
-# this complementary contract prevents a direct CTF dependency.
-name = Mission Control may not depend on CTF directly
-type = forbidden
-source_modules =
-    mission_control
-forbidden_modules =
-    ctf
-allow_indirect_imports = True
-
-[importlinter:contract:ctf-forbidden]
-name = CTF may not depend on Engine or Mission Control directly
-type = forbidden
-source_modules =
-    ctf
-forbidden_modules =
-    engine
-    mission_control
-allow_indirect_imports = True
-
-# ADR-001 (#1523): config is the composition root. It wires public domain
-# service facades but must never import domain models directly.
-[importlinter:contract:config-forbidden-domain-models]
-name = Config (composition root) may not import domain models
-type = forbidden
-source_modules =
     config
-forbidden_modules =
-    cms.models
-    engine.models
-    management.models
-    mission_control.models
-    ctf.models
-    workspaces.models
-allow_indirect_imports = True
+    workspaces
+target_packages =
+    engine
+    cms
+    management
+    mission_control
+    ctf
+    config
+    workspaces
+
+# ADR-001-R4: these seams allow only the listed symbols. An importer uses
+# 'from <facade> import <symbol>'; a module import would hide the symbol.
+[importlinter:contract:engine-tenancy-symbols]
+name = Engine imports only sanctioned workspaces.services symbols (ADR-001-R4)
+type = facade_symbols
+importers =
+    engine
+facade = workspaces.services
+allowed_symbols =
+    OrganizationAuthorizationError
+    # ADR-066-R8: read-only validation of Engine's scalar range ancestry.
+    resource_scope_from_ids
+    # ADR-066-R8: exact scalar ancestry and owner facts for a CMS-orchestrated
+    # range move. No tenancy policy, CRUD, or role mutation crosses this seam.
+    resolve_range_scope_binding
+    # ADR-066-R9: read-only recorded operator selection; no cutover mutation.
+    get_identity_cutover_state
+    # Model-source admission validates the persisted organization ancestry
+    # before it evaluates its exact policy action.
+    hierarchy_target_scope
+
+[importlinter:contract:config-engine-symbols]
+name = Config imports only sanctioned engine.services symbols (ADR-001-R4)
+type = facade_symbols
+importers =
+    config
+facade = engine.services
+allowed_symbols =
+    worker_credential_scope
+    # Read-only operator admin registrations for the policy admin site (#3040).
+    policy_admin_registrations
+    # S8 composition inventories and converts Engine-owned retained rows.
+    apply_identity_cutover_resources
+    identity_cutover_contract_gaps
+    identity_cutover_resource_disposition
+    pending_identity_cutover_work
+
+[importlinter:contract:config-tenancy-symbols]
+name = Config imports only sanctioned workspaces.services symbols (ADR-001-R4)
+type = facade_symbols
+importers =
+    config
+facade = workspaces.services
+allowed_symbols =
+    # Credential issuance resolves SQL-owned target ancestry (ADR-066, S3).
+    hierarchy_target_scope
+    AccountScopeError
+    AuthorizationMutationConflict
+    PolicyMutationRequest
+    apply_policy_mutation
+    event_placement_scope
+    # SPA composition reads a bounded cross-account policy projection.
+    admin_principal_context
+    policy_admin_registrations
+    # One-time S8 cutover composition; persistence remains in tenancy.
+    IdentityCutoverConflict
+    IdentityCutoverStateView
+    activate_identity_cutover
+    apply_identity_cutover_sql
+    begin_identity_cutover
+    bind_identity_cutover_provider
+    get_identity_cutover_state
+    identity_cutover_disposition
+    identity_cutover_relationships
+    identity_cutover_resource_mappings
+    plan_identity_cutover_accounts
+    record_identity_cutover_bootstrap
+    record_identity_cutover_policy_intent
+    verify_identity_cutover_hierarchy
+
+[importlinter:contract:config-policy-view-symbols]
+name = Config imports only PolicyAdminView from management.api.policy_views (ADR-001-R4)
+type = facade_symbols
+importers =
+    config
+facade = management.api.policy_views
+allowed_symbols =
+    PolicyAdminView
+
+[importlinter:contract:config-tenancy-serializer-symbols]
+name = Config imports only AuthorizationMutationSerializer from workspaces.api.serializers (ADR-001-R4)
+type = facade_symbols
+importers =
+    config
+facade = workspaces.api.serializers
+allowed_symbols =
+    AuthorizationMutationSerializer
+
+# ADR-001-R4 (#994): presentation reaches engine.services directly only for
+# realized runtime and data-plane operations: live terminal creation, SSH and RDP
+# connection resolution, NGFW terminal access, and the NGFW range read.
+# Control-plane Engine operations front through cms.services.
+[importlinter:contract:mission-control-engine-symbols]
+name = Mission Control imports only data-plane engine.services symbols (ADR-001-R4)
+type = facade_symbols
+importers =
+    mission_control
+facade = engine.services
+allowed_symbols =
+    SSHConnection
+    connect_ngfw_terminal
+    connect_terminal
+    get_ranges_for_ngfw
+    get_rdp_connection_info
+    get_ssh_connection_info
 
 # ADR-031-R1: the RAES module family supplied by the raes distribution may be
 # imported only within shared.raes. The realization layers must consume RAES provisioning through the
@@ -123,3 +285,163 @@ forbidden_modules =
     raes_conformance
     raes_backend_protocols
 allow_indirect_imports = True
+
+# ADR-001-R5 (#2865): list the Engine layers from highest to lowest.
+# Members of the same layer may import each other without forming a cycle.
+[importlinter:contract:engine-layers]
+name = Engine modules follow dependency layers (ADR-001-R5)
+type = layers
+containers =
+    engine
+layers =
+    apps : handlers : management : migrations : tests
+    services
+    ecs : interpreter : launch_target : warm_activation_authz : worker_retention
+    models
+    _range_state : _status_audit : field_encryption : launch_commands : secrets : ssh
+exhaustive = True
+
+[importlinter:contract:engine-service-layers]
+name = Engine services follow dependency layers (ADR-001-R5)
+type = layers
+containers =
+    engine.services
+layers =
+    _ngfw : _operation_apply : _principal_lifecycle : _raes_range : _range_lifecycle : _range_credential_queue : _terminal : _warm_pool : _worker_lifecycle
+    _launch
+    _cleanup : _feature_artifacts : _gcp_project : _preparation : _principal : _raes : _range_credentials : _runtime_plugin : _runtime_plugin_operations : _vpn : _worker
+    _authorization_inventory : _launch_authority : _range
+    _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination
+exhaustive = True
+
+[importlinter:contract:engine-root-back-edges]
+name = Engine modules may not import the engine root (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.**
+forbidden_modules =
+    engine
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-services-facade-back-edges]
+name = Engine service modules may not import the engine.services facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.services.**
+forbidden_modules =
+    engine.services
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-models-facade-back-edges]
+name = Engine model modules may not import the engine.models facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.models.**
+forbidden_modules =
+    engine.models
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-ecs-facade-back-edges]
+name = Engine ECS modules may not import the engine.ecs facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.ecs.**
+forbidden_modules =
+    engine.ecs
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-handlers-facade-back-edges]
+name = Engine handler modules may not import the engine.handlers facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.handlers.**
+forbidden_modules =
+    engine.handlers
+as_packages = False
+allow_indirect_imports = True
+
+# ADR-001-R5 and ADR-001-R6: count the parent-package initializers Python runs.
+[importlinter:contract:platform-acyclic-runtime-imports]
+name = Platform packages have no runtime import cycles (ADR-001-R5 and ADR-001-R6)
+type = acyclic_runtime_imports
+containers =
+    engine
+    ctf
+    cms
+    shared
+    config
+    mission_control
+    workspaces
+    management
+
+[importlinter:contract:cms-root-facade-back-edges]
+name = CMS modules may not import the cms root package (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.**
+forbidden_modules =
+    cms
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-services-facade-back-edges]
+name = CMS service modules may not import the cms.services facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.services.**
+forbidden_modules =
+    cms.services
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-models-facade-back-edges]
+name = CMS model modules may not import the cms.models facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.models.**
+forbidden_modules =
+    cms.models
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-handlers-facade-back-edges]
+name = CMS handler modules may not import the cms.handlers facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.handlers.**
+forbidden_modules =
+    cms.handlers
+as_packages = False
+allow_indirect_imports = True
+
+# ADR-001-R7 (#2869): shared.contracts ships in the standalone provisioner image
+# and external workers without Django or DRF. Both direct and indirect imports
+# of django and rest_framework are forbidden.
+[importlinter:contract:shared-contracts-django-free]
+name = Shared contracts may not depend on Django or DRF (ADR-001-R7)
+type = forbidden
+source_modules =
+    shared.contracts
+forbidden_modules =
+    django
+    rest_framework
+
+# ADR-005-R4 (#2871): application code reaches cloud services only through the
+# cloud adapters. The graph names an external package by its top-level name, so
+# `google` stands for every Google Cloud, Google Auth, and API Core module. Only
+# the adapter packages may import these SDKs; tests are not root packages.
+[importlinter:contract:cloud-sdk-confined-to-adapters]
+name = Cloud SDKs are imported only by the cloud adapters (ADR-005-R4)
+type = protected
+protected_modules =
+    boto3
+    botocore
+    google
+    firebase_admin
+allowed_importers =
+    shared.cloud
+    shared.contracts.cloud

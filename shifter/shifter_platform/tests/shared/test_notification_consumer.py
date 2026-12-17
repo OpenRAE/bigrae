@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from channels.db import database_sync_to_async
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 
@@ -16,15 +15,19 @@ from shared.channels.groups import notification_user_topic_group
 from shared.enums import WebSocketCloseCode
 from shared.models import WebSocketNotification
 
+pytestmark = pytest.mark.django_db(transaction=True)
+
 
 @pytest.fixture(autouse=True)
 def clear_notification_registry():
-    """Keep notification registrations isolated between tests."""
-    from shared.notifications import clear_notification_registry
+    """Isolate notification registrations and restore the startup registrations."""
+    from shared.notifications import _registry
 
-    clear_notification_registry()
+    startup_registrations = dict(_registry)
+    _registry.clear()
     yield
-    clear_notification_registry()
+    _registry.clear()
+    _registry.update(startup_registrations)
 
 
 @pytest.fixture(autouse=True)
@@ -39,9 +42,14 @@ def _enable_notifications(settings):
 
 
 @pytest.fixture
-def user(db):
-    """Create a test user."""
-    return get_user_model().objects.create_user(username="owner@example.com", email="owner@example.com")
+def session_user(user, live_session_credential):
+    """The shared user with a live session credential for the notification channel."""
+    user.notification_credential = live_session_credential(user)
+    return user
+
+
+def _scope(user):
+    return {"type": "websocket", "user": user, "credential_context": user.notification_credential}
 
 
 def _register_authorized_topic() -> None:
@@ -101,17 +109,17 @@ async def test_disconnect_before_auth_returns_without_group_updates(consumer):
 
 
 @pytest.mark.asyncio
-async def test_disconnect_discards_all_subscription_groups(consumer, user):
+async def test_disconnect_discards_all_subscription_groups(consumer, session_user):
     """Disconnect leaves every joined notification group."""
-    consumer._user_id = user.id
+    consumer._user_id = session_user.id
     consumer.subscriptions = {"experiment:100", "experiment:200"}
 
     await consumer.disconnect(close_code=1000)
 
     discarded_groups = {call.args[0] for call in consumer.channel_layer.group_discard.await_args_list}
     assert discarded_groups == {
-        notification_user_topic_group(user.id, "experiment:100"),
-        notification_user_topic_group(user.id, "experiment:200"),
+        notification_user_topic_group(session_user.id, "experiment:100"),
+        notification_user_topic_group(session_user.id, "experiment:200"),
     }
     assert consumer.subscriptions == set()
 
@@ -154,9 +162,9 @@ async def test_subscribe_before_auth_closes(consumer):
 
 
 @pytest.mark.asyncio
-async def test_subscribe_rejects_invalid_topic(consumer, user):
+async def test_subscribe_rejects_invalid_topic(consumer, session_user):
     """Invalid topic syntax closes the socket."""
-    consumer.scope = {"type": "websocket", "user": user}
+    consumer.scope = _scope(session_user)
     await consumer.connect()
 
     await consumer.receive_json({"type": "subscribe", "topic": "not valid"})
@@ -166,25 +174,25 @@ async def test_subscribe_rejects_invalid_topic(consumer, user):
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
-async def test_subscribe_replays_pending_notifications_and_marks_delivered(consumer, user, settings):
+async def test_subscribe_replays_pending_notifications_and_marks_delivered(consumer, session_user, settings):
     """Subscribing joins the user/topic group and replays missed notifications."""
     _register_authorized_topic()
     settings.WEBSOCKET_NOTIFICATION_MAX_REPLAY = 10
     pending = await database_sync_to_async(WebSocketNotification.objects.create)(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running"},
         expires_at=timezone.now() + timedelta(days=1),
     )
-    consumer.scope = {"type": "websocket", "user": user}
+    consumer.scope = _scope(session_user)
 
     await consumer.connect()
     await consumer.receive_json({"type": "subscribe", "topic": "experiment:100"})
 
     consumer.channel_layer.group_add.assert_awaited_once()
     assert consumer.channel_layer.group_add.await_args.args == (
-        notification_user_topic_group(user.id, "experiment:100"),
+        notification_user_topic_group(session_user.id, "experiment:100"),
         "test-channel",
     )
     sent_messages = [call.kwargs["text_data"] for call in consumer.send.await_args_list]
@@ -195,16 +203,16 @@ async def test_subscribe_replays_pending_notifications_and_marks_delivered(consu
 
 
 @pytest.mark.asyncio
-async def test_unsubscribe_discards_known_topic_and_confirms(consumer, user):
+async def test_unsubscribe_discards_known_topic_and_confirms(consumer, session_user):
     """Unsubscribe leaves a joined topic group and sends an acknowledgement."""
-    consumer.scope = {"type": "websocket", "user": user}
+    consumer.scope = _scope(session_user)
     await consumer.connect()
     consumer.subscriptions = {"experiment:100"}
 
     await consumer.receive_json({"type": "unsubscribe", "topic": "experiment:100"})
 
     consumer.channel_layer.group_discard.assert_awaited_once_with(
-        notification_user_topic_group(user.id, "experiment:100"),
+        notification_user_topic_group(session_user.id, "experiment:100"),
         "test-channel",
     )
     payload = json.loads(consumer.send.await_args.kwargs["text_data"])
@@ -221,9 +229,9 @@ async def test_unsubscribe_without_user_returns(consumer):
 
 
 @pytest.mark.asyncio
-async def test_unsubscribe_rejects_invalid_topic(consumer, user):
+async def test_unsubscribe_rejects_invalid_topic(consumer, session_user):
     """Invalid unsubscribe topics close the socket."""
-    consumer.scope = {"type": "websocket", "user": user}
+    consumer.scope = _scope(session_user)
     await consumer.connect()
 
     await consumer.receive_json({"type": "unsubscribe", "topic": "not valid"})
@@ -248,19 +256,19 @@ async def test_get_notification_without_user_returns_none(consumer):
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
-async def test_live_dispatch_sends_notification_and_marks_delivered(consumer, user):
+async def test_live_dispatch_sends_notification_and_marks_delivered(consumer, session_user):
     """Live dispatch sends a stored notification for an active subscription."""
     _register_authorized_topic()
     notification = await database_sync_to_async(WebSocketNotification.objects.create)(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 8, "status": "completed"},
         expires_at=timezone.now() + timedelta(days=1),
     )
-    consumer.scope = {"type": "websocket", "user": user}
+    consumer.scope = _scope(session_user)
     consumer.subscriptions = {"experiment:100"}
-    consumer._user_id = user.id
+    consumer._user_id = session_user.id
 
     await consumer.notification_dispatch(
         {
@@ -277,17 +285,17 @@ async def test_live_dispatch_sends_notification_and_marks_delivered(consumer, us
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
-async def test_live_dispatch_ignores_unusable_notifications(consumer, user):
+async def test_live_dispatch_ignores_unusable_notifications(consumer, session_user):
     """Live dispatch ignores unauthenticated, missing, unsubscribed, and expired rows."""
     notification = await database_sync_to_async(WebSocketNotification.objects.create)(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 8, "status": "completed"},
         expires_at=timezone.now() + timedelta(days=1),
     )
     expired = await database_sync_to_async(WebSocketNotification.objects.create)(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 9, "status": "expired"},
@@ -297,7 +305,7 @@ async def test_live_dispatch_ignores_unusable_notifications(consumer, user):
     await consumer.notification_dispatch({"notification_id": notification.id})
     consumer.send.assert_not_awaited()
 
-    consumer._user_id = user.id
+    consumer._user_id = session_user.id
     await consumer.notification_dispatch({"notification_id": "not-an-id"})
     await consumer.notification_dispatch({"notification_id": notification.id})
 
@@ -308,10 +316,10 @@ async def test_live_dispatch_ignores_unusable_notifications(consumer, user):
 
 
 @pytest.mark.asyncio
-async def test_send_notification_without_user_returns(consumer, user):
+async def test_send_notification_without_user_returns(consumer, session_user):
     """Notification send is guarded by the authenticated user id."""
     notification = WebSocketNotification(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 8, "status": "completed"},
@@ -323,9 +331,9 @@ async def test_send_notification_without_user_returns(consumer, user):
     consumer.send.assert_not_awaited()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
-async def test_rejects_unauthorized_subscription(consumer):
+async def test_rejects_unauthorized_subscription(consumer, session_user):
     """A registered topic must authorize the current user before subscription."""
     from shared.notifications import register_notification_type
 
@@ -334,8 +342,7 @@ async def test_rejects_unauthorized_subscription(consumer):
         topic_prefix="experiment:",
         can_subscribe=lambda _user, _topic: False,
     )
-    user = MagicMock(id=42, is_authenticated=True)
-    consumer.scope = {"type": "websocket", "user": user}
+    consumer.scope = _scope(session_user)
 
     await consumer.connect()
     await consumer.receive_json({"type": "subscribe", "topic": "experiment:100"})
@@ -349,3 +356,48 @@ def test_shared_notification_websocket_route_targets_consumer():
 
     assert websocket_urlpatterns
     assert websocket_urlpatterns[0].pattern.regex.pattern == "ws/notifications/$"
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_delivery_rechecks_topic_authority(consumer, session_user):
+    from shared.notifications import register_notification_type
+
+    register_notification_type(name="test.revoked", topic_prefix="revoked:", can_subscribe=lambda _u, _t: False)
+    row = await database_sync_to_async(WebSocketNotification.objects.create)(
+        recipient=session_user,
+        notification_type="test.revoked",
+        topic="revoked:1",
+        payload={"body": "private-canary"},
+        expires_at=timezone.now() + timedelta(minutes=1),
+    )
+    consumer.scope = _scope(session_user)
+    consumer._user_id = session_user.pk
+    consumer.subscriptions = {row.topic}
+    await consumer._send_notification(row)
+    consumer.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_replay_applies_current_payload_projection(consumer, session_user):
+    from shared.notifications import register_notification_type
+
+    register_notification_type(
+        name="test.projected",
+        topic_prefix="projected:",
+        can_subscribe=lambda _u, _t: True,
+        payload_handler=lambda _p: {"kind": "refresh"},
+    )
+    row = await database_sync_to_async(WebSocketNotification.objects.create)(
+        recipient=session_user,
+        notification_type="test.projected",
+        topic="projected:1",
+        payload={"body": "private-canary"},
+        expires_at=timezone.now() + timedelta(minutes=1),
+    )
+    consumer.scope = _scope(session_user)
+    consumer._user_id = session_user.pk
+    consumer.subscriptions = {row.topic}
+    await consumer._send_notification(row)
+    assert "private-canary" not in consumer.send.await_args.kwargs["text_data"]

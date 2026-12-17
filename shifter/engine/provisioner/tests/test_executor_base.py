@@ -2,9 +2,9 @@
 
 from typing import Any
 
-from executors.aws_executor import AWSExecutor
+from executors.aws.api import AWSExecutor
 from executors.base import ActionExecutor, CommandExecutor, CommandResult
-from executors.guest_ssh_executor import GuestSSHExecutor
+from executors.guest_ssh.direct import GuestSSHExecutor
 from executors.ssh_executor import SSHExecutor
 from executors.ssm_executor import SSMExecutor
 

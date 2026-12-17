@@ -235,3 +235,37 @@ def _with_metric(overrides: dict, index: int = 0) -> dict:
     metrics = [dict(metric) for metric in VALID["metrics"]]
     metrics[index].update(overrides)
     return {"partitions": VALID["partitions"], "metrics": metrics}
+
+
+def _metric_override(**overrides):
+    payload = json.loads(json.dumps(VALID))
+    payload["metrics"][0].update(overrides)
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"freshness_seconds": True}, "capacity catalog metrics[0].freshness_seconds must be an integer"),
+        ({"freshness_seconds": 0}, "capacity catalog metrics[0].freshness_seconds must be greater than 0"),
+        ({"safety_margin_ratio": 1}, "capacity catalog metrics[0].safety_margin_ratio must be less than 1"),
+        ({"per_node_cost": -0.5}, "capacity catalog metrics[0].per_node_cost must be at least 0"),
+        ({"source": "guess"}, "capacity catalog metrics[0].source must be one of:"),
+        ({"enforcment": "enforce"}, "capacity catalog metrics[0] has unexpected field(s): enforcment"),
+        ({"name": "  "}, "capacity catalog metrics[0].name"),
+    ],
+)
+def test_metric_fields_are_strict_and_located(overrides, message):
+    with pytest.raises(CapacityCatalogError) as caught:
+        load_catalog(_metric_override(**overrides))
+
+    assert str(caught.value).startswith(message)
+
+
+def test_text_fields_are_stripped_and_integer_costs_become_floats():
+    catalog = load_catalog(_metric_override(per_range_cost=2, name=f"  {VALID['metrics'][0]['name']}  "))
+    spec = next(iter(catalog.metrics_for(VALID["metrics"][0]["partition"])))
+
+    assert spec.name == VALID["metrics"][0]["name"]
+    assert spec.per_range_cost == 2.0
+    assert isinstance(spec.per_range_cost, float)

@@ -9,11 +9,11 @@ mocked at the ``boto3`` boundary, instead of patching ``Request.objects`` /
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Instance, ProvisionerLaunchIntent, Range, Request
 from engine.services import EngineError, destroy_ngfw
 from shared.enums import RequestType, ResourceStatus
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -21,13 +21,6 @@ from shared.enums import RequestType, ResourceStatus
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-destroyngfw@example.com", email="engine-destroyngfw@example.com")
 
 
 def _request(user):
@@ -46,7 +39,7 @@ def _ngfw_for(request):
 
 
 def _attach_range(user, ngfw, *, status):
-    return Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=status, ngfw_instance=ngfw)
+    return EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=status, ngfw_instance=ngfw)
 
 
 class TestDestroyNGFW:

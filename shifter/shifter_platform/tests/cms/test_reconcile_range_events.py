@@ -11,6 +11,7 @@ Import structure:
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -40,8 +41,10 @@ pytestmark = pytest.mark.django_db
 User = get_user_model()
 
 
-def test_reconciler_pass_also_expires_due_range_leases():
+def test_reconciler_pass_also_expires_due_range_leases(settings):
     """The existing generic reconciler is the single lease-cleanup runtime."""
+    settings.ENGINE_TASK_CLUSTER = "test-namespace"
+    settings.ENGINE_TASK_DEFINITION = "test-provisioner:latest"
     user = _user()
     request_id = uuid4()
     cms_req = _cms_request(user, request_id)
@@ -60,6 +63,26 @@ def test_reconciler_pass_also_expires_due_range_leases():
     assert instance.status == ResourceStatus.DESTROYING.value
     assert instance.deleted_at is not None
     assert engine_range.status == ResourceStatus.DESTROYING.value
+
+
+def test_reconciler_pass_reports_a_retained_ctf_delivery_backlog(caplog):
+    """A healthy worker with a stuck CTF backlog is visible in the pass summary."""
+    from cms.models import RangeStatusDelivery
+
+    RangeStatusDelivery.objects.create(
+        range_instance_id=12345,
+        new_status=ResourceStatus.READY.value,
+        previous_status=ResourceStatus.PROVISIONING.value,
+        attempts=4,
+        next_attempt_at=timezone.now() + timedelta(minutes=5),
+    )
+
+    with caplog.at_level(logging.INFO, logger="cms.management.commands.reconcile_range_events"):
+        Command()._run_once(stale_seconds=300, batch_size=25)
+
+    summary = next(r for r in caplog.records if "pass complete" in r.getMessage())
+    assert summary.levelno == logging.WARNING
+    assert "ctf_delivered=0 ctf_pending=1 ctf_retrying=1 ctf_oldest_pending_seconds=" in summary.getMessage()
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +168,7 @@ class TestApplyRangeStatus:
         instance.refresh_from_db()
         assert instance.status == ResourceStatus.READY.value
 
-    def test_applies_status_change_and_fires_ctf_signal(self, db):
+    def test_applies_status_change_and_fires_ctf_signal(self, db, django_capture_on_commit_callbacks):
         user = _user()
         cms_req = _cms_request(user)
         instance = _range_instance(user, cms_req, status=ResourceStatus.PROVISIONING.value)
@@ -153,9 +176,14 @@ class TestApplyRangeStatus:
         received, receiver = _ctf_signal_collector()
         range_status_changed.connect(receiver, weak=False)
         try:
-            result = apply_range_status(instance, ResourceStatus.READY.value)
+            with django_capture_on_commit_callbacks(execute=True) as callbacks:
+                result = apply_range_status(instance, ResourceStatus.READY.value)
+                # CTF receivers run only after the CMS status transaction commits.
+                assert received == []
         finally:
             range_status_changed.disconnect(receiver)
+
+        assert len(callbacks) == 1
 
         assert result is True
         instance.refresh_from_db()
@@ -203,6 +231,53 @@ class TestApplyRangeStatus:
         finally:
             pre_save.disconnect(_fail_if_target, sender=RangeInstance)
 
+    @pytest.mark.parametrize("failure", ["raise", "sql"])
+    def test_ctf_receiver_failure_retains_a_retry_and_the_status_write_stands(
+        self, db, caplog, failure, django_capture_on_commit_callbacks
+    ):
+        """A failing CTF receiver rolls back only its own writes; the CMS status commits."""
+        from django.db import connection
+
+        user = _user()
+        cms_req = _cms_request(user)
+        instance = _range_instance(user, cms_req, status=ResourceStatus.PROVISIONING.value)
+
+        def _failing_receiver(sender, range_instance_id, **kwargs):
+            RangeInstance.all_objects.filter(pk=range_instance_id).update(scenario_id="receiver-write")
+            if failure == "sql":
+                # A DB-level error must not leave the status-write transaction unusable.
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT * FROM missing_ctf_projection_table")
+            raise RuntimeError("CTF projection unavailable")
+
+        range_status_changed.connect(_failing_receiver, weak=False)
+        try:
+            with (
+                caplog.at_level(logging.ERROR, logger="cms.handlers.ctf_bridge"),
+                django_capture_on_commit_callbacks(execute=True),
+            ):
+                assert apply_range_status(instance, ResourceStatus.READY.value) is True
+        finally:
+            range_status_changed.disconnect(_failing_receiver)
+
+        instance.refresh_from_db()
+        assert instance.status == ResourceStatus.READY.value
+        assert instance.scenario_id == "basic"
+        failures = [r for r in caplog.records if "CTF range status delivery retained for retry" in r.getMessage()]
+        assert len(failures) == 1
+        assert not failures[0].exc_info
+        from cms.handlers.ctf_bridge import drain_ctf_status_deliveries
+        from cms.models import RangeStatusDelivery
+
+        delivery = RangeStatusDelivery.objects.get(range_instance_id=instance.pk)
+        assert delivery.attempts == 1
+        assert delivery.last_error_type in {"RuntimeError", "OperationalError", "ProgrammingError"}
+        # The already-committed CMS status cannot erase pending work on redelivery.
+        assert apply_range_status(instance, ResourceStatus.READY.value) is False
+        RangeStatusDelivery.objects.filter(pk=delivery.pk).update(next_attempt_at=timezone.now())
+        assert drain_ctf_status_deliveries() == 1
+        assert not RangeStatusDelivery.objects.exists()
+
     def test_already_converged_no_op_returns_without_raising(self, db):
         """Already at target status → returns False without saving or raising."""
         user = _user()
@@ -215,24 +290,17 @@ class TestApplyRangeStatus:
 
     def test_process_range_event_propagates_db_error(self, db):
         """process_range_event propagates transient DB errors (worker retries)."""
-        import json
-
         from django.db.models.signals import pre_save
+
+        from engine.models import RangeEventOutbox
+        from engine.services._operation_apply.effects import _enqueue_range_status_event
 
         user = _user()
         cms_req = _cms_request(user)
         _range_instance(user, cms_req, status=ResourceStatus.PROVISIONING.value)
-
-        msg = {
-            "Message": json.dumps(
-                {
-                    "event_type": "range.status.updated",
-                    "new_status": ResourceStatus.READY.value,
-                    "user_id": user.id,
-                    "request_id": str(cms_req.request_id),
-                }
-            )
-        }
+        _, runtime = _engine_request_and_range(user, cms_req.request_id, engine_status=ResourceStatus.READY.value)
+        _enqueue_range_status_event(runtime, ResourceStatus.READY.value, "")
+        msg = RangeEventOutbox.objects.get().payload
 
         def _always_fail(sender, instance, **kwargs):
             raise Exception("DB flap")
@@ -251,7 +319,7 @@ class TestApplyRangeStatus:
 
 
 class TestReconcileRangeInstances:
-    def test_stale_lagging_instance_reconciled_to_ready_and_bridges_fired(self, db):
+    def test_stale_lagging_instance_reconciled_to_ready_and_bridges_fired(self, db, django_capture_on_commit_callbacks):
         """Stale PROVISIONING RangeInstance whose engine.Range is READY → updated."""
         user = _user()
         request_id = uuid4()
@@ -263,7 +331,8 @@ class TestReconcileRangeInstances:
         received, receiver = _ctf_signal_collector()
         range_status_changed.connect(receiver, weak=False)
         try:
-            counts = reconcile_range_instances(stale_seconds=0, batch_size=100)
+            with django_capture_on_commit_callbacks(execute=True):
+                counts = reconcile_range_instances(stale_seconds=0, batch_size=100)
         finally:
             range_status_changed.disconnect(receiver)
 
@@ -275,25 +344,36 @@ class TestReconcileRangeInstances:
         assert len(received) == 1
         assert received[0]["new_status"] == ResourceStatus.READY.value
 
-    def test_already_converged_is_noop(self, db):
-        """RangeInstance and engine.Range both READY → converged, no DB write."""
+    def test_backfills_range_id_when_status_already_matches(self, db):
         user = _user()
-        request_id = uuid4()
-        cms_req = _cms_request(user, request_id)
-        _engine_request_and_range(user, request_id, engine_status=ResourceStatus.READY.value)
+        cms_req = _cms_request(user)
+        _, runtime = _engine_request_and_range(user, cms_req.request_id, engine_status=ResourceStatus.READY.value)
         instance = _range_instance(user, cms_req, status=ResourceStatus.READY.value)
         _backdate_range_instance(instance)
 
-        received, receiver = _ctf_signal_collector()
-        range_status_changed.connect(receiver, weak=False)
-        try:
-            counts = reconcile_range_instances(stale_seconds=0, batch_size=100)
-        finally:
-            range_status_changed.disconnect(receiver)
+        counts = reconcile_range_instances(stale_seconds=0, batch_size=100)
 
+        assert counts["reconciled"] == 1
+        instance.refresh_from_db()
+        assert instance.range_id == runtime.pk
+
+        counts = reconcile_range_instances(stale_seconds=0, batch_size=100)
         assert counts["converged"] == 1
-        assert counts["reconciled"] == 0
-        assert received == []
+
+    def test_recovers_failed_teardown_for_soft_deleted_range(self, db):
+        user = _user()
+        cms_req = _cms_request(user)
+        _engine_request_and_range(user, cms_req.request_id, engine_status=ResourceStatus.FAILED.value)
+        instance = _range_instance(user, cms_req, status=ResourceStatus.DESTROYING.value)
+        RangeInstance.all_objects.filter(pk=instance.pk).update(deleted_at=timezone.now())
+        _backdate_range_instance(instance)
+
+        counts = reconcile_range_instances(stale_seconds=0, batch_size=100)
+
+        assert counts["reconciled"] == 1
+        instance.refresh_from_db()
+        assert instance.status == ResourceStatus.FAILED.value
+        assert instance.deleted_at is not None
 
     def test_not_yet_stale_is_skipped(self, db):
         """Instance updated_at is recent → not in the stale query, nothing processed."""
@@ -445,97 +525,6 @@ class TestReconcileRangeInstances:
         instance_2.refresh_from_db()
         assert instance_1.status == ResourceStatus.PROVISIONING.value  # unchanged (failed row)
         assert instance_2.status == ResourceStatus.READY.value  # reconciled
-
-
-# ---------------------------------------------------------------------------
-# process_range_event behaviour unchanged after refactor
-# ---------------------------------------------------------------------------
-
-
-class TestProcessRangeEventUnchangedAfterRefactor:
-    """Prove that extracting apply_range_status didn't break process_range_event.
-
-    These mirror the equivalent tests in test_handlers.py; they run here to
-    give an explicit green signal that the refactor kept behaviour identical.
-    """
-
-    def _range_event(self, *, new_status, user_id, range_id=None, request_id=None, **extra):
-        import json
-
-        payload = {"event_type": "range.status.updated", "new_status": new_status, "user_id": user_id, **extra}
-        if range_id is not None:
-            payload["range_id"] = range_id
-        if request_id is not None:
-            payload["request_id"] = str(request_id)
-        return {"Message": json.dumps(payload)}
-
-    def test_updates_status_from_event(self, db):
-        user = _user()
-        cms_req = _cms_request(user)
-        instance = RangeInstance.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            user_id=user.id,
-            request=cms_req,
-            status=ResourceStatus.PROVISIONING.value,
-            scenario_id="basic",
-        )
-        process_range_event(
-            self._range_event(
-                request_id=cms_req.request_id,
-                new_status=ResourceStatus.READY.value,
-                user_id=user.id,
-            )
-        )
-        instance.refresh_from_db()
-        assert instance.status == ResourceStatus.READY.value
-
-    def test_noop_on_same_status(self, db):
-        """apply_range_status idempotency propagates through process_range_event."""
-        user = _user()
-        cms_req = _cms_request(user)
-        RangeInstance.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            user_id=user.id,
-            request=cms_req,
-            status=ResourceStatus.PROVISIONING.value,
-            scenario_id="basic",
-        )
-        # Send the SAME status that's already set.
-        received, receiver = _ctf_signal_collector()
-        range_status_changed.connect(receiver, weak=False)
-        try:
-            process_range_event(
-                self._range_event(
-                    request_id=cms_req.request_id,
-                    new_status=ResourceStatus.PROVISIONING.value,
-                    user_id=user.id,
-                )
-            )
-        finally:
-            range_status_changed.disconnect(receiver)
-
-        # apply_range_status short-circuits → no bridge fired.
-        assert received == []
-
-    def test_rejects_unknown_status(self, db):
-        user = _user()
-        cms_req = _cms_request(user)
-        instance = RangeInstance.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            user_id=user.id,
-            request=cms_req,
-            status=ResourceStatus.PROVISIONING.value,
-            scenario_id="basic",
-        )
-        process_range_event(
-            self._range_event(
-                request_id=cms_req.request_id,
-                new_status="bogus_status",
-                user_id=user.id,
-            )
-        )
-        instance.refresh_from_db()
-        assert instance.status == ResourceStatus.PROVISIONING.value
 
 
 class TestReconcileHeartbeat:

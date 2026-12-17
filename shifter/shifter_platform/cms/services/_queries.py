@@ -8,9 +8,24 @@ from uuid import UUID
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
+from engine.services import (
+    get_principal_ready_range_instances,
+    get_user_ready_range_instances,
+    is_range_generation_cleanup_verified_absent,
+)
+from shared.credentials import resolve_current_credential
+from shared.enums import RangeSource, ResourceStatus
+from shared.range_workspace_aggregate import require_range_vpn_participation
+from workspaces.services import WorkspaceOperation
+
+from ._range_workspace import authorize_range_workspace
+from ._scenarios import range_scenario_name
+from ._unified_authorization import _range_binding, require_range_action
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
+
+    from shared.credentials import CredentialContext
 
 
 def get_range_status_by_id(range_instance_id: int) -> str:
@@ -25,6 +40,20 @@ def get_range_status_by_id(range_instance_id: int) -> str:
         return str(RangeInstance.all_objects.values_list("status", flat=True).get(pk=range_instance_id))
     except RangeInstance.DoesNotExist:
         return "unknown"
+
+
+def get_range_scenario_name_by_id(range_instance_id: int) -> str | None:
+    """Return the catalog scenario name of a RangeInstance by its PK.
+
+    Pass only the PK of a range that the caller can already enter. Access to
+    the range authorizes its scenario name and grants no other access.
+
+    Returns:
+        The catalog name, or None when the range or its package source is gone.
+    """
+
+    scenario_id = RangeInstance.all_objects.filter(pk=range_instance_id).values_list("scenario_id", flat=True).first()
+    return range_scenario_name(scenario_id) if scenario_id else None
 
 
 def get_range_spec_by_id(range_instance_id: int) -> dict | None:
@@ -64,7 +93,7 @@ def get_range_target_instances(user: User) -> list[dict[str, str]]:
     """Get the accessible provisioned instances for a user's ready range.
 
     Explicit participant-access channels are authoritative when present. For
-    example, POLARIS declares RDP/SSH access to Kali only even though the range
+    example, an authored scenario declares RDP/SSH access to Kali only even though the range
     also contains a DC target. Legacy rows that predate channel metadata keep
     the previous heuristic: show non-attacker targets, or fall back to attacker
     seats for single-workstation labs.
@@ -75,11 +104,6 @@ def get_range_target_instances(user: User) -> list[dict[str, str]]:
     Returns:
         List of dicts with name, private_ip, os_type for each accessible instance.
     """
-    from engine.services import get_user_ready_range_instances
-    from shared.enums import RangeSource, ResourceStatus
-    from workspaces.services import WorkspaceOperation
-
-    from ._range_workspace import authorize_range_workspace
 
     targets: list[dict[str, str]] = []
     user_id = getattr(user, "id", None)
@@ -112,13 +136,53 @@ def get_range_target_instances(user: User) -> list[dict[str, str]]:
     return targets
 
 
+def get_principal_range_target_instances(credential: CredentialContext, range_instance_id: int) -> list[dict[str, str]]:
+    """Return targets for the exact assigned, principal-owned ready CTF range."""
+
+    current = resolve_current_credential(credential)
+    cms_range = (
+        RangeInstance.objects.filter(
+            pk=range_instance_id,
+            owner_principal_uuid=current.principal.uuid,
+            range_source=RangeSource.CTF.value,
+            status=ResourceStatus.READY.value,
+            request__isnull=False,
+        )
+        .select_related("request")
+        .first()
+    )
+    if cms_range is None or cms_range.request is None:
+        return []
+    if current.kind == "temporary":
+        # The aggregate-owned participation resolver proves the live exact
+        # assignment; it does not require a VPN channel or widen the ceiling.
+        try:
+            bound, _scope, parent = _range_binding(cms_range.uuid)
+            if bound.pk != cms_range.pk or parent.type != "event":
+                raise ValueError("Range unavailable")
+            require_range_vpn_participation(current, cms_range.request.request_id, parent.uuid)
+        except Exception:  # noqa: BLE001  # fail-closed authority boundary; suppress private causes
+            raise CMSError("Range unavailable") from None
+    else:
+        require_range_action(current, cms_range.uuid, "range.access")
+    instances = list(
+        get_principal_ready_range_instances(
+            current.principal.uuid,
+            request_id=cms_range.request.request_id,
+            cms_range_uuid=cms_range.uuid,
+            workspace_id=cms_range.workspace_id,
+        )
+    )
+    return _select_participant_targets(instances)
+
+
 def _select_participant_targets(instances: list[dict[str, str]]) -> list[dict[str, str]]:
     """Select explicitly accessible targets, preserving legacy fallbacks."""
     declared_targets = [inst for inst in instances if _has_participant_access_channel(inst)]
     if declared_targets:
         return declared_targets
     # Current AWS state explicitly records an open participant-access binding
-    # as ``None``. In attacker-workstation scenarios such as POLARIS, expose
+    # as ``None``. In attacker-workstation scenarios such as an authored scenario, expose
     # that seat rather than the DC the participant attacks over the network.
     # Legacy rows omit the key entirely and retain the non-attacker heuristic.
     aws_attacker_seats = [inst for inst in instances if _is_aws_open_access_attacker(inst)]
@@ -144,3 +208,19 @@ def _is_aws_open_access_attacker(instance: Mapping[str, object]) -> bool:
         and instance["participant_access_channels"] is None
         and instance.get("role") == "attacker"
     )
+
+
+def is_event_range_cleanup_verified_absent(event_uuid: UUID, range_instance_id: int, request_id: UUID) -> bool:
+    """Read exact accepted old-generation cleanup, never a bare destroyed flag."""
+
+    candidate = RangeInstance.all_objects.filter(
+        pk=range_instance_id, event_uuid=event_uuid, request__request_id=request_id, status="destroyed"
+    ).first()
+    if candidate is None or candidate.range_id is None:
+        return False
+    try:
+        bound, _scope, parent = _range_binding(candidate.uuid, include_terminal=True)
+    except ValueError:
+        return False
+    exact_event = parent.type == "event" and parent.uuid == event_uuid and bound.pk == range_instance_id
+    return exact_event and is_range_generation_cleanup_verified_absent(request_id, candidate.uuid, candidate.range_id)

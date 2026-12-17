@@ -154,30 +154,10 @@ def _noop_atomic():
 
 @pytest.fixture
 def _mock_auth_organizer(mock_user):
-    """Patch Django auth to authenticate mock_user as organizer.
-
-    Also patches context processors that would otherwise hit the DB.
-    """
-    ctx_proc_defaults = {
-        "is_ctf_user": True,
-        "is_ctf_organizer": True,
-        "is_ctf_participant": False,
-        "is_ctf_participant_only": False,
-        "active_ctf_event": None,
-    }
-    range_ctx_defaults = {
-        "has_active_range": False,
-        "active_range": None,
-        "connection_urls": [],
-        "scenario_name": None,
-    }
-
+    """Patch Django auth to authenticate mock_user as organizer."""
     with (
         patch("django.contrib.auth.get_user", return_value=mock_user),
         patch("django.contrib.auth.middleware.get_user", return_value=mock_user),
-        patch("ctf.context_processors.ctf_navigation", return_value=ctx_proc_defaults),
-        patch("mission_control.context_processors.active_range", return_value=range_ctx_defaults),
-        patch("config.context_processors.user_permissions", return_value={"can_access_threat_research": False}),
     ):
         yield
 
@@ -222,19 +202,20 @@ class TestForceDeleteEvent:
         return mock_part_qs, mock_file_qs
 
     @pytest.mark.django_db
-    def test_force_delete_success(self, ctf_event, organizer_user):
-        """force_delete_event hard-deletes the event and counts the destroyed range.
+    def test_force_delete_success(self, ctf_event, organizer_user, organizer_credential, monkeypatch):
+        """force_delete_event hard-deletes the event and counts the teardown dispatched.
 
-        DB-backed: a participant whose range has no linked user makes
-        ``_destroy_single_range`` a no-op (still counted as destroyed), so the
-        cleanup tally is exercised without crossing the CMS/network boundary.
+        DB-backed: the destroy is dispatched (``cms_destroy_range`` mocked so no
+        network boundary is crossed) and counted as a dispatch, not verified
+        destruction. A no-op skip (no owner) is not counted (#2086, ADR-063-R4).
         """
         from ctf.models import CTFEvent, CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
+        monkeypatch.setattr("ctf.bridges.cms_destroy_event_range", lambda credential, event_id, range_instance_id: None)
         CTFParticipant.objects.create(
             event=ctf_event,
-            user=None,
+            user=organizer_user,
             email="ranged@test.com",
             name="Ranged Participant",
             status=ParticipantStatus.REGISTERED.value,
@@ -242,20 +223,73 @@ class TestForceDeleteEvent:
             range_status="ready",
         )
 
-        result = force_delete_event(ctf_event.pk, organizer_user, ctf_event.name)
+        result = force_delete_event(ctf_event.pk, organizer_credential, ctf_event.name)
 
         assert result["event_name"] == ctf_event.name
-        assert result["ranges_destroyed"] == 1
+        assert result["ranges_destroyed"] == 1  # dispatched
         assert result["ranges_failed"] == 0
         # Hard delete: gone even from all_objects (which still sees soft-deletes).
         assert not CTFEvent.all_objects.filter(pk=ctf_event.pk).exists()
+
+    @pytest.mark.django_db
+    def test_force_delete_authorizes_a_soft_deleted_event_through_retained_ancestry(
+        self, ctf_event, organizer_credential
+    ):
+        from ctf.models import CTFEvent
+        from ctf.services.event._deletion import force_delete_event
+
+        event_id = ctf_event.pk
+        event_name = ctf_event.name
+        ctf_event.delete(soft=True)
+
+        result = force_delete_event(event_id, organizer_credential, event_name)
+
+        assert result["event_id"] == str(event_id)
+        assert not CTFEvent.all_objects.filter(pk=event_id).exists()
+
+    @pytest.mark.django_db
+    def test_force_delete_releases_temporary_accounts(self, ctf_event, organizer_user, django_user_model):
+        """Force delete anonymizes every temporary CTF account it cascades away.
+
+        The cascade removes the participant rows the retention purge discovers
+        accounts through, so without this the accounts (and their usernames) are
+        orphaned forever. Soft-deleted participations are covered; an ordinary
+        platform user enrolled as a participant is never touched.
+        """
+        from ctf.models import CTFParticipant
+        from ctf.services.event._deletion import force_delete_event
+        from ctf.services.participant.accounts import provision_participant_seat
+
+        live = provision_participant_seat(ctf_event, email="", name="", username="blue-team")
+        removed = provision_participant_seat(ctf_event, email="", name="", username="red-team")
+        removed.delete(soft=True)
+        CTFParticipant.objects.create(
+            event=ctf_event,
+            user=organizer_user,
+            email="",
+            name="Platform User",
+            status=ParticipantStatus.REGISTERED.value,
+        )
+
+        force_delete_event(ctf_event.pk, organizer_user, ctf_event.name)
+
+        for user_id in (live.user_id, removed.user_id):
+            account = django_user_model.objects.select_related("profile").get(pk=user_id)
+            assert account.username.startswith("ctf-tombstone-")
+            assert account.is_active is False
+            assert account.profile.anonymized_at is not None
+        organizer_user.refresh_from_db()
+        assert organizer_user.is_active is True
+        assert not organizer_user.username.startswith("ctf-tombstone-")
+        # The released handles are reusable by a new event's participants.
+        assert not django_user_model.objects.filter(username__in=["blue-team", "red-team"]).exists()
 
     @pytest.mark.django_db
     def test_force_delete_wrong_confirmation_name(self, ctf_event, organizer_user):
         """force_delete_event should raise CTFValidationError on name mismatch."""
         from ctf.exceptions import CTFValidationError
         from ctf.models import CTFEvent
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         with pytest.raises(CTFValidationError, match="does not match"):
             force_delete_event(ctf_event.pk, organizer_user, "Wrong Name")
@@ -265,27 +299,34 @@ class TestForceDeleteEvent:
     def test_force_delete_event_not_found(self, organizer_user):
         """force_delete_event should raise CTFNotFoundError for missing events."""
         from ctf.exceptions import CTFNotFoundError
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         missing_id = uuid4()
         with pytest.raises(CTFNotFoundError):
             force_delete_event(missing_id, organizer_user, "Whatever")
 
     @pytest.mark.django_db
-    def test_force_delete_range_cleanup_partial_failure(self, ctf_event, organizer_user, participant_user):
-        """force_delete_event proceeds and tallies destroyed vs failed when a destroy fails.
+    def test_force_delete_range_cleanup_partial_failure(
+        self, ctf_event, organizer_user, organizer_credential, participant_user, monkeypatch
+    ):
+        """A failed cleanup dispatch preserves the event and its remaining cleanup owners.
 
-        DB-backed: the no-user range is a no-op (destroyed); the range pointing at
-        a nonexistent RangeInstance raises ``CMSError`` inside
-        ``_destroy_single_range`` (counted as failed) -- a real cross-domain
-        failure, not a mocked one. The event is still hard-deleted.
+        DB-backed: one range dispatches its destroy (counted), the other raises
+        ``CMSError`` inside ``_destroy_single_range`` (counted as failed). The event
+        is retained. Counts are dispatches, not verified destroys.
         """
         from ctf.models import CTFEvent, CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
+        from shared.exceptions import CMSError
 
+        def _destroy(credential, event_id, range_instance_id):
+            if range_instance_id == 999999:
+                raise CMSError("no such range")
+
+        monkeypatch.setattr("ctf.bridges.cms_destroy_event_range", _destroy)
         CTFParticipant.objects.create(
             event=ctf_event,
-            user=None,
+            user=organizer_user,
             email="ok@test.com",
             name="OK",
             status=ParticipantStatus.REGISTERED.value,
@@ -303,25 +344,25 @@ class TestForceDeleteEvent:
             range_status="ready",
         )
 
-        result = force_delete_event(ctf_event.pk, organizer_user, ctf_event.name)
+        from ctf.exceptions import CTFStateError
 
-        assert result["ranges_destroyed"] == 1
-        assert result["ranges_failed"] == 1
-        assert not CTFEvent.all_objects.filter(pk=ctf_event.pk).exists()
+        with pytest.raises(CTFStateError, match="cleanup is unavailable"):
+            force_delete_event(ctf_event.pk, organizer_credential, ctf_event.name)
+        assert CTFEvent.all_objects.filter(pk=ctf_event.pk).exists()
+        assert CTFParticipant.all_objects.filter(event=ctf_event).count() == 2
 
     def test_force_delete_range_cleanup_total_failure(
         self, ctf_event, organizer_user, participant_user, django_user_model
     ):
-        """force_delete_event hard-deletes even when EVERY range destroy fails.
+        """force_delete_event preserves records when every range cleanup fails.
 
         DB-backed: both participants point at nonexistent RangeInstances, so
         every ``_destroy_single_range`` raises ``CMSError`` (each counted
         failed) -- a real cross-domain failure, not a mocked one. The
-        failure-counting/continuation logic in the ``except`` block must still
-        complete the hard delete.
+        failure-counting logic must refuse the hard delete.
         """
         from ctf.models import CTFEvent, CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         other_user = django_user_model.objects.create_user(username="fail2@test.com", email="fail2@test.com")
         CTFParticipant.objects.create(
@@ -345,25 +386,33 @@ class TestForceDeleteEvent:
             range_status="ready",
         )
 
-        result = force_delete_event(ctf_event.pk, organizer_user, ctf_event.name)
+        from ctf.exceptions import CTFStateError
 
-        assert result["ranges_destroyed"] == 0
-        assert result["ranges_failed"] == 2
-        assert not CTFEvent.all_objects.filter(pk=ctf_event.pk).exists()
+        with pytest.raises(CTFStateError, match="cleanup is unavailable"):
+            force_delete_event(ctf_event.pk, organizer_user, ctf_event.name)
+        assert CTFEvent.all_objects.filter(pk=ctf_event.pk).exists()
+        assert CTFParticipant.all_objects.filter(event=ctf_event).count() == 2
 
 
 class TestApiForceDeleteEvent:
     """Tests for api_force_delete_event endpoint."""
 
+    @pytest.fixture
+    def organizer_client(self, organizer_user):
+        """Exercise the real session and principal admission boundary."""
+        client = Client()
+        client.force_login(organizer_user)
+        return client
+
+    @pytest.fixture
+    def mock_event(self, ctf_event):
+        return ctf_event
+
     def test_api_force_delete_success(self, organizer_client, mock_event):
         """POST with valid confirmation should return 200 and summary."""
         url = reverse("v1:ctf:api_force_delete_event", kwargs={"event_id": mock_event.pk})
 
-        with (
-            patch("ctf.models.CTFEvent.all_objects") as mock_all,
-            patch("ctf.services.force_delete_event") as mock_svc,
-        ):
-            mock_all.get.return_value = mock_event
+        with patch("ctf.services.force_delete_event") as mock_svc:
             mock_svc.return_value = {
                 "event_id": str(mock_event.pk),
                 "event_name": mock_event.name,
@@ -387,11 +436,7 @@ class TestApiForceDeleteEvent:
 
         url = reverse("v1:ctf:api_force_delete_event", kwargs={"event_id": mock_event.pk})
 
-        with (
-            patch("ctf.models.CTFEvent.all_objects") as mock_all,
-            patch("ctf.services.force_delete_event") as mock_svc,
-        ):
-            mock_all.get.return_value = mock_event
+        with patch("ctf.services.force_delete_event") as mock_svc:
             mock_svc.side_effect = CTFValidationError("does not match")
 
             resp = organizer_client.post(
@@ -406,14 +451,11 @@ class TestApiForceDeleteEvent:
         """POST without confirmation_name should return 400."""
         url = reverse("v1:ctf:api_force_delete_event", kwargs={"event_id": mock_event.pk})
 
-        with patch("ctf.models.CTFEvent.all_objects") as mock_all:
-            mock_all.get.return_value = mock_event
-
-            resp = organizer_client.post(
-                url,
-                data="{}",
-                content_type="application/json",
-            )
+        resp = organizer_client.post(
+            url,
+            data="{}",
+            content_type="application/json",
+        )
 
         assert resp.status_code == 400
         assert "confirmation_name" in resp.json()["error"]["message"]
@@ -468,3 +510,24 @@ class TestApiForceDeleteEvent:
             )
 
         assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+def test_http_cleanup_failure_returns_503_and_preserves_the_event(
+    ctf_event, ctf_participant, authenticated_organizer_client
+):
+    from ctf.models import CTFEvent
+    from tests.ctf._api_flow_helpers import call_json
+
+    ctf_participant.range_instance_id = 999999
+    ctf_participant.save(update_fields=["range_instance_id"])
+    response = call_json(
+        authenticated_organizer_client,
+        "post",
+        "api_force_delete_event",
+        kwargs={"event_id": ctf_event.pk},
+        body={"confirmation_name": ctf_event.name},
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "event_cleanup_unavailable"
+    assert CTFEvent.all_objects.filter(pk=ctf_event.pk, deleted_at__isnull=False).exists()
