@@ -5173,6 +5173,121 @@
             ],
             "title": "RangeHost",
             "type": "object"
+          },
+          "StorageBucketSettings": {
+            "additionalProperties": false,
+            "description": "One isolated RGW bucket duty with bounded byte and object quotas.",
+            "properties": {
+              "duty": {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$",
+                "title": "Duty",
+                "type": "string"
+              },
+              "max_objects": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Max Objects",
+                "type": "integer"
+              },
+              "max_size_gib": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Max Size Gib",
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 63,
+                "minLength": 3,
+                "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "duty",
+              "name",
+              "max_size_gib",
+              "max_objects"
+            ],
+            "title": "StorageBucketSettings",
+            "type": "object"
+          },
+          "StorageSettings": {
+            "additionalProperties": false,
+            "description": "Typed Rook/Ceph block and RGW object storage intent, without inline secrets.",
+            "properties": {
+              "backfillfull_percent": {
+                "default": 90,
+                "maximum": 95,
+                "minimum": 50,
+                "title": "Backfillfull Percent",
+                "type": "integer"
+              },
+              "block_pool_quota_gib": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Block Pool Quota Gib",
+                "type": "integer"
+              },
+              "buckets": {
+                "items": {
+                  "$ref": "#/$defs/StorageBucketSettings"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "title": "Buckets",
+                "type": "array"
+              },
+              "full_percent": {
+                "default": 95,
+                "maximum": 95,
+                "minimum": 50,
+                "title": "Full Percent",
+                "type": "integer"
+              },
+              "nearfull_percent": {
+                "default": 85,
+                "maximum": 95,
+                "minimum": 50,
+                "title": "Nearfull Percent",
+                "type": "integer"
+              },
+              "object_pool_quota_gib": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Object Pool Quota Gib",
+                "type": "integer"
+              },
+              "rgw_hostname": {
+                "maxLength": 253,
+                "minLength": 4,
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+                "title": "Rgw Hostname",
+                "type": "string"
+              },
+              "rgw_tls_cert_ref": {
+                "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+                "title": "Rgw Tls Cert Ref",
+                "type": "string"
+              },
+              "rgw_tls_key_ref": {
+                "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+                "title": "Rgw Tls Key Ref",
+                "type": "string"
+              }
+            },
+            "required": [
+              "rgw_hostname",
+              "rgw_tls_cert_ref",
+              "rgw_tls_key_ref",
+              "block_pool_quota_gib",
+              "object_pool_quota_gib",
+              "buckets"
+            ],
+            "title": "StorageSettings",
+            "type": "object"
           }
         },
         "additionalProperties": false,
@@ -5207,6 +5322,17 @@
           },
           "release_trust": {
             "$ref": "#/$defs/GcpReleaseTrustSettings"
+          },
+          "storage": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/StorageSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [

@@ -85,7 +85,7 @@ If `manifest.json` names any image by digest, RKE2 cannot find the runtime image
 | Operating system | Ubuntu 24.04 on `x86_64`, with kernel 6.8 or later. |
 | Encryption | LUKS backing for `/`, `/var/lib`, `/var/log`, `/etc`, `/usr/local`, `/root`, `/home`, `/tmp`, `/var/tmp`, nested mounts, and swap. `tmpfs` is also accepted. |
 | Identity | DMI product UUID equals `hardware_id`. The boot disk serial equals `boot_disk_serial`. `/etc/machine-id` is unique. |
-| Data disk | One disk with serial `data_disk_serial`. It has no file system, partition, mount, or signature. |
+| Data disk | One disk with serial `data_disk_serial`. Before P03 it has no file system, partition, mount, or signature. After [P03 storage](onprem-storage.md) it matches the retained LUKS UUID in `storage-custody.json`. |
 | Network | `platform_interface` has `platform_address` and the declared MTU. Peers and the virtual IP use that interface without a gateway. |
 | Access | The SSH host key matches `ssh_host_key_sha256`. `operator_user` has passwordless `sudo`. |
 | Tools | `nft`, `iptables`, `conntrack`, `cryptsetup`, `zstd`, `tar`, `ip`, `arping`, and `python3`. |

@@ -48,7 +48,7 @@ class ContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
-            if not self._valid_contract_set(value):
+            if not self._valid_contract_set(value, digest=digest):
                 raise ValueError
             for component, profiles in value["components"].items():
                 self._validate(component, profiles)
@@ -58,14 +58,22 @@ class ContractCustody:
                 "retained foundation contracts are unsafe, changed, or bound elsewhere"
             ) from None
 
-    def _valid_contract_set(self, value: JsonObject) -> bool:
+    def _valid_contract_set(self, value: JsonObject, *, digest: str = "") -> bool:
         """Require the exact schema, this binding, and only reviewed duties; a complete set has every duty."""
         if set(value) != {"schema", "binding", "sources", "components", "complete"}:
             return False
         components = value["components"]
+        rebound_predecessor = (
+            hasattr(self, "value")
+            and bool(digest)
+            and digest != self.state.value["contracts_sha256"]
+            and self.value.get("complete") is True
+            and value.get("complete") is True
+            and components == self.value.get("components")
+        )
         return (
             value["schema"] == "bigrae.foundation-contracts.v1"
-            and value["binding"] == self.state.value["binding"]
+            and (value["binding"] == self.state.value["binding"] or rebound_predecessor)
             and isinstance(value["sources"], dict)
             and type(value["complete"]) is bool
             and isinstance(components, dict)

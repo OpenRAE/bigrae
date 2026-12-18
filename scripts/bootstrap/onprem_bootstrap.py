@@ -392,12 +392,18 @@ def _admitted_hosts(
 ) -> list[PlatformHost]:
     """Observe every host, then refuse identity, storage, route, or retained-cluster mismatches."""
     from onprem_contract_custody import ContractCustody
+    from onprem_storage_custody import retained_storage_disks
 
     observer = (get_repo_root() / "scripts/bootstrap/onprem/observe_host.py").read_text()
     observations = {
         name: json.loads(host.run(["python3", "-"], input_text=observer).stdout) for name, host in access.items()
     }
-    verify_all_hosts(settings, observations, installation_id=state.installation_id)
+    verify_all_hosts(
+        settings,
+        observations,
+        installation_id=state.installation_id,
+        retained_disks=retained_storage_disks(state),
+    )
     verify_platform_routes(settings, access, vip_retained="kube-vip" in ContractCustody(state).value["components"])
     hosts = sorted(settings.inventory.platform_hosts, key=lambda host: host.name)
     _verify_retained_cluster(state, observations, access, hosts)

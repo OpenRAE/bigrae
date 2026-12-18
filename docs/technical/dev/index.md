@@ -12,6 +12,7 @@ The local contribution route does not require a cloud deployment.
 - [Configuration schema](installation-config.md)
 - [Dedicated installation contract](onprem-installation-contract.md): experimental settings and release data only
 - [Dedicated platform foundation](onprem-platform-foundation.md): experimental RKE2 foundation bootstrap inputs and checks
+- [Dedicated Ceph storage](onprem-storage.md): experimental Rook/Ceph block and RGW object storage inputs and checks
 - [Test commands](../../dev/testing.md)
 - [Architecture rules](adr-enforcement.md)
 

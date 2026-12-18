@@ -1145,6 +1145,15 @@ The bootstrap behavior tests cover contract custody, drift refusal, host identit
 The ADR guard Kubernetes checks render only the AWS and GCP chart profiles.
 They do not inspect the dedicated foundation workloads.
 
+## Dedicated Ceph storage (ADR-006-R6)
+
+ADR-006-R6 permits privileged Pod Security for storage duties only in `rook-ceph` and only for `STORAGE_DUTIES` in `scripts/bootstrap/onprem_storage_policy.py`.
+`dedicated-storage-operator-inputs` constrains `CephCluster`, `CephBlockPool`, `CephObjectStore`, `CephObjectStoreUser`, and Rook `StorageClass` objects.
+`dedicated-storage-system-pods` admits `rook-ceph` Pods only for expected Kubernetes controller callers and retained canonical Pod specifications.
+
+`scripts/bootstrap/tests/test_onprem_policy_apiserver.py` compiles and enforces both storage policies on the real API-server harness.
+`scripts/bootstrap/tests/test_onprem_storage_cluster.py` and `test_onprem_storage_custody.py` test predecessor journal transitions, LUKS/FSID disk custody, offline key wrapping, and drift refusals.
+
 ## Architecture handbook drift (ADR-022-R2)
 
 The current-state handbook is owned through CODEOWNERS. Architecture features in

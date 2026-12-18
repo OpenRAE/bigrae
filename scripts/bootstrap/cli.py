@@ -546,6 +546,17 @@ Examples:
     onprem.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
     onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
     onprem.add_argument("--state", required=True, help="Retained private operator custody directory")
+    onprem_storage = subparsers.add_parser(
+        "onprem-storage", help="Install dedicated Rook/Ceph block and RGW object storage"
+    )
+    onprem_storage.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
+    onprem_storage.add_argument("--release", required=True, help="Approved complete storage release directory")
+    onprem_storage.add_argument("--state", required=True, help="Retained private operator custody directory")
+    onprem_storage.add_argument(
+        "--confirm-disks",
+        default="",
+        help="Deployment name confirming initial destructive preparation of reserved platform data disks",
+    )
     foundation = subparsers.add_parser(
         "gcp-foundation",
         help="Bootstrap GCP state, purpose identities, the deployment config bucket, and the image network",
@@ -737,6 +748,43 @@ def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
     success("Dedicated platform foundation checks passed; application support remains unavailable.")
 
 
+def _handle_onprem_storage(args: argparse.Namespace) -> None:
+    """Run dedicated Rook/Ceph storage installation and report a value-free reason on refusal."""
+    from installation.errors import InstallationConfigError
+    from pydantic import ValidationError
+
+    from gcp_inputs import DeploymentInputError
+    from gcp_process import GcpCommandError
+    from gcp_provenance import ProvenanceError
+    from onprem_access import confined_path, operator_root
+    from onprem_state import recorded_stage
+    from onprem_storage import run_storage
+
+    reasons = (
+        (DeploymentInputError, None),
+        (InstallationConfigError, None),
+        (GcpCommandError, "a host or cluster command failed"),
+        (ProvenanceError, "release provenance verification failed"),
+        (ValidationError, "an input does not match its schema"),
+        (OSError, "a local file operation failed"),
+        (ValueError, "an input value is invalid"),
+    )
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_storage(inputs, release, state, confirm_disks=args.confirm_disks)
+    except tuple(kind for kind, _ in reasons) as exc:
+        reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
+        error("Dedicated storage installation failed; readiness remains closed.")
+        error("Reason: " + reason)
+        stage = None if state is None else recorded_stage(state)
+        if stage is not None:
+            error("Last recorded stage: " + stage)
+        raise SystemExit(1) from None
+    success("Dedicated Ceph block and RGW object storage checks passed; application support remains unavailable.")
+
+
 def main(
     *,
     dependency_checker: Callable[..., None] | None = None,
@@ -746,6 +794,9 @@ def main(
     args = _build_parser().parse_args()
     if args.command == "onprem-bootstrap":
         _handle_onprem_bootstrap(args)
+        return
+    if args.command == "onprem-storage":
+        _handle_onprem_storage(args)
         return
     if args.command in LIFECYCLE_COMMANDS:
         # GitHub-less lifecycle commands check their own tools and never need gh or git.

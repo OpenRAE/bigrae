@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import re
 import shutil
 import subprocess  # nosec B404 - runs only literal tool names with argument lists, never a shell
 from pathlib import Path
@@ -64,6 +65,8 @@ def backing(path: str) -> list[list[str]]:
 
 def device_backing(source: str) -> list[list[str]]:
     """Read the ancestry of a block device from the device to each whole disk."""
+    if re.fullmatch(r"/dev/rbd\d+(?:p\d+)?", source):
+        return [["rbd"]]
     nodes = json.loads(
         command("lsblk", "--json", "--inverse", "--paths", "--output", "NAME,TYPE,FSTYPE,SERIAL", "--", source)
     )["blockdevices"]
@@ -90,17 +93,50 @@ def swap_entries(text: str) -> list[dict[str, str]]:
     ]
 
 
+def _clean_children(nodes: list[Node]) -> list[Node]:
+    """Normalize child mountpoints so encrypted OSD mappers carry clean lists."""
+    for item in nodes:
+        item["mountpoints"] = [value for value in item.get("mountpoints", []) if value]
+        if item.get("children"):
+            item["children"] = _clean_children(item["children"])
+    return nodes
+
+
 def disk_inventory() -> list[Node]:
     """Only whole disks carry readable signatures; an empty optical drive has no medium."""
     disks = json.loads(command("lsblk", "--json", "--output", "NAME,TYPE,SERIAL,FSTYPE,MOUNTPOINTS"))["blockdevices"]
     for disk in disks:
         disk["mountpoints"] = [value for value in disk.get("mountpoints", []) if value]
-        disk.setdefault("children", [])
+        disk["children"] = _clean_children(disk.get("children", []))
         disk["signatures"] = (
             json.loads(command("wipefs", "--json", "--no-act", "--", "/dev/" + disk["name"])).get("signatures", [])
             if disk["type"] == "disk"
             else None
         )
+        is_luks = disk["type"] == "disk" and (
+            disk.get("fstype") == "crypto_LUKS"
+            or any(isinstance(sig, dict) and sig.get("type") == "crypto_LUKS" for sig in (disk["signatures"] or []))
+        )
+        if is_luks:
+            disk["luks_uuid"] = command("cryptsetup", "luksUUID", "--", "/dev/" + disk["name"]).strip()
+        elif (
+            disk["type"] == "disk"
+            and disk.get("fstype") == "LVM2_member"
+            and len(disk["children"]) == 1
+            and disk["children"][0].get("type") == "lvm"
+            and str(disk["children"][0].get("name", "")).startswith("ceph--")
+        ):
+            lvm_node = disk["children"][0]
+            lvm_path = "/dev/mapper/" + str(lvm_node["name"])
+            is_lv_luks = subprocess.run(  # nosec B603
+                ("cryptsetup", "isLuks", "--", lvm_path),
+                check=False,
+                capture_output=True,
+                timeout=15,
+            )
+            if is_lv_luks.returncode == 0:
+                lvm_node["fstype"] = "crypto_LUKS"
+                disk["luks_uuid"] = command("cryptsetup", "luksUUID", "--", lvm_path).strip()
     return disks
 
 

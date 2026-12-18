@@ -45,8 +45,14 @@ The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementa
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
 The [installation contract preflight (#3093)](on-prem-installation-contract-preflight-3093.md)
 records P01 schema, capability, release, and security boundaries before implementation.
+
 The [platform foundation preflight (#3094)](on-prem-platform-foundation-preflight-3094.md)
 records host ownership, encryption, system privileges, and network enforcement boundaries for P02.
+The [platform foundation](on-prem-platform-foundation.md) explains the P02 host, RKE2, Cilium, and admission controls.
+
+The [storage preflight (#3095)](on-prem-storage-preflight-3095.md)
+records P03 disk ownership, admission, credential, recovery, and consumer boundaries.
+The [dedicated Ceph storage](on-prem-storage.md) explanation defines the P03 block, object, custody, and admission design.
 
 ## Find implementation history
 

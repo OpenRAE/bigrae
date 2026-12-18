@@ -316,6 +316,15 @@ def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
     if mission_control_lease_issues:
         raise InstallationConfigError([*mission_control_lease_issues, *bundle.secret_reference_issues(config.secrets)])
     secret_issues = bundle.secret_reference_issues(config.secrets)
+    if (
+        config.backend == "onprem"
+        and isinstance(normalized_settings.get("storage"), dict)
+        and normalized_settings["storage"].get("rgw_hostname") == config.deployment.domain
+    ):
+        secret_issues = [
+            ConfigIssue("settings.storage.rgw_hostname", "RGW endpoint hostname must differ from deployment.domain"),
+            *secret_issues,
+        ]
     if secret_issues:
         raise InstallationConfigError(secret_issues)
     # Store the bundle's normalized settings (defaults, coercions) so callers of

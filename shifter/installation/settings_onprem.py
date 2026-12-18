@@ -8,7 +8,8 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from .contract import _ContractModel
-from .onprem_inventory import Address, Network, OnpremInventory, OnpremNetwork, _usable
+from .onprem_inventory import Address, Network, OnpremInventory, OnpremNetwork, PositiveCount, _usable
+from .schema import _validate_domain
 from .settings_gcp_deploy import GcpReleaseTrustSettings
 
 ONPREM_REFERENCE_PATTERN = (
@@ -16,6 +17,56 @@ ONPREM_REFERENCE_PATTERN = (
 )
 Reference = Annotated[str, Field(pattern="^(?:" + ONPREM_REFERENCE_PATTERN + ")$")]
 Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+Hostname = Annotated[
+    str,
+    Field(
+        min_length=4,
+        max_length=253,
+        pattern=r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+    ),
+]
+DutyName = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$")]
+BucketName = Annotated[str, Field(min_length=3, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")]
+RatioPercent = Annotated[int, Field(strict=True, ge=50, le=95)]
+
+
+class StorageBucketSettings(_ContractModel):
+    """One isolated RGW bucket duty with bounded byte and object quotas."""
+
+    duty: DutyName
+    name: BucketName
+    max_size_gib: PositiveCount
+    max_objects: PositiveCount
+
+
+class StorageSettings(_ContractModel):
+    """Typed Rook/Ceph block and RGW object storage intent, without inline secrets."""
+
+    rgw_hostname: Hostname
+    rgw_tls_cert_ref: Reference
+    rgw_tls_key_ref: Reference
+    block_pool_quota_gib: PositiveCount
+    object_pool_quota_gib: PositiveCount
+    nearfull_percent: RatioPercent = 85
+    backfillfull_percent: RatioPercent = 90
+    full_percent: RatioPercent = 95
+    buckets: list[StorageBucketSettings] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def consistent_storage(self) -> StorageSettings:
+        """Require valid DNS naming, ordered full ratios, distinct references, and bounded quotas."""
+        _validate_domain(self.rgw_hostname)
+        if not (self.nearfull_percent < self.backfillfull_percent < self.full_percent):
+            raise ValueError("storage full ratios must satisfy nearfull < backfillfull < full")
+        if self.rgw_tls_cert_ref == self.rgw_tls_key_ref:
+            raise ValueError("RGW TLS certificate and private key references must differ")
+        duties = [bucket.duty for bucket in self.buckets]
+        names = [bucket.name for bucket in self.buckets]
+        if len(set(duties)) != len(duties) or len(set(names)) != len(names):
+            raise ValueError("storage bucket duties and bucket names must be unique")
+        if sum(bucket.max_size_gib for bucket in self.buckets) > self.object_pool_quota_gib:
+            raise ValueError("bucket size quotas cannot exceed object_pool_quota_gib")
+        return self
 
 
 class FoundationSettings(_ContractModel):
@@ -44,6 +95,7 @@ class OnpremSettings(_ContractModel):
     release_manifest_digest: Digest
     release_trust: GcpReleaseTrustSettings
     foundation: FoundationSettings | None = None
+    storage: StorageSettings | None = None
 
     @model_validator(mode="after")
     def management_membership(self) -> OnpremSettings:
@@ -59,12 +111,18 @@ class OnpremSettings(_ContractModel):
             raise ValueError("platform addresses must be distinct usable platform addresses excluding the VIP")
         if self.foundation is not None:
             self._foundation_bindings(bindings)
+        if self.storage is not None:
+            if self.foundation is None:
+                raise ValueError("storage installation requires explicit foundation bindings")
+            if self.ca_bundle_ref in (self.storage.rgw_tls_cert_ref, self.storage.rgw_tls_key_ref):
+                raise ValueError("RGW TLS references must be distinct from ca_bundle_ref")
         return self
 
     def _foundation_bindings(self, bindings: list[object]) -> None:
         """Validate complete bindings and exclude participant-controlled destinations."""
         foundation = self.foundation
-        assert foundation is not None
+        if foundation is None:
+            raise ValueError("foundation bindings require settings.foundation")
         if self.network.service_cidr.num_addresses < 16 or self.network.pod_cidr.num_addresses < 1024:
             raise ValueError("foundation networks must fit cluster DNS and three default node Pod allocations")
         if any(address is None for address in bindings) or any(

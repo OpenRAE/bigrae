@@ -54,6 +54,7 @@ The [technical reference](../technical/dev/onprem-platform-foundation.md) define
 
 Run the same command with the same inputs and state directory.
 The command checks the installed state against the retained state.
+After [dedicated Ceph storage](install-onprem-storage.md) is installed, reruns verify the retained encrypted OSD disk custody.
 It does not replace the cluster or its token.
 A changed `bigrae.yaml` or release causes a refusal.
 

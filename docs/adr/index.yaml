@@ -87,7 +87,8 @@
       {"id": "ADR-006-R2", "checks": ["conftest-pod-security"]},
       {"id": "ADR-006-R3", "checks": ["conftest-network-policy"]},
       {"id": "ADR-006-R4", "checks": []},
-      {"id": "ADR-006-R5", "checks": []}
+      {"id": "ADR-006-R5", "checks": []},
+      {"id": "ADR-006-R6", "checks": []}
     ]
   },
   {

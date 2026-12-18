@@ -113,6 +113,13 @@ The [platform foundation preflight](../architecture/on-prem-platform-foundation-
 It identifies existing contract and deployment helpers, missing platform-network bindings, storage ownership, and effective admission boundaries.
 P02 must deliver the scoped ADR-006 amendment with its controls and verification; this preflight grants no active exception.
 
+## P03 storage design constraints
+
+The [storage preflight](../architecture/on-prem-storage-preflight-3095.md) applies this decision to issue #3095 before implementation.
+It identifies raw-disk rerun conflicts, closed foundation custody, generated Rook workloads, bootstrap key custody, and native storage verification boundaries.
+The [storage explanation](../architecture/on-prem-storage.md) defines the implemented `onprem-storage` service, predecessor journal transition, LUKS/FSID disk custody, Scrypt/AES-GCM offline recovery key envelope, and ADR-006-R6 admission policies.
+It grants no application runtime capability or qualified deployment support.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -139,3 +146,5 @@ support is introduced.
 - `docs/architecture/on-prem-deployment-design-3083.md`
 - `docs/architecture/on-prem-deployment-delivery-3083.md`
 - `docs/architecture/on-prem-platform-foundation-preflight-3094.md`
+- `docs/architecture/on-prem-storage-preflight-3095.md`
+- `docs/architecture/on-prem-storage.md`
