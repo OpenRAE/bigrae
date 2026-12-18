@@ -83,7 +83,13 @@ def _federated_roles(expected: dict[str, Any]) -> dict[str, frozenset[str]]:
     }
 
 
+def _service_account_member(name: str) -> str:
+    """Return the IAM member string of a service account resource name."""
+    return "serviceAccount:" + name.rsplit("/", 1)[-1]
+
+
 def _unknown(mask: object) -> bool:
+    """Return whether a Terraform plan unknown-value mask marks any value as unknown."""
     if isinstance(mask, dict):
         return any(_unknown(value) for value in mask.values())
     if isinstance(mask, list):
@@ -92,6 +98,7 @@ def _unknown(mask: object) -> bool:
 
 
 def _provider_errors(value: dict[str, Any], expected: dict[str, Any]) -> list[str]:
+    """Return the differences between a resolved WIF provider and its authorized trust."""
     errors = []
     required = {
         "attribute_condition": expected["attribute_condition"],
@@ -114,6 +121,7 @@ def _provider_errors(value: dict[str, Any], expected: dict[str, Any]) -> list[st
 
 
 def _expected_bindings(expected: dict[str, Any]) -> set[tuple[str, str]]:
+    """Return the authorized (service account, federated principal) impersonation bindings."""
     prefix = (
         "principal://iam.googleapis.com/projects/"
         + expected["project_number"]
@@ -206,7 +214,7 @@ def _build_identity_grant(value: dict[str, Any], role: object, expected: dict[st
     """
     build = expected["service_accounts"].get("build")
     builder_vm = expected["service_accounts"].get("builder_vm")
-    self_member = "serviceAccount:" + build.rsplit("/", 1)[-1] if build else None
+    self_member = _service_account_member(build) if build else None
     account = value.get("service_account_id")
     build_self = (
         build
@@ -232,13 +240,13 @@ class _PlanInventory:
         self.federated = any(expected["purpose_subjects"].values())
         self.authorized_grants = _expected_impersonation(expected)
         self.federated_roles = {
-            "serviceAccount:" + expected["service_accounts"][purpose].rsplit("/", 1)[-1]: roles
+            _service_account_member(expected["service_accounts"][purpose]): roles
             for purpose, roles in _federated_roles(expected).items()
             if purpose in expected["service_accounts"]
         }
         self.federated_custom_roles = _federated_custom_roles(expected)
         self.purpose_members = {
-            "serviceAccount:" + name.rsplit("/", 1)[-1]
+            _service_account_member(name)
             for purpose, name in expected["service_accounts"].items()
             if purpose not in _ROLE_LESS_PURPOSES
         }
@@ -285,11 +293,19 @@ class _PlanInventory:
             return
         if value.get("project") != self.expected["project_id"]:
             self.errors.append("Project IAM must target the configured project")
-        if not member_kind:
-            permissions = self.federated_custom_roles.get(value.get("role_id", ""))
-            if permissions is not None and set(value.get("permissions") or []) != permissions:
-                self.errors.append("A federated custom role must have exactly its reviewed permissions")
-            return
+        if member_kind:
+            self._add_project_member(value)
+        else:
+            self._add_custom_role(value)
+
+    def _add_custom_role(self, value: dict[str, Any]) -> None:
+        """Require a federated custom role to have exactly its reviewed permissions."""
+        permissions = self.federated_custom_roles.get(value.get("role_id", ""))
+        if permissions is not None and set(value.get("permissions") or []) != permissions:
+            self.errors.append("A federated custom role must have exactly its reviewed permissions")
+
+    def _add_project_member(self, value: dict[str, Any]) -> None:
+        """Require a project role grant to a purpose identity, within its reviewed roles."""
         member = value.get("member")
         if member not in self.purpose_members:
             self.errors.append("Project IAM must grant roles only to an authorized purpose identity")
