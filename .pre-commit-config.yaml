@@ -64,80 +64,14 @@ repos:
         args: [--config, .gitleaks.toml]
 
   # Python - Ruff (linting + formatting)
-  # Note: Ruff handles import sorting via "I" rules - no separate isort needed
+  # Note: Ruff handles import sorting via "I" rules - no separate isort needed.
+  # Native config discovery resolves the nearest ruff.toml / pyproject.toml per file.
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.18
     hooks:
       - id: ruff
-        name: ruff (shifter_platform)
         args: [--fix]
-        files: ^shifter/shifter_platform/
       - id: ruff-format
-        name: ruff-format (shifter_platform)
-        files: ^shifter/shifter_platform/
-      - id: ruff
-        name: ruff (provisioner)
-        args: [--fix]
-        files: ^shifter/engine/provisioner/
-      - id: ruff-format
-        name: ruff-format (provisioner)
-        files: ^shifter/engine/provisioner/
-      - id: ruff
-        name: ruff (packer)
-        args: [--fix]
-        files: ^shifter/packer/
-      - id: ruff-format
-        name: ruff-format (packer)
-        files: ^shifter/packer/
-      - id: ruff
-        name: ruff (bootstrap)
-        args: [--fix]
-        files: ^scripts/bootstrap/
-      - id: ruff-format
-        name: ruff-format (bootstrap)
-        files: ^scripts/bootstrap/
-      - id: ruff
-        name: ruff (gcp scripts)
-        args: [--fix]
-        files: ^scripts/gcp/
-      - id: ruff-format
-        name: ruff-format (gcp scripts)
-        files: ^scripts/gcp/
-      - id: ruff
-        name: ruff (check_rds_pending_modifications)
-        args: [--fix]
-        files: ^scripts/check_rds_pending_modifications/
-      - id: ruff-format
-        name: ruff-format (check_rds_pending_modifications)
-        files: ^scripts/check_rds_pending_modifications/
-      - id: ruff
-        name: ruff (assert_portal_inspection)
-        args: [--fix]
-        files: ^scripts/assert_portal_inspection/
-      - id: ruff-format
-        name: ruff-format (assert_portal_inspection)
-        files: ^scripts/assert_portal_inspection/
-      - id: ruff
-        name: ruff (handle_sd_replacement)
-        args: [--fix]
-        files: ^scripts/handle_sd_replacement/
-      - id: ruff-format
-        name: ruff-format (handle_sd_replacement)
-        files: ^scripts/handle_sd_replacement/
-      - id: ruff
-        name: ruff (installation)
-        args: [--fix]
-        files: ^shifter/installation/
-      - id: ruff-format
-        name: ruff-format (installation)
-        files: ^shifter/installation/
-      - id: ruff
-        name: ruff (event-load-harness)
-        args: [--fix]
-        files: ^uat/event-load-harness/
-      - id: ruff-format
-        name: ruff-format (event-load-harness)
-        files: ^uat/event-load-harness/
 
   # SonarCloud new-code rules (#2582). These are the Python rules that fail the
   # SonarCloud quality gate most often, with the thresholds of the SonarCloud
