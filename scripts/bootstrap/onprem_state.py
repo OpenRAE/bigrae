@@ -157,12 +157,10 @@ def _optional_str(candidate: object) -> bool:
 
 def _valid_openbao_lists(shares: object, kids: object) -> bool:
     """Validate Shamir share digest list and bounded JWKS key-identifier list."""
-    shares_ok = (
-        isinstance(shares, list)
-        and len(shares) in (0, 3)
-        and all(isinstance(item, str) and _HEX64.fullmatch(item) is not None for item in shares)
-    )
-    kids_ok = isinstance(kids, list) and all(isinstance(item, str) and 1 <= len(item) <= 128 for item in kids)
+    if not isinstance(shares, list) or not isinstance(kids, list) or len(shares) not in (0, 3):
+        return False
+    shares_ok = all(isinstance(item, str) and _HEX64.fullmatch(item) is not None for item in shares)
+    kids_ok = all(isinstance(item, str) and 1 <= len(item) <= 128 for item in kids)
     return shares_ok and kids_ok
 
 
