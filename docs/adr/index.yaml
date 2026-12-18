@@ -66,7 +66,8 @@
       {"id": "ADR-004-R23", "checks": ["release-workflow-provenance"]},
       {"id": "ADR-004-R24", "checks": ["quality-path-ownership"]},
       {"id": "ADR-004-R25", "checks": []},
-      {"id": "ADR-004-R26", "checks": []}
+      {"id": "ADR-004-R26", "checks": []},
+      {"id": "ADR-004-R27", "checks": ["sonar-scope-declaration"]}
     ]
   },
   {

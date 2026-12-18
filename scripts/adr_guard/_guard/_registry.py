@@ -50,6 +50,7 @@ from .checks.secret_hygiene import (
     check_no_populated_secret_env_files,
     check_no_tracked_generated_artifacts,
 )
+from .checks.sonar_scope import check_sonar_scope_declaration
 
 CHECKS = {
     "adr-registry": check_adr_registry,
@@ -76,6 +77,7 @@ CHECKS = {
     "accessibility-baseline": check_accessibility_baseline,
     "no-agent-attribution": check_no_agent_attribution,
     "quality-path-ownership": check_quality_path_ownership,
+    "sonar-scope-declaration": check_sonar_scope_declaration,
     "eks-cross-stack-sourcing": check_eks_cross_stack_sourcing,
     "repository-identity-literals": check_repository_identity_literals,
     "release-workflow-provenance": check_release_workflow,
@@ -107,6 +109,7 @@ CHECK_LEVELS = {
         "accessibility-baseline",
         "no-agent-attribution",
         "quality-path-ownership",
+        "sonar-scope-declaration",
         "eks-cross-stack-sourcing",
         "repository-identity-literals",
         "release-workflow-provenance",
@@ -136,6 +139,7 @@ CHECK_LEVELS = {
         "accessibility-baseline",
         "no-agent-attribution",
         "quality-path-ownership",
+        "sonar-scope-declaration",
         "eks-cross-stack-sourcing",
         "repository-identity-literals",
         "release-workflow-provenance",

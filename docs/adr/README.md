@@ -255,7 +255,8 @@ Current mechanisms:
 - `.github/workflows/_quality.yml`: CI architecture gate. Every quality unit
   it routes is declared in the `.github/quality-path-filters.yaml` contract
   (ADR-004-R24), which the `quality-path-ownership` check reconciles against
-  the whole tracked estate. `uat/range-functional-smoke/**` is such a unit
+  the whole tracked estate. The `sonar-scope-declaration` check (ADR-004-R27) keeps the
+  `.ground-control.yaml` `sonarcloud.scope` equal to the contract's SonarCloud routing. `uat/range-functional-smoke/**` is such a unit
   (`range-functional-smoke-lint` / `-sast` / `-tests`). Its CI jobs cover the harness's deterministic layers only.
   The harness drives a deployed tenant and a live range through an operator invocation.
   It has no CI execution job and gates no deploy (issue #987).

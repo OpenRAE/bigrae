@@ -678,6 +678,18 @@ weakened by a `pull_request_target` variant, a wrong branch/path, an echoed or
 commented plan, a cross-job scope match, or a swallowed exit code. Anchored on
 GEN-002 (Executable Architecture Governance). Established by #247.
 
+### ADR-004-R27
+
+`.ground-control.yaml` declares `sonarcloud.scope`.
+Ground Control accepts a skipped SonarCloud check only when the pull request changes no path in that scope.
+`sonarcloud.scope.include` equals the SonarCloud routing of `.github/quality-path-filters.yaml`.
+That routing is the `force_full_matrix` globs and the globs of each `sonar: true` unit, sorted.
+A glob inside a literal `dir/**` of the same set is left out.
+
+`sonarcloud.scope.exclude` stays empty, because the routing has no exclusions.
+Each routed glob is a literal path or a literal `dir/**`, so both matchers read it the same way.
+The `sonar-scope-declaration` adr_guard check enforces this rule at the `fast` and `ci` levels (#3143).
+
 ## Enforcement
 
 - pre-commit
