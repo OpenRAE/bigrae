@@ -28,7 +28,8 @@ from websockets.exceptions import WebSocketException
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # No abbreviations: "--session <value>" must not resolve to --session-file.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--url", required=True, help="ws:// URL of the routed consumer")
     # The session value is read from a file (its path is the argument) rather
     # than passed on argv, so the key never appears in process listings (#988).

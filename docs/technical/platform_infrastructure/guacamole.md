@@ -341,8 +341,8 @@ knobs live in `config/settings.py`.
 
 The deployment pins `guacamole-client` to one replica
 so the in-memory token minted by `/api/tokens` is consumed by the same instance
-that issued it (issue #928); `guacd` scales independently. This is enforced by
-`tests/platform/test_guacamole_topology.py`.
+that issued it (issue #928); `guacd` scales independently.
+The chart contract test renders each values file and requires one `guacamole-client` replica.
 
 The client image starts from a pinned upstream digest. Its build replaces the
 bundled Guava, Jackson and PostgreSQL JDBC dependencies with versions and hashes
@@ -436,7 +436,7 @@ A Secret rotation takes effect after a pod restart.
 | Frontend | `shifter/shifter_platform/frontend/src/features/mission-control/guacamole.ts` |
 | AWS infra | `platform/terraform/modules/guacamole/` |
 | GCP infra | `platform/charts/shifter/templates/guac*` |
-| Topology invariant test | `shifter/shifter_platform/tests/platform/test_guacamole_topology.py` |
+| Topology invariant test | `platform/charts/shifter/tests/test_chart_contract.py` |
 
 ## Troubleshooting
 

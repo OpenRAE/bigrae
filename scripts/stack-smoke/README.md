@@ -27,6 +27,11 @@ A fixture pass does not qualify a live range, terminal, or Guacamole session.
    The entrypoint waits for the database and executes production Gunicorn/Uvicorn ASGI as `appuser`.
 4. **Readiness:** `/health/` returns HTTP 200 from the real dependency-aware `django-health-check` registry.
    The checks cover database, cache, storage, and the Redis channel layer.
+   The harness exports the production requirements from the portal `uv.lock` with the image build flags.
+   `runtime_dependencies.py` runs in the image with that export.
+   Each installed distribution must be in the export at the exported version, so no development tool or unlocked package ships.
+   The image must carry the cloud SDKs.
+   `assert_compiled_catalogs` requires a compiled `.mo` file for each `.po` catalog in the image (ADR-016-R3).
 5. **Native catalog:** after readiness, a real OIDC operator login establishes the session used by `issue_personal_token`.
    The owning service issues a Knox token with installation content read/manage/publish scopes through the released policy service.
    Its private bearer file goes to `bootstrap_inbox_catalog --credential-file`.
@@ -86,6 +91,9 @@ This retains secure-cookie and redirect-URI behavior.
 The captured session key goes into a mode-0600 file.
 `ws_handshake.py` and `page_smoke.py` receive only its path through `--session-file`.
 Session and token values never enter process arguments.
+The probes do not accept abbreviated options, so `--session <value>` is an error.
+On failure, the harness prints a bounded log tail through `redact.sed`.
+The filter replaces OIDC codes, state, nonces, tokens, session keys, and client secrets with `REDACTED`.
 
 ## Run it locally
 
@@ -136,3 +144,46 @@ The caller's `run_stack_smoke` input and the quality path classifier select it.
 The job also checks `skip_tests` and the classified quality units before execution.
 Ordinary prose changes do not by themselves select the image build.
 See [testing reference](../../docs/dev/testing.md) for the complete lane owner.
+
+The `stack-smoke-lint-security` job checks the harness source.
+ShellCheck checks shell diagnostics.
+`lint_harness.py` reads the bash and embedded Python syntax trees and applies five rules:
+
+| Rule | Rejects |
+| --- | --- |
+| `image-user` | A container user override, except the isolated `chown` setup for the credential fixture |
+| `production-posture` | `--env-file`, test or debug settings, and an `ENVIRONMENT` value other than `production` |
+| `session-minting` | Session creation, `force_login`, a write of `_auth_user_id`, or the development login route |
+| `session-argv` | A session value in the arguments or the environment of a program, or in an `export` |
+| `required-operations` | A `stack_smoke.sh` that does not run each security operation as a command that can fail the run |
+
+The `session-argv` rule follows the session value by data flow, not by name.
+A session value is the output of `oidc_login.py`, a variable whose name contains `session`, or a copy of either.
+A value that is read back from a file that holds a session value is also a session value.
+A file path and standard input can carry the value.
+
+The `required-operations` rule covers these operations:
+
+- The image checks.
+- The real OIDC login and the first-login proof.
+- The two probes with the login session file.
+- The worker heartbeat checks.
+
+The runtime dependency probe must use the production export and the `portal` profile.
+A command counts only by the program that it runs and its arguments.
+The rule reads through `wait_for`, `smoke_run`, `docker run`, `docker exec`, and `uv run`.
+A command that only names an operation, such as `echo /smoke/page_smoke.py`, does not count.
+
+A command in a function body, a loop body, an `if`, a negation, or a `&&` list does not count.
+In a `||` list, only the left operand of `|| fail` counts.
+An `exit` must have a literal non-zero status, `exec` must not replace the harness, and a trap must name a harness function.
+These commands could otherwise end the run with success before the checks.
+A top-level `set -e -o pipefail` must run before each operation, and no `set` command may disable `errexit` or `pipefail`.
+
+`test_harness_helpers.py` runs each required `assert_*` helper from `stack_smoke.sh` against a docker double.
+Each helper must pass when its check passes and fail the run when its check fails.
+The test also runs `check_worker_heartbeats` with the default worker list from `stack_smoke.sh`.
+The default list must check the CMS worker and the CTF scheduler.
+A missing heartbeat fails the run, and an override list with no worker fails the run.
+
+The unit tests in this directory test these rules, the helpers, the probes, the runtime dependency check, and the log filter.

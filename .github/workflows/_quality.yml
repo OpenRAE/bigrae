@@ -78,6 +78,8 @@ jobs:
       container_images: ${{ steps.detect.outputs.container_images }}
       gcp_deployer: ${{ steps.detect.outputs.gcp_deployer }}
       portal_image_context: ${{ steps.detect.outputs.portal_image_context }}
+      container_policy: ${{ steps.detect.outputs.container_policy }}
+      local_compose: ${{ steps.detect.outputs.local_compose }}
       guacamole_authority: ${{ steps.detect.outputs.guacamole_authority }}
       charts: ${{ steps.detect.outputs.charts }}
       provisioner_admission: ${{ steps.detect.outputs.provisioner_admission }}
@@ -262,15 +264,23 @@ jobs:
           SHELLCHECK: ${{ steps.shellcheck.outputs.path }}
         run: '"${SHELLCHECK}" scripts/stack-smoke/*.sh'
 
-      - name: Test smoke transport restrictions
-        run: python3 -m unittest discover -s scripts/stack-smoke -p 'test_*.py'
+      # The harness rules read bash and embedded Python syntax trees (#2877).
+      - name: Check harness fidelity rules
+        run: >-
+          uv run --no-project --python 3.12 --with tree-sitter==0.27.0 --with tree-sitter-bash==0.25.1
+          python scripts/stack-smoke/lint_harness.py
+
+      - name: Test smoke harness rules and probes
+        run: >-
+          uv run --no-project --python 3.12 --with tree-sitter==0.27.0 --with tree-sitter-bash==0.25.1
+          --with websockets==12.0 python -m unittest discover -s scripts/stack-smoke -p 'test_*.py'
 
   container-images-lint-security:
     permissions:
       contents: read
     name: Lint and security (container inputs)
     needs: [paths]
-    if: ${{ needs.paths.outputs.run_all == 'true' || needs.paths.outputs.container_images == 'true' || needs.paths.outputs.gcp_deployer == 'true' || needs.paths.outputs.portal_image_context == 'true' }}
+    if: ${{ needs.paths.outputs.run_all == 'true' || needs.paths.outputs.container_images == 'true' || needs.paths.outputs.gcp_deployer == 'true' || needs.paths.outputs.portal_image_context == 'true' || needs.paths.outputs.container_policy == 'true' || needs.paths.outputs.local_compose == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -301,15 +311,23 @@ jobs:
           echo "${TRIVY_SHA256}  ${RUNNER_TEMP}/trivy.tar.gz" | sha256sum -c -
           tar -xzf "${RUNNER_TEMP}/trivy.tar.gz" -C "${RUNNER_TEMP}/trivy-bin" trivy
           echo "${RUNNER_TEMP}/trivy-bin" >> "${GITHUB_PATH}"
-      # Every severity blocks (#1698).
+      # Every severity blocks (#1698). The user namespace adds the repository
+      # Dockerfile checks in scripts/trivy-checks/dockerfile (#2877).
       - name: Scan Dockerfile policy
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
         run: |
-          trivy config --skip-version-check --exit-code 1 shifter/engine/guacamole
-          trivy config --skip-version-check --exit-code 1 shifter/engine/guacd
-          trivy config --skip-version-check --exit-code 1 shifter/shifter_platform/Dockerfile
-          trivy config --skip-version-check --exit-code 1 platform/deployer/gcp/Dockerfile
+          for target in shifter/engine/guacamole shifter/engine/guacd \
+            shifter/shifter_platform/Dockerfile platform/deployer/gcp/Dockerfile; do
+            trivy config --skip-version-check --exit-code 1 \
+              --config-check scripts/trivy-checks/dockerfile --check-namespaces user "$target"
+          done
+      - name: Test repository Dockerfile checks
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: python3 -m unittest discover -s scripts/trivy-checks/tests -p 'test_*.py'
+      - name: Test the local Compose contract
+        run: python3 -m unittest discover -s scripts/compose-checks -p 'test_*.py'
 
   # The deployer image builds from the repository with a fixture release
   # manifest, passes its in-image build checks (manifest revision, provider
@@ -350,6 +368,22 @@ jobs:
             --load -t bigrae-deployer:ci .
       - name: Start the deployer image
         run: docker run --rm bigrae-deployer:ci gcp-deploy --help
+      # Each installed distribution must be in the production export that the
+      # image build installs, at the exported version (#2877).
+      - name: Export the deployer production requirements
+        run: |
+          set -euo pipefail
+          uv export --package bootstrap --frozen --no-dev --no-emit-workspace --no-header \
+            --output-file "${RUNNER_TEMP}/deployer-requirements.txt" >/dev/null
+          chmod 0644 "${RUNNER_TEMP}/deployer-requirements.txt"
+      # One command per step, so no shell control flow can skip the check (#2877).
+      - name: Check the deployer Python distributions
+        run: >-
+          docker run --rm --entrypoint /opt/bigrae/venv/bin/python \
+            -v "${GITHUB_WORKSPACE}/scripts/stack-smoke/runtime_dependencies.py:/check/runtime_dependencies.py:ro" \
+            -v "${RUNNER_TEMP}/deployer-requirements.txt:/check/requirements.txt:ro" \
+            bigrae-deployer:ci /check/runtime_dependencies.py \
+            --requirements /check/requirements.txt --profile deployer
       - name: Install pinned Trivy
         env:
           TRIVY_VERSION: 0.76.1
@@ -2038,6 +2072,12 @@ jobs:
         env:
           ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
         run: uv run pytest tests/platform/test_admission_policy_apiserver.py -m apiserver -p no:randomly -p no:cacheprovider
+
+      # The rendered-policy and CEL cases for the provisioner Job admission, so a
+      # policy-only change runs them (#2877).
+      - name: Run the rendered admission policy cases
+        working-directory: shifter/shifter_platform
+        run: uv run pytest tests/platform/test_gcp_job_launcher_manifests.py -p no:randomly -p no:cacheprovider
 
       - name: Run dedicated foundation admission tests
         working-directory: scripts/bootstrap
