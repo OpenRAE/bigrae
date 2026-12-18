@@ -7,11 +7,11 @@ import copy
 import json
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from installation.onprem_release import ArtifactPin
-from installation.settings_onprem import OnpremSettings
+from installation.settings_onprem import OnpremSettings, StorageBucketSettings
 
 from bootstrap_core import get_repo_root
 from gcp_inputs import DeploymentInputError
@@ -496,9 +496,12 @@ def _self_signed_wrong_ca_pem() -> str:
     return cert.public_bytes(serialization.Encoding.PEM).decode("utf-8")
 
 
-def _apply_and_verify_rgw_bucket_quotas(access: HostAccess, buckets: object) -> None:
+def _apply_and_verify_rgw_bucket_quotas(
+    access: HostAccess,
+    buckets: Sequence[StorageBucketSettings],
+) -> None:
     """Configure per-bucket RGW byte and object quotas and verify enabled readback."""
-    for bucket in buckets:  # type: ignore[attr-defined]
+    for bucket in buckets:
         max_bytes = str(bucket.max_size_gib * 1024**3)
         max_objs = str(bucket.max_objects)
         bucket_arg = f"--bucket={bucket.name}"
