@@ -51,6 +51,7 @@ _SOURCE_MODULES = (
     "_guard.checks.accessibility_baseline",
     "_guard.checks.published_contract",
     "_guard.checks.quality_ownership",
+    "_guard.checks.sonar_scope",
     "_guard.checks.eks_cross_stack_sourcing",
     "_guard.checks.repository_identity",
     "_guard.checks.merge_queue",

@@ -808,6 +808,12 @@ class RealRepositoryTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(C.compute_outputs(contract, [path])["run_all"], "true")
 
+    def test_sonar_analysis_policy_selects_sonarcloud(self):
+        contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
+        outputs = C.compute_outputs(contract, ["sonar-project.properties"])
+        self.assertEqual((outputs["run_all"], outputs["run_sonar"]), ("true", "true"))
+        self.assertIn("sonar-project.properties", C.sonar_scope_patterns(contract)[0])
+
     def test_real_contract_estate_is_complete(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
         tracked = ADR_GUARD._git_tracked_all(_REPO_ROOT)
@@ -879,3 +885,86 @@ class RealRepositoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- #
+# Ground Control sonarcloud.scope declaration (#3143, ADR-004-R27)
+# --------------------------------------------------------------------------- #
+def write_ground_control(root: Path, scope: dict | None) -> None:
+    sonarcloud: dict = {"project_key": "example_project", "organization": "example-org"}
+    if scope is not None:
+        sonarcloud["scope"] = scope
+    (root / ".ground-control.yaml").write_text(
+        yaml.safe_dump({"schema_version": 1, "project": "example", "sonarcloud": sonarcloud}),
+        encoding="utf-8",
+    )
+
+
+DEFAULT_SONAR_SCOPE = [".github/quality-path-filters.yaml", ".github/workflows/**", "src/alpha/**"]
+
+
+class SonarScopePatternTests(unittest.TestCase):
+    def test_scope_is_full_matrix_plus_sonar_units(self):
+        contract = C.build_contract(DEFAULT_CONTRACT)
+        self.assertEqual(C.sonar_scope_patterns(contract), (tuple(DEFAULT_SONAR_SCOPE), ()))
+
+    def test_pattern_inside_a_directory_glob_is_dropped(self):
+        data = json.loads(json.dumps(DEFAULT_CONTRACT))
+        data["quality_units"][0]["paths"] = ["src/alpha/**", "src/alpha/tests/test_*.py"]
+        contract = C.build_contract(data)
+        self.assertEqual(C.sonar_scope_patterns(contract), (tuple(DEFAULT_SONAR_SCOPE), ()))
+
+    def test_free_wildcard_pattern_is_not_portable(self):
+        data = json.loads(json.dumps(DEFAULT_CONTRACT))
+        data["quality_units"][0]["paths"] = ["src/alpha/**", "src/beta_*.py"]
+        contract = C.build_contract(data)
+        self.assertEqual(C.sonar_scope_patterns(contract)[1], ("src/beta_*.py",))
+
+
+class SonarScopeDeclarationCheckTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        write_repo(self.root)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def check(self):
+        return ADR_GUARD.check_sonar_scope_declaration(self.root, None)
+
+    def test_matching_declaration_passes(self):
+        write_ground_control(self.root, {"include": list(DEFAULT_SONAR_SCOPE)})
+        self.assertEqual(self.check(), [])
+
+    def test_missing_scope_is_flagged(self):
+        write_ground_control(self.root, None)
+        self.assertIn("declares no sonarcloud.scope", messages(self.check()))
+
+    def test_missing_routed_pattern_is_flagged(self):
+        write_ground_control(self.root, {"include": DEFAULT_SONAR_SCOPE[:-1]})
+        violations = self.check()
+        self.assertEqual(len(violations), 1)
+        self.assertIn("src/alpha/**", violations[0].message)
+        self.assertEqual(violations[0].rule_id, "ADR-004-R27")
+
+    def test_extra_pattern_is_flagged(self):
+        write_ground_control(self.root, {"include": [*DEFAULT_SONAR_SCOPE, "common/**"]})
+        self.assertIn("common/**", messages(self.check()))
+
+    def test_exclude_list_is_flagged(self):
+        write_ground_control(self.root, {"include": list(DEFAULT_SONAR_SCOPE), "exclude": ["src/alpha/gen/**"]})
+        self.assertIn("exclude", messages(self.check()))
+
+    def test_non_portable_routed_pattern_is_flagged(self):
+        data = json.loads(json.dumps(DEFAULT_CONTRACT))
+        data["quality_units"][0]["paths"] = ["src/alpha/**", "src/beta_*.py"]
+        write_repo(self.root, contract=data, estate=[*DEFAULT_ESTATE, "src/beta_one.py"])
+        write_ground_control(self.root, {"include": [*DEFAULT_SONAR_SCOPE, "src/beta_*.py"]})
+        self.assertIn("src/beta_*.py", messages(self.check()))
+
+    def test_unreadable_ground_control_file_is_flagged(self):
+        self.assertIn(".ground-control.yaml", messages(self.check()))
+
+    def test_real_repository_declaration_matches_routing(self):
+        self.assertEqual(ADR_GUARD.check_sonar_scope_declaration(_REPO_ROOT, None), [])

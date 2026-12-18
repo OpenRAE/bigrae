@@ -562,3 +562,38 @@ def compute_outputs(
     )
 
     return outputs
+
+
+def _directory_prefix(pattern: str) -> str | None:
+    """The literal directory of a ``dir/**`` pattern, or ``None`` for any other shape."""
+    if not pattern.endswith("/**"):
+        return None
+    prefix = pattern[:-3]
+    return None if any(char in prefix for char in _WILDCARD_CHARS) else prefix
+
+
+def _is_portable(pattern: str) -> bool:
+    """A literal path or a literal ``dir/**``: forms that every glob matcher reads the same way."""
+    return _directory_prefix(pattern) is not None or not any(char in pattern for char in _WILDCARD_CHARS)
+
+
+def sonar_scope_patterns(contract: Contract) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return ``(scope, non_portable)`` for the SonarCloud routing of :func:`compute_outputs`.
+
+    ``run_sonar`` is true when a changed path matches a full-matrix glob or any glob of a
+    ``sonar`` unit, at any specificity. ``scope`` is that set of globs, sorted. A glob inside a
+    literal ``dir/**`` of the set is dropped, because the directory glob already covers it.
+    ``non_portable`` lists the remaining globs whose wildcards other matchers can read
+    differently (``fnmatch`` lets ``*`` cross ``/``; a path-glob matcher does not).
+    """
+    routed = set(contract.force_full_matrix)
+    for unit in contract.units:
+        if unit.sonar:
+            routed.update(unit.paths)
+    directories = {prefix for pattern in routed if (prefix := _directory_prefix(pattern)) is not None}
+    scope = sorted(
+        pattern
+        for pattern in routed
+        if not any(pattern != f"{prefix}/**" and pattern.startswith(f"{prefix}/") for prefix in directories)
+    )
+    return tuple(scope), tuple(pattern for pattern in scope if not _is_portable(pattern))

@@ -55,6 +55,9 @@ force_full_matrix:
   # The root uv workspace and its lock resolve every member package (#3061).
   - pyproject.toml
   - uv.lock
+  # SonarCloud analysis policy (sources, exclusions, report paths, suppressions;
+  # ADR-003-R7). A change reruns the full matrix, so SonarCloud analyzes it.
+  - sonar-project.properties
 
 quality_units:
   - id: guacamole_authority
@@ -406,7 +409,7 @@ exclusions:
   - type: config
     reason: >-
       Repository build / release / lint / scanner tool configuration governed by
-      its own tooling (mkdocs, release-please, sonar, trivy, make, npm lockfile).
+      its own tooling (mkdocs, release-please, trivy, make, npm lockfile).
       Not product or infrastructure source subject to the production three-owner
       rule.
     paths:
@@ -417,7 +420,6 @@ exclusions:
       - release-please-config.json
       - .release-please-manifest.json
       - version.txt
-      - sonar-project.properties
       # Exact-release Trivy exposure-management policy consumed by the
       # release-scan gate (`deploy.py gcp-release-scan`, --ignorefile).
       - .trivyignore.yaml

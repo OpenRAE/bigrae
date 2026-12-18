@@ -879,6 +879,13 @@ one parser for it. The `_quality.yml` path-detection job runs
 rejects any unclassified changed path before it emits job selection (the
 fail-closed boundary). The `quality-path-ownership` check enforces ADR-004-R24 against the complete repository. It checks estate completeness, per-path lint/security/test ownership, and reachability through the real workflow.
 
+The `sonar-scope-declaration` check enforces ADR-004-R27.
+`.ground-control.yaml` declares `sonarcloud.scope`, and Ground Control accepts a skipped SonarCloud check only from that scope.
+`sonar_scope_patterns()` in `scripts/quality_ownership/contract.py` derives the scope from the contract's SonarCloud routing.
+The check fails when the declared `include` list differs from that derived list, or when `exclude` is not empty.
+It also fails for a routed glob that is not a literal path or a literal `dir/**`.
+`sonar-project.properties` is in `force_full_matrix`, so a change to the SonarCloud analysis policy runs SonarCloud.
+
 Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Each of the three standalone deployment utilities has a blocking Bandit job. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
 
 Container inputs use BuildKit checks/ShellCheck/Trivy; the root

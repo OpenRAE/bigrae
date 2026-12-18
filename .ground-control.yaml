@@ -19,6 +19,34 @@ workflow:
 sonarcloud:
   project_key: Brad-Edwards_shifter
   organization: brad-edwards
+  # Ground Control accepts a skipped SonarCloud check only when no changed path
+  # is in this scope. The list equals the SonarCloud routing that
+  # .github/quality-path-filters.yaml defines (the full-matrix globs and the
+  # globs of each `sonar: true` unit). The adr_guard `sonar-scope-declaration`
+  # check (ADR-004-R27) fails when the two differ.
+  scope:
+    include:
+      - ".github/actions/**"
+      - ".github/dependabot.yml"
+      - ".github/quality-path-filters.yaml"
+      - ".github/workflows/**"
+      - ".github/zizmor.yml"
+      - ".importlinter"
+      - "mcp/**"
+      - "pyproject.toml"
+      - "ruff.toml"
+      - "scripts/bootstrap/**"
+      - "shifter/engine/guacamole/authority-extension/**"
+      - "shifter/engine/openvpn/**"
+      - "shifter/engine/provisioner/**"
+      - "shifter/environment-packs/**"
+      - "shifter/installation/**"
+      - "shifter/packer/**"
+      - "shifter/shifter_adapter_sdk/**"
+      - "shifter/shifter_client/**"
+      - "shifter/shifter_platform/**"
+      - "sonar-project.properties"
+      - "uv.lock"
 routing:
   # Only `enabled`, `default_provider`, and `stages` are accepted here. An
   # unrecognized key fails the whole file closed and blocks /implement.
