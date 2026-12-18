@@ -7,6 +7,7 @@ from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, QuerySet
+from django.utils import timezone
 
 from engine.models import GcpRangeProjectUse, Range, RangeParentPublication, Request, VpnAccessProfile
 from engine.services._principal.range_owner import MOVE_SUPPORTED_STATUSES, _assert_move_supported
@@ -20,6 +21,7 @@ from engine.services._range.authority_history import record_range_authority_chan
 from engine.services._range.binding_digest import range_runtime_binding_digest
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range
 from engine.services._range.relationships import assert_no_pending_range_parent
+from engine.services._usage.capture import split_range_usage
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationProvider, AuthorizationRequest
 from shared.authorization.policy import require_authorization, scope_parent
@@ -193,6 +195,7 @@ def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
         request.scope_kind, request.account_id, request.organization_id, request.workspace_id = scope_ids
         row.save(update_fields=[*RANGE_SCOPE_FIELDS, "updated_at"])
         request.save(update_fields=RANGE_SCOPE_FIELDS)
+        split_range_usage(row, timezone.now())
         record_range_authority_change(
             row, prepared.credential, "scope", previous_digest, previous_parent=prepared.source.parent
         )

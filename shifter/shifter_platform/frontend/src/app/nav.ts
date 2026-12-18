@@ -52,6 +52,7 @@ export type PermissionPolicy =
   | "account_admin"
   | "platform_admin"
   | "audit_admin"
+  | "usage_admin"
   | "operations_inspection"
   | "lease_admin";
 
@@ -73,7 +74,8 @@ export type NavIconKey =
   | "file-code"
   | "user-cog"
   | "scroll-text"
-  | "circle-dollar-sign";
+  | "circle-dollar-sign"
+  | "gauge";
 
 export interface NavEntry {
   /** Canonical surface name (UX-003 taxonomy). */
@@ -282,6 +284,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         iconKey: "scroll-text",
         external: false,
       },
+      // Per-user usage totals (#325). The /api/v1/administer/usage/ endpoint remains the authority.
+      {
+        surface: "Usage",
+        routeName: "administer:usage",
+        purpose: "Total compute, storage, and NGFW usage for each user.",
+        routePath: "/administer/usage",
+        permissionPolicy: "usage_admin",
+        iconKey: "gauge",
+        external: false,
+      },
       {
         surface: "Cost",
         routeName: "administer:cost",
@@ -345,6 +357,8 @@ export function permissionAllows(policy: PermissionPolicy, bootstrap: Bootstrap)
       return bootstrap.permissions.can_administer_platform;
     case "audit_admin":
       return bootstrap.permissions.can_read_audit;
+    case "usage_admin":
+      return bootstrap.permissions.can_read_usage;
     case "operations_inspection":
       return bootstrap.permissions.can_inspect_operations;
     case "lease_admin":

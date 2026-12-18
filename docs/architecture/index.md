@@ -50,6 +50,8 @@ records host ownership, encryption, system privileges, and network enforcement b
 
 ## Find implementation history
 
+The [usage metering preflight (#325)](usage-metering-preflight-325.md) records measurement meanings, attribution, evidence ownership, and report security boundaries before implementation.
+
 The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
 records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
 The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)

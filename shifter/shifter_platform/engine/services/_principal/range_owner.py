@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import transaction
+from django.utils import timezone
 
 from engine.models import DisposableWorker, Range, Request
 from engine.services._launch_authority.authority import (
@@ -18,6 +19,7 @@ from engine.services._range.authority_history import record_range_authority_chan
 from engine.services._range.binding_digest import range_runtime_binding_digest
 from engine.services._range.custody import principal_range_owner_reassignment_available
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range
+from engine.services._usage.capture import split_range_usage
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationRequest, TargetRef
 from shared.authorization.policy import require_authorization
@@ -130,6 +132,7 @@ def commit_range_owner_move(prepared: PreparedRangeOwnerMove) -> bool:
             update_fields.append("vpn_access_binding")
         row.save(update_fields=update_fields)
         request.save(update_fields=["owner_principal_uuid"])
+        split_range_usage(row, timezone.now())
         record_range_authority_change(row, prepared.credential, "owner", previous_digest)
         audit_log(
             AuditEvent(

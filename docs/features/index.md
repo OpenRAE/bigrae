@@ -30,6 +30,7 @@ Start with the [first-range tutorial](../getting-started/quickstart.md) if you n
 - [User lifecycle administration](user-lifecycle-administration.md): manage accounts and offboarding.
 - [Range-to-workspace scoping](range-workspace-scoping-administration.md): move an eligible range's scope.
 - [Audit and activity history](admin-audit-activity.md): inspect authorized audit records.
+- [Usage metering](usage-metering.md): total compute, storage, and NGFW usage for each user.
 
 ## Advanced features
 

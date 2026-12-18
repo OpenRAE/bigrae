@@ -25,6 +25,7 @@ from uuid import UUID
 from django.utils import timezone
 
 from engine.models import App, Instance, OperationResultDisposition, Range, WarmRangeGeneration
+from engine.services._cleanup.verification import is_cleanup_verified_absent
 from engine.services._gcp_project.results import apply_project_registration_result
 from engine.services._launch.dispatch_failure import clear_provisioner_operation_after_failure
 from engine.services._operation_admission import (
@@ -43,6 +44,7 @@ from engine.services._operation_apply.effects import (
 from engine.services._operation_apply.raes import RaesRealizedAccessError, apply_raes_result
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range
 from engine.services._range_credentials import apply_rotation_result
+from engine.services._usage.capture import record_ngfw_usage, record_range_usage
 from engine.services._vpn.pki_results import apply_vpn_pki_result
 from engine.services._worker.trials import apply_worker_trial_result
 from shared.audit import AuditEntityType
@@ -59,6 +61,8 @@ from shared.operation_results import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from engine.models import OperationResultInbox
 
 
@@ -294,7 +298,7 @@ def _dispatch_range(row: OperationResultInbox, step: ResultStep, payload: dict[s
         return _apply_instances(target, payload, request_id)
     if step in _RANGE_TERMINAL_STEPS:
         return _dispatch_range_terminal(step, payload, request_id, target)
-    return _dispatch_cascade(target, payload, request_id)
+    return _dispatch_cascade(target, payload, request_id, row.created_at)
 
 
 def _dispatch_range_terminal(step: ResultStep, payload: dict[str, Any], request_id: str, target: Range) -> str:
@@ -304,14 +308,19 @@ def _dispatch_range_terminal(step: ResultStep, payload: dict[str, Any], request_
     return _apply_range_terminal(target, payload, request_id)
 
 
-def _dispatch_cascade(range_obj: Range, payload: dict[str, Any], request_id: str) -> str:
-    """Apply an NGFW cascade step, a subordinate result of the Range generation."""
+def _dispatch_cascade(range_obj: Range, payload: dict[str, Any], request_id: str, observed_at: datetime) -> str:
+    """Apply an NGFW cascade step, a subordinate result of the Range generation.
+
+    The NGFW usage interval changes here, under the Instance lock that
+    ``_resolve_cascade_ngfw`` takes after the Range lock (#325).
+    """
     ngfw = _resolve_cascade_ngfw(range_obj, payload)
     new_status = payload["status"]
     pausing = new_status in (ResourceStatus.PAUSING.value, ResourceStatus.PAUSED.value)
     if pausing and _other_attached_range_needs_ngfw(range_obj, ngfw):
         raise _NotApplicable("another attached range still needs this NGFW")
     _apply_ngfw(ngfw, new_status, request_id)
+    record_ngfw_usage(ngfw, observed_at)
     return f"ngfw cascade -> {new_status}"
 
 
@@ -438,14 +447,30 @@ def apply_validated_result(row: OperationResultInbox) -> tuple[str, str]:
             disposition = apply_rotation_result(row, payload)
         else:
             target = _lock_and_authorize(row, step)
-            disposition = (
-                ("", "")
-                if target is None
-                else (OperationResultDisposition.APPLIED, _dispatch(row, step, payload, target)[:128])
-            )
+            if target is None:
+                disposition = ("", "")
+            else:
+                detail = _dispatch(row, step, payload, target)
+                _record_usage(row, target)
+                disposition = (OperationResultDisposition.APPLIED, detail[:128])
     except (_Rejected, _NotApplicable, RaesRealizedAccessError) as refusal:
         return _refusal_disposition(refusal)
     return disposition
+
+
+def _record_usage(row: OperationResultInbox, target: Range | Instance) -> None:
+    """Reconcile usage intervals with the state this result just applied (#325).
+
+    The inbox row's ``created_at`` is the stable observation time, so a retried
+    transaction records the same instant. Legacy ``range`` results are not
+    metered: their provision and destroy steps bypass this applier. An attached
+    NGFW is metered only by the cascade step that locks and transitions it.
+    """
+    if isinstance(target, Instance):
+        record_ngfw_usage(target, row.created_at)
+    elif row.resource == "raes-range":
+        released = target.status == ResourceStatus.DESTROYED.value and is_cleanup_verified_absent(row.request_id)
+        record_range_usage(target, row.created_at, cleanup_verified_absent=released)
 
 
 def _refusal_disposition(refusal: _Rejected | _NotApplicable | RaesRealizedAccessError) -> tuple[str, str]:

@@ -5,6 +5,7 @@ import { NotFoundPage } from "@/components/not-found";
 import { RaesImageRegistryPage } from "@/features/raes-image-registry/RaesImageRegistryPage";
 import { AuditPage } from "@/features/administer/AuditPage";
 import { CostPage } from "@/features/administer/CostPage";
+import { UsagePage } from "@/features/administer/UsagePage";
 import { PlatformSettingsPage } from "@/features/administer/PlatformSettingsPage";
 import { AdaptersPage } from "@/features/administer/AdaptersPage";
 import { platformSettingsPath } from "@/features/administer/routes";
@@ -224,6 +225,8 @@ export const router = createBrowserRouter(
             // deployment-global, policy-gated surface. Top-level (not workspace
             // scoped) because the audit store carries no per-row tenant scope.
             { path: "audit", element: <AuditPage />, handle: { permissionPolicy: "audit_admin" } },
+            // Per-user usage totals (#325); the API authorizes installation.read_usage.
+            { path: "usage", element: <UsagePage />, handle: { permissionPolicy: "usage_admin" } },
           ],
         },
         { path: "*", element: <NotFoundPage /> },

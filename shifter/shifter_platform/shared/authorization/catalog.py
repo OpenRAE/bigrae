@@ -68,6 +68,8 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
         requires_administrator=True,
     ),
     _action("installation.read_audit", "installation"),
+    # Per-user usage totals for chargeback (#325).
+    _action("installation.read_usage", "installation"),
     # Read-only Django admin inspection of installation-wide operational records
     # (#3040). Only the installation administrator and operator relations hold it.
     _action(

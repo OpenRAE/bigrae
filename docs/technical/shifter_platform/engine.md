@@ -67,6 +67,7 @@ Other layers use the `engine.services` facade; adapters use the public SDK.
 | `services/_subnet_coordination.py` | Native subnet allocation coordination |
 | `services/_raes_range.py` | Native RAES range creation and immutable bindings |
 | `services/_operation_apply_domain.py` | Validate and apply accepted native operation results |
+| `services/_usage/` | Record per-user usage intervals and total them for a period |
 | `ecs/` | Existing task-control adapter |
 | `ssh.py` | SSH connection transport |
 | `secrets.py` | Provider secret lookup |

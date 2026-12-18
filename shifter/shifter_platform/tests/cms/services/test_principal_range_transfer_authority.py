@@ -155,3 +155,43 @@ def test_anonymous_native_owner_reassignment_cannot_mutate_principal_range(princ
         reassign_range_owner_by_request(principal_range.request.request_id, user)
     principal_range.realized.refresh_from_db()
     assert principal_range.realized.user_id is None
+
+
+@pytest.mark.parametrize("operation", ["owner", "scope"])
+def test_committed_move_splits_open_usage_and_keeps_earlier_attribution(transferable_range, operation):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from engine.models import UsageInterval
+    from engine.services import (
+        commit_range_owner_move,
+        commit_range_scope_move,
+        prepare_range_owner_move,
+        prepare_range_scope_move,
+    )
+    from engine.services._usage.capture import record_range_usage
+    from management.services import create_service_principal
+    from workspaces.services import add_account_member, hierarchy_target_scope
+
+    fixture = transferable_range
+    opened = timezone.now() - timedelta(hours=1)
+    record_range_usage(fixture.realized, opened, cleanup_verified_absent=False)
+    if operation == "owner":
+        owner = create_service_principal("Synthetic usage move destination")
+        add_account_member(fixture.account.uuid, owner)
+        assert commit_range_owner_move(prepare_range_owner_move(fixture.credential, fixture.request.request_id, owner))
+    else:
+        target = hierarchy_target_scope("workspace", fixture.destination.workspace.uuid)
+        assert commit_range_scope_move(prepare_range_scope_move(fixture.credential, fixture.request.request_id, target))
+
+    fixture.realized.refresh_from_db()
+    compute = list(
+        UsageInterval.objects.filter(resource_uuid=fixture.realized.uuid, meter="compute").order_by("started_at")
+    )
+    assert [item.ended_at is None for item in compute] == [False, True]
+    assert compute[0].started_at == opened
+    assert compute[0].ended_at == compute[1].started_at
+    assert (compute[0].owner_principal_uuid, compute[0].workspace_id) == (fixture.owner.uuid, None)
+    assert compute[1].owner_principal_uuid == fixture.realized.owner_principal_uuid
+    assert compute[1].workspace_id == fixture.realized.workspace_id

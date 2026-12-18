@@ -667,6 +667,16 @@
         "target": "route-resource"
       },
       "method": "GET",
+      "operation_id": "api_v1_administer_usage_retrieve",
+      "path": "/api/v1/administer/usage/"
+    },
+    {
+      "authority": {
+        "decision": "registered-action",
+        "scope": "sql-ancestry",
+        "target": "route-resource"
+      },
+      "method": "GET",
       "operation_id": "api_v1_administer_users_list",
       "path": "/api/v1/administer/users/"
     },

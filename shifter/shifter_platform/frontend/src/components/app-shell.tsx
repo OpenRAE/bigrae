@@ -5,6 +5,7 @@ import {
   Bot,
   Boxes,
   CircleDollarSign,
+  Gauge,
   FileCode,
   Flag,
   HelpCircle,
@@ -54,6 +55,7 @@ const ICONS: Record<NavIconKey, ComponentType<{ className?: string }>> = {
   "user-cog": UserCog,
   "scroll-text": ScrollText,
   "circle-dollar-sign": CircleDollarSign,
+  gauge: Gauge,
 };
 
 const MODE_LABELS: Record<UxMode, string> = {

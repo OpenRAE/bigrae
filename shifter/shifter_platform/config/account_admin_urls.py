@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from config import api_administer_leases as leases
 from config.api_account_administration import PolicyAdministerGrantOrganizerView, PolicyAdministerTransferOwnershipView
+from config.api_usage import UsageReportView
 
 api_patterns = [
     path("", include("workspaces.api.account_admin_urls")),
@@ -14,6 +15,7 @@ api_patterns = [
         "administer/principals/<uuid:principal_uuid>/event-creation-grants/",
         PolicyAdministerGrantOrganizerView.as_view(),
     ),
+    path("administer/usage/", UsageReportView.as_view()),
     path("administer/mission-control/lease-policy/", leases.PolicyMissionControlLeasePolicySettingsView.as_view()),
     path("administer/mission-control/lease-policy/tenant/", leases.PolicyMissionControlTenantLeasePolicyView.as_view()),
     path(
