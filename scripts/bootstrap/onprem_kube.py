@@ -326,7 +326,7 @@ def _publish_contract_policy(
         annotations = existing["metadata"].get("annotations", {})
         if annotations.get("bigrae.io/installation") != custody.state.installation_id:
             raise DeploymentInputError("foundation admission belongs to another installation")
-        previous = custody.read(annotations.get("bigrae.io/foundation-contract"))
+        previous = custody.read(annotations.get("bigrae.io/foundation-contract"), allow_retained_predecessor=True)
         if any(custody.value["components"].get(key) != value for key, value in previous["components"].items()):
             raise DeploymentInputError("foundation admission is not a retained bootstrap predecessor")
         old_profiles = [profile for key in sorted(previous["components"]) for profile in previous["components"][key]]

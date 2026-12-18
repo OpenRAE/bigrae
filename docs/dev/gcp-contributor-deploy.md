@@ -200,21 +200,15 @@ in the release-evidence bucket, under
 release revision and the tooling revision. The release images still get the
 same provenance check and scan.
 
-## Hand-patch a checkout deploy during a test cycle
+## Test uncommitted fixes safely
 
-`gcp-deploy` reads `BIGRAE_SOURCE_REVISION` before it reads `git`. The deployer
-image sets it. To test a fix before the next release, cherry-pick the fix into
-a worktree of the release revision and set the variable to that revision:
-
-```bash
-BIGRAE_SOURCE_REVISION=<release revision> \
-  uv run --project scripts/bootstrap scripts/bootstrap/deploy.py gcp-deploy \
-  --store gs://<bucket> --release-manifest release.json
-```
-
-The release images and their provenance stay those of the release. Use this
-only for a fix that is already in a pull request, and release again after it
-merges to `deploy-test`.
+`gcp-deploy` accepts `BIGRAE_SOURCE_REVISION` only inside a read-only sealed
+deployer container image where `release.json` matches that revision. On a Git
+checkout, `gcp-deploy` rejects `BIGRAE_SOURCE_REVISION`, tracked changes, and
+untracked or ignored importable files. To test a change before the next
+release, commit it on a clean branch. Then pass `--allow-unreleased-tooling` on
+a `deployment_tier: test` deployment so `tooling-override.json` records both
+revisions in the release-evidence bucket.
 
 ## Manual Terraform runs
 

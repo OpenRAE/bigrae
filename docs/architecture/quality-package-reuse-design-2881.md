@@ -15,7 +15,7 @@ The reusable workflow keeps the path routing, the dependencies, and the ownershi
 | --- | --- | --- |
 | Lint | `.github/workflows/_python-lint.yml` | `directory`, `locked`, `module-level-imports`, `import-contracts`, `mypy` |
 | SAST | `.github/workflows/_python-sast.yml` | `directory` |
-| Tests | `.github/workflows/_python-tests.yml` | `directory`, `coverage-artifact`, `integration-tests`, `helm`, `packer` |
+| Tests | `.github/workflows/_python-tests.yml` | `directory`, `coverage-artifact`, `integration-tests`, `helm`, `packer`, `openbao` |
 
 A matrix job does not fit this repository for three reasons:
 

@@ -195,6 +195,24 @@
       ],
       "title": "FoundationArtifacts",
       "type": "object"
+    },
+    "OpenbaoArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified OpenBao container archive and reviewed server configuration.",
+      "properties": {
+        "configuration": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "image_archive": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "image_archive",
+        "configuration"
+      ],
+      "title": "OpenbaoArtifacts",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -212,6 +230,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/FoundationArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "openbao": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OpenbaoArtifacts"
         },
         {
           "type": "null"

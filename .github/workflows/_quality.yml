@@ -1920,6 +1920,7 @@ jobs:
       coverage-artifact: coverage-bootstrap
       integration-tests: true
       helm: true
+      openbao: true
 
   gcp-scripts-tests:
     permissions:

@@ -39,7 +39,7 @@ class ContractCustody:
             }
         )
 
-    def read(self, digest: str) -> JsonObject:
+    def read(self, digest: str, *, allow_retained_predecessor: bool = False) -> JsonObject:
         """Load one content-addressed contract set and refuse any changed or foreign content."""
         try:
             if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
@@ -48,7 +48,7 @@ class ContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
-            if not self._valid_contract_set(value):
+            if not self._valid_contract_set(value, allow_retained_predecessor=allow_retained_predecessor):
                 raise ValueError
             for component, profiles in value["components"].items():
                 self._validate(component, profiles)
@@ -58,14 +58,17 @@ class ContractCustody:
                 "retained foundation contracts are unsafe, changed, or bound elsewhere"
             ) from None
 
-    def _valid_contract_set(self, value: JsonObject) -> bool:
+    def _valid_contract_set(self, value: JsonObject, *, allow_retained_predecessor: bool = False) -> bool:
         """Require the exact schema, this binding, and only reviewed duties; a complete set has every duty."""
         if set(value) != {"schema", "binding", "sources", "components", "complete"}:
             return False
         components = value["components"]
+        binding_ok = value["binding"] == self.state.value["binding"] or (
+            allow_retained_predecessor and isinstance(value["binding"], str) and len(value["binding"]) == 64
+        )
         return (
             value["schema"] == "bigrae.foundation-contracts.v1"
-            and value["binding"] == self.state.value["binding"]
+            and binding_ok
             and isinstance(value["sources"], dict)
             and type(value["complete"]) is bool
             and isinstance(components, dict)
@@ -115,6 +118,22 @@ class ContractCustody:
             raise DeploymentInputError("foundation component contract set is incomplete")
         if not self.value["complete"]:
             self._commit({**self.value, "complete": True})
+
+    def authorize_binding_transition(self, new_binding: str) -> str:
+        """Re-bind immutable completed P02 contracts when an authorized extension adds P04 inputs."""
+        if not self.value["complete"] or set(self.value["components"]) != set(DUTIES):
+            raise DeploymentInputError("foundation contracts must be complete before extending the binding")
+        transitioned = {**copy.deepcopy(self.value), "binding": new_binding}
+        encoded = json.dumps(transitioned, sort_keys=True).encode()
+        digest = hashlib.sha256(encoded).hexdigest()
+        path = self.directory / (digest + ".json")
+        if path.exists() or path.is_symlink():
+            if read_private_bytes(path) != encoded:
+                raise DeploymentInputError("foundation contract content address was changed")
+        else:
+            _write(path, transitioned)
+        self.value = transitioned
+        return digest
 
     def _commit(self, value: JsonObject) -> None:
         encoded = json.dumps(value, sort_keys=True).encode()

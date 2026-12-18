@@ -34,6 +34,11 @@ on:
         required: false
         type: boolean
         default: false
+      openbao:
+        description: Install the pinned, checksum-verified OpenBao server binary for live Raft integration tests.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,6 +80,23 @@ jobs:
           mv "${RUNNER_TEMP}/linux-amd64/helm" "${RUNNER_TEMP}/helm-bin/helm"
           echo "${RUNNER_TEMP}/helm-bin" >> "${GITHUB_PATH}"
           "${RUNNER_TEMP}/helm-bin/helm" version --short
+
+      - name: Install OpenBao for live Raft integration tests (hermetic, version-pinned, checksum-verified)
+        if: ${{ inputs.openbao }}
+        env:
+          OPENBAO_VERSION: 2.7.3
+          # Reviewed SHA-256 of openbao_2.7.3_linux_amd64.tar.gz pinned in repo content.
+          OPENBAO_SHA256: 131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/openbao-bin"
+          curl -fsSL -o "${RUNNER_TEMP}/openbao.tar.gz" \
+            "https://github.com/openbao/openbao/releases/download/v${OPENBAO_VERSION}/openbao_${OPENBAO_VERSION}_linux_amd64.tar.gz"
+          echo "${OPENBAO_SHA256}  ${RUNNER_TEMP}/openbao.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/openbao.tar.gz" -C "${RUNNER_TEMP}/openbao-bin" bao
+          chmod 0755 "${RUNNER_TEMP}/openbao-bin/bao"
+          echo "${RUNNER_TEMP}/openbao-bin" >> "${GITHUB_PATH}"
+          "${RUNNER_TEMP}/openbao-bin/bao" version
 
       - name: Verify integration prerequisites
         if: ${{ inputs.integration-tests }}

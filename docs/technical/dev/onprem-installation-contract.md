@@ -29,6 +29,7 @@ Every backend-owned nested record rejects unknown fields.
 | `release_manifest_digest` | `sha256:` followed by 64 lowercase hexadecimal characters. It binds the separate release manifest bytes. |
 | `release_trust` | Existing numeric `github_repository_id` and `github_owner_id` signing-trust settings. |
 | `foundation` | Optional foundation bootstrap inputs: `operator_user`, `operator_cidrs`, `dns_servers`, `time_servers`, and `mtu`. |
+| `openbao` | Optional [OpenBao and PKI inputs](onprem-openbao-services.md#settings): storage capacities, dedicated `jwt_audience`, token TTLs, KV version limit, `pki`, and `jwt_roles`. Requires `foundation`. |
 
 Names, physical identities, and management endpoints must be unique across all host roles.
 Management addresses must be usable addresses within the management segment.
@@ -74,6 +75,7 @@ Origins use HTTPS or OCI addresses without credentials, queries, or fragments.
 
 The optional `foundation` record pins `rke2_images`, `system_configuration`, `probe_image`, and `coredns_chart`.
 The foundation bootstrap requires all four.
+The optional `openbao` record pins `image_archive` and `configuration` for the [OpenBao command](onprem-openbao-services.md).
 
 The initial architecture is `amd64`.
 Native Debian epochs and revisions are accepted; floating version labels and ranges are rejected.
