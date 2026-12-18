@@ -299,6 +299,13 @@
       "technical_docs": ["technical/shifter_platform/admin-audit-activity.md"]
     },
     {
+      "id": "usage-metering",
+      "title": "Usage metering",
+      "requirement": "GEN-001",
+      "user_docs": ["features/usage-metering.md"],
+      "technical_docs": ["technical/shifter_platform/usage-metering.md"]
+    },
+    {
       "id": "user-lifecycle-administration",
       "title": "User lifecycle administration",
       "requirement": "PLAT-236",

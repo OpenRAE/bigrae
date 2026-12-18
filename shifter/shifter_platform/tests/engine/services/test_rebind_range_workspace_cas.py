@@ -150,3 +150,29 @@ class TestRebindRangeWorkspaceCompareAndSet:
                 expected_workspace_id=_SOURCE_WORKSPACE_ID,
                 new_workspace_id=_TARGET_WORKSPACE_ID,
             )
+
+
+class TestRebindSplitsUsage:
+    def test_rebind_moves_open_usage_to_the_new_workspace(self, owner):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from engine.models import UsageInterval
+        from engine.services._usage.capture import record_range_usage
+
+        rng = _make_engine_range(owner=owner, workspace_id=_SOURCE_WORKSPACE_ID)
+        record_range_usage(rng, timezone.now() - timedelta(hours=1), cleanup_verified_absent=False)
+
+        with transaction.atomic():
+            rebind_range_workspace_by_request(
+                rng.request.request_id,
+                expected_workspace_id=_SOURCE_WORKSPACE_ID,
+                new_workspace_id=_TARGET_WORKSPACE_ID,
+            )
+
+        rows = UsageInterval.objects.filter(resource_uuid=rng.uuid, meter="storage").order_by("started_at")
+        assert [(row.workspace_id, row.ended_at is None) for row in rows] == [
+            (_SOURCE_WORKSPACE_ID, False),
+            (_TARGET_WORKSPACE_ID, True),
+        ]

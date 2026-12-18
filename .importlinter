@@ -190,6 +190,10 @@ allowed_symbols =
     identity_cutover_contract_gaps
     identity_cutover_resource_disposition
     pending_identity_cutover_work
+    # The Administer usage API reads Engine-owned usage totals (#325).
+    UsagePeriodError
+    UsageReadDenied
+    usage_report
 
 [importlinter:contract:config-tenancy-symbols]
 name = Config imports only sanctioned workspaces.services symbols (ADR-001-R4)
@@ -311,7 +315,7 @@ layers =
     _launch
     _cleanup : _feature_artifacts : _gcp_project : _preparation : _principal : _raes : _range_credentials : _runtime_plugin : _runtime_plugin_operations : _vpn : _worker
     _authorization_inventory : _launch_authority : _range
-    _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination
+    _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination : _usage
 exhaustive = True
 
 [importlinter:contract:engine-root-back-edges]
