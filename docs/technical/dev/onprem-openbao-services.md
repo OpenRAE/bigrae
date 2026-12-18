@@ -14,6 +14,11 @@ uv run --project scripts/bootstrap scripts/bootstrap/deploy.py onprem-openbao \
   [--mode <mode>]
 ```
 
+`deploy.py` verifies the checkout before it imports repository modules, also for `--help`.
+It stops when the checkout has local changes or untracked files, or when `PYTHONPATH` is set.
+`verified-deploy.sh` makes the same checks before Python starts, and compares `HEAD` with the release `source_revision`.
+Both apply to `onprem-bootstrap`, `onprem-storage`, and `onprem-openbao`.
+
 All paths must resolve inside `BIGRAE_ONPREM_ROOT` without symbolic links.
 Child output, raw HTTP bodies, tokens, shares, and private keys never print to stdout or stderr.
 
