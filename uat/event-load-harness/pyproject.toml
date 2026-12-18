@@ -58,7 +58,9 @@ ignore = ["T201", "S311"]
 "tests/**/*.py" = ["S105", "S106"]
 
 [tool.bandit]
-exclude_dirs = [".venv", "tests"]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
 # B101 assert; B311 random (load distribution, not crypto); B404/B603/B607
 # subprocess for a fixed-argv `git rev-parse` call (no shell, no untrusted input).
 skips = ["B101", "B311", "B404", "B603", "B607"]

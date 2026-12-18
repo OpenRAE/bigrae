@@ -11,13 +11,13 @@ import logging
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import ProvisionerLaunchIntent, Range
 from engine.services import create_raes_range, destroy_range, destroy_range_by_request
 from shared.enums import ResourceStatus
 from shared.raes.runtime_target import RAES_PROVISIONING_PLAN_KIND
 from shared.schemas import InstanceSpec, RangeRef, RangeSpec, RequestSpec, SubnetSpec
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding. engine.services requires one on every
 # range create (ADR-046-R3); these suites do not exercise tenancy, so a fixed
@@ -25,13 +25,6 @@ from shared.schemas import InstanceSpec, RangeRef, RangeSpec, RequestSpec, Subne
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-destroy@example.com", email="engine-destroy@example.com")
 
 
 def _ref(*, range_id, user_id, request_id=None, status=ResourceStatus.READY):
@@ -81,7 +74,7 @@ class TestDestroyRange:
             destroy_range("not-a-ref")
 
     def test_destroyable_range_returns_true_and_sets_destroying(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         assert destroy_range(_ref(range_id=range_obj.id, user_id=user.id)) is True
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.DESTROYING
@@ -113,13 +106,13 @@ class TestDestroyRange:
     # tests/engine/test_provisioner_launch_outbox.py (ADR-043-R2, #1833).
 
     def test_idempotent_when_already_destroying(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING)
         assert destroy_range(_ref(range_id=range_obj.id, user_id=user.id)) is True
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.DESTROYING
 
     def test_returns_false_when_already_destroyed(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYED)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYED)
         assert destroy_range(_ref(range_id=range_obj.id, user_id=user.id)) is False
 
     def test_returns_false_when_not_found(self, user):
@@ -138,7 +131,7 @@ class TestDestroyRange:
         assert Range.objects.get(request__request_id=spec.request_id).status == Range.Status.DESTROYING
 
     def test_logs_status_change(self, user, caplog):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         with caplog.at_level(logging.INFO, logger="engine"):
             destroy_range(_ref(range_id=range_obj.id, user_id=user.id))
         assert "DESTROYING" in caplog.text

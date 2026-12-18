@@ -557,8 +557,8 @@ See [disposable workers](shifter_platform/disposable-workers.md) for contracts, 
 ## Package and dependency ownership
 
 The authoritative dependency map is
-[layer_imports.yaml](https://github.com/Brad-Edwards/bigrae/blob/dev/scripts/check_layer_imports/layer_imports.yaml),
-backed by `.importlinter` and model-boundary checks. The following is its reader's map.
+[`.importlinter`](https://github.com/OpenRAE/bigrae/blob/dev/.importlinter).
+Import Linter enforces it, and model-boundary checks complement it. The following is its reader's map.
 Inside `engine`, imports are at module level and the package has no import cycle (ADR-001-R5).
 
 Inside `cms`, imports are at module level and the package has no import cycle (ADR-001-R6).
@@ -710,6 +710,10 @@ for first-effect, retry and cancellation boundaries.
 The 2026-10-28 logging and exception-handling cleanup (#2569) changed only the
 Ruff lint rules in the SDK package manifest. It did not change the adapter ABI,
 the public contracts, or the installation boundary on this page.
+
+The 2026-12-16 CI change (#2881) added the Bandit settings to the SDK package
+manifest. It did not change the adapter ABI, the public contracts, or the
+installation boundary on this page.
 
 The 2026-11-01 move to RAES 10.2 (#2712) changed the in-box manifest only to
 upgrade the smoke packs to new revisions and digests. It did not change the

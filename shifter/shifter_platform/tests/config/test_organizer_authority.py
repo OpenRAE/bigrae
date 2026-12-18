@@ -11,7 +11,6 @@ staff / superuser / Threat Research.
 from __future__ import annotations
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import override_settings
 
@@ -31,14 +30,7 @@ from shared.audit import (
 from shared.auth import CTF_ORGANIZER_GROUP, CTF_PARTICIPANT_GROUP, THREAT_RESEARCH_GROUP
 from shared.models import AuditLog
 
-User = get_user_model()
-
 ALLOWLISTED = "shifter-ctf-organizers"
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="u@example.com", email="u@example.com")
 
 
 def _group_names(user) -> set[str]:

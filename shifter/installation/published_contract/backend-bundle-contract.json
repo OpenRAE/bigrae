@@ -4823,6 +4823,63 @@
             "title": "DataHost",
             "type": "object"
           },
+          "FoundationSettings": {
+            "additionalProperties": false,
+            "description": "Bounded host access and infrastructure destinations, without credentials.",
+            "properties": {
+              "dns_servers": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Dns Servers",
+                "type": "array"
+              },
+              "mtu": {
+                "maximum": 9000,
+                "minimum": 1280,
+                "title": "Mtu",
+                "type": "integer"
+              },
+              "operator_cidrs": {
+                "items": {
+                  "format": "ipv4-network",
+                  "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Operator Cidrs",
+                "type": "array"
+              },
+              "operator_user": {
+                "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+                "title": "Operator User",
+                "type": "string"
+              },
+              "time_servers": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Time Servers",
+                "type": "array"
+              }
+            },
+            "required": [
+              "operator_user",
+              "operator_cidrs",
+              "dns_servers",
+              "time_servers",
+              "mtu"
+            ],
+            "title": "FoundationSettings",
+            "type": "object"
+          },
           "GcpReleaseTrustSettings": {
             "additionalProperties": false,
             "description": "Immutable repository identity that signs release provenance (ADR-069-R3, ADR-070).",
@@ -4856,7 +4913,7 @@
               },
               "platform_hosts": {
                 "items": {
-                  "$ref": "#/$defs/DataHost"
+                  "$ref": "#/$defs/PlatformHost"
                 },
                 "maxItems": 3,
                 "minItems": 3,
@@ -4949,6 +5006,308 @@
               "range_pool_end"
             ],
             "title": "OnpremNetwork",
+            "type": "object"
+          },
+          "OpenbaoJwtRole": {
+            "additionalProperties": false,
+            "description": "Exact Kubernetes service-account binding and duty-scoped OpenBao grants.",
+            "properties": {
+              "kv_read_duties": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "title": "Kv Read Duties",
+                "type": "array"
+              },
+              "name": {
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "title": "Name",
+                "type": "string"
+              },
+              "namespace": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "title": "Namespace",
+                "type": "string"
+              },
+              "pki_issue_roles": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "title": "Pki Issue Roles",
+                "type": "array"
+              },
+              "service_account": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "title": "Service Account",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "namespace",
+              "service_account"
+            ],
+            "title": "OpenbaoJwtRole",
+            "type": "object"
+          },
+          "OpenbaoPkiRole": {
+            "additionalProperties": false,
+            "description": "Exact SAN and key-usage bounds for one internal PKI certificate duty.",
+            "properties": {
+              "allowed_dns_names": {
+                "items": {
+                  "maxLength": 253,
+                  "minLength": 3,
+                  "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Allowed Dns Names",
+                "type": "array"
+              },
+              "allowed_ip_sans": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "title": "Allowed Ip Sans",
+                "type": "array"
+              },
+              "client_flag": {
+                "default": false,
+                "title": "Client Flag",
+                "type": "boolean"
+              },
+              "name": {
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "title": "Name",
+                "type": "string"
+              },
+              "server_flag": {
+                "default": true,
+                "title": "Server Flag",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "allowed_dns_names"
+            ],
+            "title": "OpenbaoPkiRole",
+            "type": "object"
+          },
+          "OpenbaoPkiSettings": {
+            "additionalProperties": false,
+            "description": "Installation intermediate parameters beneath the external offline root.",
+            "properties": {
+              "intermediate_common_name": {
+                "maxLength": 128,
+                "minLength": 3,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+                "title": "Intermediate Common Name",
+                "type": "string"
+              },
+              "intermediate_ttl_hours": {
+                "maximum": 87600,
+                "minimum": 168,
+                "title": "Intermediate Ttl Hours",
+                "type": "integer"
+              },
+              "leaf_max_ttl_hours": {
+                "maximum": 4320,
+                "minimum": 1,
+                "title": "Leaf Max Ttl Hours",
+                "type": "integer"
+              },
+              "leaf_ttl_hours": {
+                "maximum": 2160,
+                "minimum": 1,
+                "title": "Leaf Ttl Hours",
+                "type": "integer"
+              },
+              "overlap_hours": {
+                "maximum": 720,
+                "minimum": 1,
+                "title": "Overlap Hours",
+                "type": "integer"
+              },
+              "renew_before_hours": {
+                "maximum": 720,
+                "minimum": 1,
+                "title": "Renew Before Hours",
+                "type": "integer"
+              },
+              "roles": {
+                "items": {
+                  "$ref": "#/$defs/OpenbaoPkiRole"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "title": "Roles",
+                "type": "array"
+              }
+            },
+            "required": [
+              "intermediate_common_name",
+              "intermediate_ttl_hours",
+              "leaf_ttl_hours",
+              "leaf_max_ttl_hours",
+              "renew_before_hours",
+              "overlap_hours",
+              "roles"
+            ],
+            "title": "OpenbaoPkiSettings",
+            "type": "object"
+          },
+          "OpenbaoSettings": {
+            "additionalProperties": false,
+            "description": "Typed P04 OpenBao capacity, JWT authentication, KV version, and PKI bounds.",
+            "properties": {
+              "audit_size_gib": {
+                "maximum": 1024,
+                "minimum": 2,
+                "title": "Audit Size Gib",
+                "type": "integer"
+              },
+              "data_size_gib": {
+                "maximum": 1024,
+                "minimum": 4,
+                "title": "Data Size Gib",
+                "type": "integer"
+              },
+              "jwt_audience": {
+                "pattern": "^[a-z0-9][a-z0-9._:/-]{2,127}$",
+                "title": "Jwt Audience",
+                "type": "string"
+              },
+              "jwt_roles": {
+                "items": {
+                  "$ref": "#/$defs/OpenbaoJwtRole"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "title": "Jwt Roles",
+                "type": "array"
+              },
+              "kv_max_versions": {
+                "maximum": 16,
+                "minimum": 2,
+                "title": "Kv Max Versions",
+                "type": "integer"
+              },
+              "pki": {
+                "$ref": "#/$defs/OpenbaoPkiSettings"
+              },
+              "token_max_ttl_seconds": {
+                "maximum": 14400,
+                "minimum": 120,
+                "title": "Token Max Ttl Seconds",
+                "type": "integer"
+              },
+              "token_ttl_seconds": {
+                "maximum": 3600,
+                "minimum": 60,
+                "title": "Token Ttl Seconds",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "data_size_gib",
+              "audit_size_gib",
+              "jwt_audience",
+              "token_ttl_seconds",
+              "token_max_ttl_seconds",
+              "kv_max_versions",
+              "pki",
+              "jwt_roles"
+            ],
+            "title": "OpenbaoSettings",
+            "type": "object"
+          },
+          "PlatformHost": {
+            "additionalProperties": false,
+            "description": "Optional foundation bindings; contract-only inventories remain valid.",
+            "properties": {
+              "boot_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Boot Disk Serial",
+                "type": "string"
+              },
+              "data_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Data Disk Serial",
+                "type": "string"
+              },
+              "hardware_id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Hardware Id",
+                "type": "string"
+              },
+              "management_address": {
+                "format": "ipv4",
+                "title": "Management Address",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "platform_address": {
+                "anyOf": [
+                  {
+                    "format": "ipv4",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Platform Address"
+              },
+              "platform_interface": {
+                "anyOf": [
+                  {
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Platform Interface"
+              },
+              "ssh_host_key_sha256": {
+                "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+                "title": "Ssh Host Key Sha256",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hardware_id",
+              "management_address",
+              "ssh_host_key_sha256",
+              "boot_disk_serial",
+              "data_disk_serial"
+            ],
+            "title": "PlatformHost",
             "type": "object"
           },
           "RangeHost": {
@@ -5046,11 +5405,33 @@
             "title": "Ca Bundle Ref",
             "type": "string"
           },
+          "foundation": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FoundationSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "inventory": {
             "$ref": "#/$defs/OnpremInventory"
           },
           "network": {
             "$ref": "#/$defs/OnpremNetwork"
+          },
+          "openbao": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/OpenbaoSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "release_manifest_digest": {
             "pattern": "^sha256:[0-9a-f]{64}$",

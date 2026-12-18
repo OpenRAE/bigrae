@@ -217,8 +217,8 @@ bindings remain on the `deploy`, `scan`, and `destroy` service accounts.
   #2668, #2672). Every deployment runs the deploy commands from a release.
 - A release with unchanged guest images carries the same guest digests, and an
   import reuses the images that it created before.
-- The `release-workflow-provenance` and `workflow-action-sha-pinning` ADR guard
-  checks and the `shifter_gcp_wif_trust` Checkov policies enforce the decision. The deploy
+- The `release-workflow-provenance` ADR guard check, the zizmor action-pin
+  audit, and the `shifter_gcp_wif_trust` Checkov policies enforce the decision. The deploy
   workflow guard tests, the bootstrap unit tests, and the native Terraform tests
   of the identity root also enforce it.
 

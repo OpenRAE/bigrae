@@ -34,13 +34,12 @@ The prerequisites column lists additional tools or services.
 | Packer helpers | `make test-packer` | Packer for validation cases; they skip locally without it and fail in CI | Tests (packer) | yes |
 | Installation CLI | `make test-installation` | None | Tests (installation) | yes |
 | Bootstrap scripts | `make test-bootstrap` | None (unit selection) | Tests (bootstrap) | yes |
-| Layer-import checker | `make test-check-layer-imports` | None | Tests (check_layer_imports) | yes |
 | Helm chart contracts | `make test-charts` | Helm | Tests (charts) | yes |
 | Repository guard | `make test-adr-guard` | None | Tests (adr_guard) | yes |
 | GCP scripts | `uv run pytest tests/` in `scripts/gcp` | None (unit selection) | Tests (gcp scripts) | no |
 | OpenVPN | `uv run pytest tests/` in `shifter/engine/openvpn` | None | Tests (openvpn) | no |
 | Ops helper scripts | `uv run pytest tests/` in each `scripts/<helper>` | None | Tests (`<helper>`) | no |
-| Stack-smoke helpers | `python3 -m unittest discover -s scripts/stack-smoke -p 'test_*.py'` | None | Lint and security (stack smoke) | no |
+| Stack-smoke helpers | `uv run --no-project --python 3.12 --with tree-sitter==0.27.0 --with tree-sitter-bash==0.25.1 --with websockets==12.0 python -m unittest discover -s scripts/stack-smoke -p 'test_*.py'` | uv | Lint and security (stack smoke) | no |
 | UAT harness units | `uv run pytest tests/ -q` in each `uat/<harness>` | None | Tests (`<harness>`) | no |
 | Terraform contracts | `terraform init -backend=false`, then `terraform test`, in the suite directory | Terraform | Contract test (`<suite>`) | no |
 
@@ -186,6 +185,18 @@ the suspected predecessor and failing case together in one process.
 Also check that the next operation uses its own adapter after the patch ends. This follows
 Python's [guidance on where to patch](https://docs.python.org/3.12/library/unittest.mock.html#where-to-patch).
 
+## Test data
+
+Platform tests create model rows with the [factory_boy](https://factoryboy.readthedocs.io/en/stable/orms.html) factories in `shifter/shifter_platform/tests/factories/`.
+Use a factory instead of `Model.objects.create(...)` for a model that has one.
+Give the factory only the values that the test examines.
+Use `.build()` for an unsaved instance; it does not access the database.
+
+The `user` and `other_user` fixtures in `tests/conftest.py` give unprivileged users.
+Do not define another fixture with these names.
+A test that needs staff status, a session, a workspace, or a policy grant uses a fixture with a different name.
+The [factories design](../architecture/platform-model-factories-design-2876.md) lists the factories and their defaults.
+
 ## Coverage: two complementary floors
 
 Production coverage measures owned code only. Each publishing package sets
@@ -205,7 +216,6 @@ Floors only stay level or rise. A reduction requires a reviewed, time-bounded ex
 | `shifter/engine/provisioner` | 80% | 79 |
 | `shifter/installation` | 97% | 96 |
 | `scripts/bootstrap` | 86% | 85 |
-| `scripts/check_layer_imports` | 96% | 95 |
 | `shifter/packer` | 76% | 75 |
 
 **SPA (frontend) floor.** The Django-hosted React SPA (`shifter/shifter_platform/frontend`) defines coverage floors in `vite.config.ts`.
@@ -347,8 +357,8 @@ Each tool owns one file type:
 | --- | --- | --- |
 | Packer template | `packer validate` for the AWS and GCP directories, with the plugin versions in `packer-plugins.lock` | Tests (packer) |
 | Packer template | Security and composition rules on the parsed templates, in `test_template_policy.py` | Tests (packer) |
-| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer) |
-| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer) |
+| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer scripts) |
+| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer scripts) |
 | Script and workflow step behavior | The script or the workflow `run:` step runs against command shims | Tests (packer) |
 | PowerShell script behavior | The script runs in `pwsh` against PowerShell function doubles and fake drives, in `test_windows_scripts.py` | Tests (packer) |
 
@@ -356,3 +366,25 @@ The PowerShell behavior tests need `pwsh`. They skip locally without it and fail
 Before the tests, CI installs the plugins with `shifter/packer/scripts/bake/install-packer-plugins.sh`.
 Lint and command-shim tests do not prove provisioning behavior or qualify an image.
 Built-image behavior still requires image qualification.
+
+### Platform infrastructure checks
+
+No platform (Django) test asserts on the text of an infrastructure file ([#2877](https://github.com/OpenRAE/bigrae/issues/2877)).
+Each rule is in the tool or suite that owns the file type:
+
+| File type | Check | CI job |
+| --- | --- | --- |
+| Dockerfile | Trivy, with the repository checks in `scripts/trivy-checks/dockerfile/`. `SHIFTER-DS-001`: `uv export` gives a frozen, hashed runtime lock. `pip install` verifies the hashes of that export, in the same RUN, joined only by `&&`, with no other package operand. The check reads the executed program of each command. Every other use of a Python installer fails. A command that hides another command fails. Examples are a nested shell, `eval`, `env -S`, backticks, and a nested command substitution. An installer in a substitution or `find -exec` fails, and `python -c` code that names an installer fails. A program from a variable or a copied script is out of reach of a static check; the built-image check covers it. `SHIFTER-DS-002`: `compilemessages` runs before `collectstatic` in the same RUN, joined only by `&&` (ADR-016-R3) | Lint and security (container inputs) |
+| Stack-smoke shell harness | ShellCheck, and syntax-tree rules in `scripts/stack-smoke/lint_harness.py`: image user, production posture, no session minting, no session value in a process argv or environment, and required security operations | Lint and security (stack smoke) |
+| Stack-smoke helpers, probes, runtime dependency check, and log filter | Behavior tests in `scripts/stack-smoke/test_*.py` | Lint and security (stack smoke) |
+| Built portal image | The stack smoke runs `runtime_dependencies.py` in the image: each installed distribution is in the production export at the exported version, and the cloud SDKs are present. It also checks the compiled message catalogs and the default worker heartbeats | Stack smoke (built image) |
+| Built deployer image | `runtime_dependencies.py` runs in the deployer image: each installed distribution is in the production export at the exported version | Tests (GCP deployer image) |
+| Docker Compose (local stack) | `scripts/compose-checks/` reads the model from `docker compose config` and tests the CTF scheduler service | Lint and security (container inputs) |
+| GCP post-deploy smoke wrapper | `scripts/gcp/tests/test_smoke_test_gcp.py` runs `scripts/smoke-test-gcp.sh` against a kubectl double and requires the Job and Secret cleanup | Tests (gcp scripts) |
+| OpenFGA integration harness | The harness runs against command doubles, in `tests/test_openfga_integration_harness.py` | Tests (shifter_platform, PostgreSQL `n`/6) |
+| Helm chart | Rendered-object tests in `platform/charts/shifter/tests/`, and admission tests that evaluate the rendered CEL | Tests (charts), Tests (admission policies on kube-apiserver), Tests (shifter_platform, PostgreSQL `n`/6) |
+| GitHub workflow | actionlint, and the workflow model in `scripts/adr_guard/`, including the OpenFGA conformance and browser gate steps and the smoke and image check steps | Lint (GitHub Actions), Tests (adr_guard), Architecture (adr conformance) |
+| Container entrypoint | The entrypoint runs against command doubles, in `tests/test_entrypoint_native_sql.py` | Tests (shifter_platform, PostgreSQL `n`/6) |
+
+The Trivy check tests need `trivy` and fail without it.
+Run them with `python3 -m unittest discover -s scripts/trivy-checks/tests -p 'test_*.py'`.

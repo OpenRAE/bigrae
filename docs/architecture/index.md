@@ -29,6 +29,7 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | --- | --- |
 | How does the current system work? | [Current architecture](../technical/architecture.md): maintained explanation with source and qualification limits |
 | Which design boundary applies? | [External runtime design](external-scenario-runtime-design.md): durable explanation; runtime support still needs evidence |
+| Where should infrastructure rules run? | [Infrastructure policy preflight (#2877)](infrastructure-policy-preflight-2877.md): tool ownership, preserved behavior tests, and migration boundaries |
 | Which decision is accepted? | [ADR-070](../adr/070-github-less-gcp-deployment.md): release-based GCP deployment decision |
 | Which decision was superseded? | [ADR-067](../adr/067-model-access-enforcement-optional.md) links its replacement, [ADR-068](../adr/068-model-access-broker-parked.md) |
 | What is required? | [Requirement reference](../requirements/README.md): normative statements and traceability; `ACTIVE` does not mean delivered |
@@ -48,8 +49,20 @@ The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementa
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
 The [installation contract preflight (#3093)](on-prem-installation-contract-preflight-3093.md)
 records P01 schema, capability, release, and security boundaries before implementation.
+The [platform foundation preflight (#3094)](on-prem-platform-foundation-preflight-3094.md)
+records host ownership, encryption, system privileges, and network enforcement boundaries for P02.
+
+The [OpenBao preflight (#3096)](on-prem-openbao-preflight-3096.md)
+records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting validation boundaries for P04.
+The [OpenBao and certificate explanation](on-prem-openbao-services.md)
+defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
 
 ## Find implementation history
+
+The [performance budget preflight (#717)](performance-budget-preflight-717.md)
+records measurement semantics, bundle accounting, existing browser infrastructure, and security boundaries for ADR-077.
+The [performance budget design (#717)](performance-budget-design-717.md)
+records the measurement architecture, data flows, and security analysis for ADR-077.
 
 The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
 records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
@@ -79,6 +92,12 @@ records the bounded scan window, the encrypted continuation cursor, and live adm
 
 The [schema-bound browser API preflight (#2875)](typed-openapi-client-preflight-2875.md)
 records generated path typing, shared security controls, multipart encoding, and bounded download behavior.
+
+The [platform model factories preflight (#2876)](platform-model-factories-preflight-2876.md)
+records fixture identity, model validation, tenancy, and test-isolation boundaries before consolidation.
+
+The [platform model factories design (#2876)](platform-model-factories-design-2876.md)
+records the factory contracts, the shared user fixture, and the named fixture variants.
 
 The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
 
@@ -139,6 +158,9 @@ explains the commit boundary clarified in ADR-025 and the remaining delivery ris
 
 Issue #3045 removed the `operation_policy.py` modules; where a note names one, update the [authorization surface inventory](../../shifter/shifter_platform/tests/contracts/identity_authorization_surfaces.json) instead.
 
+- [Package quality workflow reuse preflight (#2881)](quality-package-reuse-preflight-2881.md): execution reuse, routing preservation, and CI security boundaries.
+- [Package quality workflow reuse design (#2881)](quality-package-reuse-design-2881.md): reusable package workflows, job map, Bandit configuration, and trust boundaries.
+
 ## Durable design notes
 
 These retain their stated design authority and are not historical preflights:
@@ -175,3 +197,6 @@ These retain their stated design authority and are not historical preflights:
 - [Parallel trial dispatch design](parallel-trial-dispatch-design-2743.md): worker trials, native operations, data flow, and controls.
 
 - [Interface documentation boundary (#2807)](interface-documentation-design-2807.md)
+
+- [Standard security checks design (#2880)](standard-security-checks-design-2880.md): Conftest chart policy and zizmor workflow checks.
+- [Standard security checks preflight (#2880)](standard-security-checks-preflight-2880.md): scanner parity requirements and tool probes.

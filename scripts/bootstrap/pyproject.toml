@@ -18,6 +18,7 @@ dev = [
     "pytest>=9.0.2",
     "pytest-mock>=3.15.1",
     "ruff>=0.15.13",
+    "ansible-core==2.19.15",
 ]
 
 [tool.pytest.ini_options]
@@ -55,3 +56,10 @@ ignore = ["T201", "S603", "S607", "SIM108", "RUF001", "RUF005", "RUF013"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S105", "S106"]
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert.
+skips = ["B101"]

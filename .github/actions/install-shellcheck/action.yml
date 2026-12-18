@@ -1,10 +1,18 @@
 name: Install ShellCheck
 description: Install the reviewed ShellCheck binary with a pinned checksum.
 
+outputs:
+  path:
+    description: Absolute path of the installed shellcheck executable.
+    value: ${{ steps.install.outputs.path }}
+
 runs:
   using: composite
   steps:
+    # The step returns the executable path as an output. It does not change
+    # GITHUB_PATH, so later steps run only the executable that they name.
     - name: Install ShellCheck
+      id: install
       shell: bash
       env:
         SHELLCHECK_VERSION: v0.10.0
@@ -19,5 +27,5 @@ runs:
         mkdir -p "${install_root}"
         tar -xJf "${archive}" -C "${install_root}" --strip-components=1 \
           "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
-        echo "${install_root}" >> "${GITHUB_PATH}"
         "${install_root}/shellcheck" --version
+        echo "path=${install_root}/shellcheck" >> "${GITHUB_OUTPUT}"

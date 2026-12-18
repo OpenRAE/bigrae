@@ -230,9 +230,53 @@ def _dw_path_matches_any(path: str, patterns: Iterable[str]) -> bool:
     return False
 
 
+_CLOUD_AUTH_ACTIONS = (
+    "aws-actions/configure-aws-credentials",
+    "google-github-actions/auth",
+)
+
+
+def _dw_iter_workflow_files(repo_root: Path) -> list[str]:
+    """Repo-relative paths of every GitHub Actions workflow file, sorted."""
+    wf_dir = repo_root / ".github" / "workflows"
+    if not wf_dir.is_dir():
+        return []
+    return sorted(
+        f".github/workflows/{p.name}" for p in wf_dir.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml")
+    )
+
+
+def _dw_job_steps(job: dict[str, object]) -> list[object]:
+    """Return a job's `steps:` list, or [] when it declares none."""
+    steps = job.get("steps")
+    return steps if isinstance(steps, list) else []
+
+
+def _dw_step_uses(step: object) -> str | None:
+    """Return a step's `uses:` reference, or None when it is not an action step."""
+    if isinstance(step, dict):
+        uses = step.get("uses")
+        if isinstance(uses, str):
+            return uses.strip()
+    return None
+
+
+def _dw_step_uses_cloud_auth(step: object) -> bool:
+    """True when a step authenticates to AWS or GCP."""
+    uses = _dw_step_uses(step)
+    if uses and any(uses == a or uses.startswith(a + "@") for a in _CLOUD_AUTH_ACTIONS):
+        return True
+    if isinstance(step, dict):
+        with_block = step.get("with")
+        if isinstance(with_block, dict) and "workload_identity_provider" in with_block:
+            return True
+    return False
+
+
 # Public surface of the workflow-as-data model, including the names re-exported
 # from ``_workflow_model_expr`` so importers see one module.
 __all__ = [
+    "_CLOUD_AUTH_ACTIONS",
     "_DW_CANONICAL_REPOSITORY",
     "_DW_DEPLOY_WORKFLOW_NAME",
     "_DW_EXPR_TOKEN",
@@ -252,6 +296,7 @@ __all__ = [
     "_dw_glob_to_regex",
     "_dw_head_repo_full_name",
     "_dw_is_self_hosted",
+    "_dw_iter_workflow_files",
     "_dw_job_denied_on_pull_request",
     "_dw_job_denied_when_upstream",
     "_dw_job_if",

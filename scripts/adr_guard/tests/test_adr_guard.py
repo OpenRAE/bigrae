@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,18 +60,6 @@ def contract_record_violations(adr_id: str, contract: object | None) -> list[obj
 
 
 class AdrGuardTests(unittest.TestCase):
-    def test_load_allowed_imports(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp) / "layer_imports.yaml"
-            config.write_text(
-                "allowed:\n  engine:\n    - shared\n    - cms.services\n",
-                encoding="utf-8",
-            )
-
-            loaded = ADR_GUARD.load_allowed_imports(config)
-
-            self.assertEqual(loaded["engine"], ["shared", "cms.services"])
-
     def test_guardrail_docs_requires_docs_update(self) -> None:
         violations = ADR_GUARD.check_guardrail_docs(
             ADR_GUARD.REPO_ROOT,
@@ -646,6 +633,144 @@ class AdrGuardTests(unittest.TestCase):
         violations = contract_record_violations("ADR-055", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
+    def test_performance_budget_interface_contract_is_structurally_enforced(self) -> None:
+        contract = {
+            "kind": "performance-budget-enforcement/v1",
+            "targets": {
+                "lcp_ms": 2500,
+                "inp_ms": 200,
+                "cls": 0.1,
+                "evidence": "synthetic-lab",
+                "field_conformance_claim": False,
+            },
+            "toolchain": {
+                "runner": "playwright",
+                "browser": "chromium",
+                "vitals_library": "web-vitals",
+                "throttling": "applied-cdp",
+                "bundle_tool": "size-limit",
+                "bundle_plugin": "@size-limit/file",
+                "lighthouse_gate": False,
+                "external_service": False,
+            },
+            "profile": {
+                "id": "mobile-slow-4g",
+                "latency_ms": 562.5,
+                "download_bytes_per_second": 188743,
+                "upload_bytes_per_second": 86400,
+                "cpu_slowdown": 4,
+                "viewport_width": 412,
+                "viewport_height": 823,
+                "device_scale_factor": 1.75,
+                "is_mobile": True,
+                "has_touch": True,
+                "cache": "cold-per-sample",
+                "static_delivery": "whitenoise-gzip",
+            },
+            "sampling": {
+                "samples_per_surface": 5,
+                "aggregation": "median",
+                "retries": 0,
+                "execution": "serial",
+                "missing_or_non_finite_metric": "fail",
+            },
+            "regression": {
+                "comparison": "committed-reference",
+                "lcp_tolerance_percent": 10,
+                "lcp_tolerance_floor_ms": 200,
+                "inp_tolerance_percent": 20,
+                "inp_tolerance_floor_ms": 40,
+                "cls_tolerance": 0.02,
+                "absolute_target_on_pr": "report",
+            },
+            "coverage": {
+                "surface_identity": "adr-055-matrix-id",
+                "new_participant_surface": "fail-until-measured-or-excluded",
+                "stale_reference": "fail",
+                "participant_surfaces": [
+                    "ctf-participant-challenges",
+                    "ctf-participant-challenge-detail",
+                    "ctf-participant-scoreboard",
+                    "ctf-participant-inbox",
+                ],
+            },
+            "bundles": {
+                "compression": "gzip",
+                "paths": "vite-manifest",
+                "spa_cost": "entry-js-and-css-per-spa-route",
+                "retained_django_assets": "per-first-party-file",
+                "over_limit": "fail",
+            },
+            "budget_changes": {
+                "registry": "single-committed-budget-file",
+                "admission": "positive-limits-non-negative-references",
+                "raise": "rationale-and-issue-in-same-change",
+                "review": "codeowner",
+            },
+            "cadence": {
+                "pull_request": "every-pr-dedicated-pr-gate-job",
+                "nightly": "same-definitions-on-dev",
+                "on_demand": "same-runner-loopback-only",
+            },
+            "evidence": {
+                "record": "sanitized-numeric-json",
+                "pull_request": "job-summary",
+                "nightly_retention_days": 90,
+                "dashboard_service": False,
+            },
+            "security": {
+                "pr_permissions": "contents-read",
+                "normal_auth_boundaries": True,
+                "csp_relaxation": False,
+                "free_form_target_url": False,
+                "sensitive_artifacts": False,
+            },
+        }
+
+        self.assertEqual(ADR_GUARD.validate_interface_contract(contract, "ADR-077"), [])
+
+        mutations = {
+            "relaxed LCP target": lambda value: value["targets"].update({"lcp_ms": 4000}),
+            "field conformance overclaim": lambda value: value["targets"].update({"field_conformance_claim": True}),
+            "navigation-only Lighthouse gate": lambda value: value["toolchain"].update({"lighthouse_gate": True}),
+            "external upload": lambda value: value["toolchain"].update({"external_service": True}),
+            "simulated throttling": lambda value: value["toolchain"].update({"throttling": "simulated"}),
+            "faster network": lambda value: value["profile"].update({"latency_ms": 150.0}),
+            "integer latency hides type drift": lambda value: value["profile"].update({"latency_ms": 562}),
+            "no CPU slowdown": lambda value: value["profile"].update({"cpu_slowdown": 1}),
+            "uncompressed static delivery": lambda value: value["profile"].update({"static_delivery": "runserver"}),
+            "warm cache": lambda value: value["profile"].update({"cache": "warm"}),
+            "single sample": lambda value: value["sampling"].update({"samples_per_surface": 1}),
+            "optimistic aggregation": lambda value: value["sampling"].update({"aggregation": "optimistic"}),
+            "retry until pass": lambda value: value["sampling"].update({"retries": 1}),
+            "missing metric as zero": lambda value: value["sampling"].update({"missing_or_non_finite_metric": "zero"}),
+            "wider INP tolerance": lambda value: value["regression"].update({"inp_tolerance_percent": 50}),
+            "missing participant surface": lambda value: value["coverage"]["participant_surfaces"].remove(
+                "ctf-participant-inbox"
+            ),
+            "unregistered participant surface allowed": lambda value: value["coverage"].update(
+                {"new_participant_surface": "warn"}
+            ),
+            "brotli not served": lambda value: value["bundles"].update({"compression": "brotli"}),
+            "over limit warns": lambda value: value["bundles"].update({"over_limit": "warn"}),
+            "silent budget raise": lambda value: value["budget_changes"].update({"raise": "any"}),
+            "zero CLS reference rejected": lambda value: value["budget_changes"].update(
+                {"admission": "positive-limits-and-references"}
+            ),
+            "changed-path-only PR run": lambda value: value["cadence"].update({"pull_request": "frontend-paths-only"}),
+            "dashboard service": lambda value: value["evidence"].update({"dashboard_service": True}),
+            "CSP relaxation": lambda value: value["security"].update({"csp_relaxation": True}),
+            "extra section": lambda value: value.update({"rum": {"enabled": True}}),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label=label):
+                changed = json.loads(json.dumps(contract))
+                mutate(changed)
+                self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-077"))
+
+        violations = contract_record_violations("ADR-077", None)
+        self.assertTrue(any("interface_contract" in item.message for item in violations))
+
     def test_validate_adr_exceptions_rejects_expired_entries(self) -> None:
         errors = ADR_GUARD.validate_adr_exceptions(
             [
@@ -744,287 +869,6 @@ class AdrGuardTests(unittest.TestCase):
         self.assertTrue(ADR_GUARD.exception_is_active(exception, today=date(2026, 6, 14)))
         self.assertTrue(ADR_GUARD.exception_is_active(exception, today=date(2026, 6, 15)))
         self.assertFalse(ADR_GUARD.exception_is_active(exception, today=date(2026, 6, 16)))
-
-
-class LayerImportTighteningTests(unittest.TestCase):
-    """ADR-001-R1: private split-package submodules are not cross-layer seams."""
-
-    def _write_layer_repo(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-        cfg = repo_root / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(
-            "allowed:\n  mission_control:\n    - shared\n    - cms.services\n",
-            encoding="utf-8",
-        )
-
-    def test_is_import_allowed_rejects_private_submodule(self) -> None:
-        allowed = {"mission_control": ["cms.services"], "cms": ["engine.services"]}
-        self.assertFalse(ADR_GUARD.is_import_allowed("mission_control", "cms.services._range_pause", allowed))
-        self.assertFalse(ADR_GUARD.is_import_allowed("cms", "engine.services._range_lifecycle.pause_resume", allowed))
-        self.assertTrue(ADR_GUARD.is_import_allowed("mission_control", "cms.services", allowed))
-        self.assertTrue(ADR_GUARD.is_import_allowed("mission_control", "cms.services.public", allowed))
-
-    def test_is_import_allowed_shared_remains_open(self) -> None:
-        allowed = {"cms": ["shared"]}
-        self.assertTrue(ADR_GUARD.is_import_allowed("cms", "shared.enums._internal", allowed))
-
-    def test_check_layer_imports_flags_private_name_from_facade(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import _range_pause\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-001-R1")
-            self.assertIn("cms.services._range_pause", violations[0].message)
-
-    def test_check_layer_imports_flags_aliased_private_name(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import _range_pause as rp\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any("cms.services._range_pause" in v.message for v in violations))
-
-    def test_check_layer_imports_flags_dotted_private_submodule(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "import cms.services._range_pause\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any("cms.services._range_pause" in v.message for v in violations))
-
-    def test_check_layer_imports_allows_public_facade_name(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import audit_log\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(violations, [])
-
-    def test_check_layer_imports_ignores_same_layer_private_import(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/cms/services/_range_pause.py"
-            self._write_layer_repo(repo_root, rel, "from cms.services import _range_lifecycle\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(violations, [])
-
-    def test_preparation_worker_cannot_import_raes_packages_directly(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/packer/preparation/worker.py"
-            self._write_layer_repo(repo_root, rel, "from raes_contracts.json_ingress import parse\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-031-R1")
-
-    def test_preparation_worker_may_use_shared_raes_facade(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/packer/preparation/worker.py"
-            self._write_layer_repo(repo_root, rel, "from shared.raes.json_ingress import parse\n")
-
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
-
-
-class SymbolFacadeAllowlistTests(unittest.TestCase):
-    """ADR-001-R4: mission_control -> engine.services is a per-symbol seam.
-
-    The facade stays allowed at module-path level (so the ADR-001-R1 check does
-    not fire), but only the enumerated data-plane symbols may be imported.
-    """
-
-    _CONFIG = (
-        "allowed:\n"
-        "  mission_control:\n"
-        "    - shared\n"
-        "    - cms.services\n"
-        "    - engine.services\n"
-        "allowed_symbols:\n"
-        "  mission_control:\n"
-        "    engine.services:\n"
-        "      - connect_terminal\n"
-        "      - SSHConnection\n"
-    )
-
-    def _write_layer_repo(self, repo_root: Path, rel: str, body: str, config: str | None = None) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-        cfg = repo_root / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(config or self._CONFIG, encoding="utf-8")
-
-    def test_load_allowed_symbols_parses_three_levels(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg = Path(tmp) / "layer_imports.yaml"
-            cfg.write_text(self._CONFIG, encoding="utf-8")
-            self.assertEqual(
-                ADR_GUARD.load_allowed_symbols(cfg),
-                {"mission_control": {"engine.services": ["connect_terminal", "SSHConnection"]}},
-            )
-
-    def test_sanctioned_symbol_is_allowed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/consumers.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services import connect_terminal\n")
-
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
-
-    def test_unsanctioned_symbol_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services import create_range\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-001-R4")
-            self.assertIn("create_range", violations[0].message)
-
-    def test_module_import_bypass_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "import engine.services as es\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any(v.rule_id == "ADR-001-R4" for v in violations))
-            self.assertTrue(any("may not reach engine.services" in v.message for v in violations))
-
-    def test_descendant_from_import_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/views.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services.runtime import create_range\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any(v.rule_id == "ADR-001-R4" for v in violations))
-            self.assertTrue(any("engine.services.runtime" in v.message for v in violations))
-
-    def test_relative_facade_import_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/mission_control/sub/views.py"
-            self._write_layer_repo(repo_root, rel, "from ..engine.services import create_range\n")
-
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-
-            self.assertTrue(any(v.rule_id == "ADR-001-R4" for v in violations))
-
-    def test_real_config_pins_sanctioned_engine_symbols(self) -> None:
-        cfg = ADR_GUARD.REPO_ROOT / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-        self.assertEqual(
-            ADR_GUARD.load_allowed_symbols(cfg),
-            {
-                "engine": {
-                    "workspaces.services": [
-                        "OrganizationAuthorizationError",
-                        "resource_scope_from_ids",
-                        "resolve_range_scope_binding",
-                        "get_identity_cutover_state",
-                        "hierarchy_target_scope",
-                    ]
-                },
-                "config": {
-                    "engine.services": [
-                        "worker_credential_scope",
-                        "policy_admin_registrations",
-                        "apply_identity_cutover_resources",
-                        "identity_cutover_contract_gaps",
-                        "identity_cutover_resource_disposition",
-                        "pending_identity_cutover_work",
-                    ],
-                    "workspaces.services": [
-                        "hierarchy_target_scope",
-                        "AccountScopeError",
-                        "AuthorizationMutationConflict",
-                        "PolicyMutationRequest",
-                        "apply_policy_mutation",
-                        "event_placement_scope",
-                        "admin_principal_context",
-                        "policy_admin_registrations",
-                        "IdentityCutoverConflict",
-                        "IdentityCutoverStateView",
-                        "activate_identity_cutover",
-                        "apply_identity_cutover_sql",
-                        "begin_identity_cutover",
-                        "bind_identity_cutover_provider",
-                        "get_identity_cutover_state",
-                        "identity_cutover_disposition",
-                        "identity_cutover_relationships",
-                        "identity_cutover_resource_mappings",
-                        "plan_identity_cutover_accounts",
-                        "record_identity_cutover_bootstrap",
-                        "record_identity_cutover_policy_intent",
-                        "verify_identity_cutover_hierarchy",
-                    ],
-                    "management.api.policy_views": ["PolicyAdminView"],
-                    "workspaces.api.serializers": ["AuthorizationMutationSerializer"],
-                },
-                "mission_control": {
-                    "engine.services": [
-                        "SSHConnection",
-                        "connect_ngfw_terminal",
-                        "connect_terminal",
-                        "get_ranges_for_ngfw",
-                        "get_rdp_connection_info",
-                        "get_ssh_connection_info",
-                    ]
-                },
-            },
-        )
-
-    def test_config_cutover_verifier_uses_only_the_sanctioned_tenancy_symbol(self) -> None:
-        config = (ADR_GUARD.REPO_ROOT / "scripts/check_layer_imports/layer_imports.yaml").read_text()
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/config/management/commands/identity_cutover.py"
-            self._write_layer_repo(
-                repo_root, rel, "from workspaces.services import verify_identity_cutover_hierarchy\n", config=config
-            )
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
-            self._write_layer_repo(repo_root, rel, "from workspaces.services import create_account\n", config=config)
-            violations = ADR_GUARD.check_layer_imports(repo_root, [rel])
-            self.assertTrue(any(item.rule_id == "ADR-001-R4" for item in violations))
-
-    def test_unrestricted_layer_is_unaffected(self) -> None:
-        config = (
-            "allowed:\n"
-            "  cms:\n"
-            "    - shared\n"
-            "    - engine.services\n"
-            "allowed_symbols:\n"
-            "  mission_control:\n"
-            "    engine.services:\n"
-            "      - connect_terminal\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "shifter/shifter_platform/cms/services/_range_create.py"
-            self._write_layer_repo(repo_root, rel, "from engine.services import create_range\n", config=config)
-
-            self.assertEqual(ADR_GUARD.check_layer_imports(repo_root, [rel]), [])
 
 
 class DeployWorkflowPlanScopeTests(unittest.TestCase):
@@ -2537,950 +2381,6 @@ class McpNoShellExecTests(unittest.TestCase):
             self.assertEqual(violations, [])
 
 
-# Rule fixtures for the chart-render checks (#2571). The chart render is the only
-# manifest source the checks scan, so these tests feed fixture manifests to the
-# same rule functions that the render branch applies.
-_K8S_FIXTURE_DIR = "manifests"
-
-
-def _k8s_fixture_documents(repo_root: Path) -> tuple[list[tuple[list[object], str]], list]:
-    """Parse every fixture manifest; return (documents, label) pairs and parse violations."""
-    base = repo_root / _K8S_FIXTURE_DIR
-    documents: list[tuple[list[object], str]] = []
-    parse_violations: list = []
-    for path in sorted(list(base.rglob("*.yaml")) + list(base.rglob("*.yml"))):
-        rel = ADR_GUARD._repo_relative(path, repo_root)
-        docs, violations = ADR_GUARD._iter_yaml_documents(path.read_text(encoding="utf-8"), rel)
-        documents.append((docs, rel))
-        parse_violations.extend(violations)
-    return documents, parse_violations
-
-
-def _validate_k8s_fixture_deployments(repo_root: Path) -> list:
-    """Apply the ADR-006-R2 Deployment rules to every fixture manifest."""
-    documents, violations = _k8s_fixture_documents(repo_root)
-    for docs, rel in documents:
-        violations.extend(ADR_GUARD._validate_deployment_documents(docs, rel))
-    return violations
-
-
-def _validate_k8s_fixture_network_policies(repo_root: Path) -> list:
-    """Apply the ADR-006-R3 NetworkPolicy rules to the combined fixture manifests."""
-    documents, parse_violations = _k8s_fixture_documents(repo_root)
-    violations = ADR_GUARD._as_network_policy_violations(parse_violations)
-    if documents:
-        docs = [doc for file_docs, _rel in documents for doc in file_docs]
-        violations.extend(ADR_GUARD._validate_network_policy_documents(docs, _K8S_FIXTURE_DIR))
-    return violations
-
-
-class K8sDeploymentSecurityContextTests(unittest.TestCase):
-    """Tests for the k8s-deployment-security-context ADR-006-R2 check."""
-
-    HARDENED_POD = (
-        "apiVersion: apps/v1\n"
-        "kind: Deployment\n"
-        "metadata:\n"
-        "  name: web\n"
-        "spec:\n"
-        "  template:\n"
-        "    spec:\n"
-        "      securityContext:\n"
-        "        seccompProfile:\n"
-        "          type: RuntimeDefault\n"
-        "      containers:\n"
-        "        - name: web\n"
-        "          image: example/web:1\n"
-        "          securityContext:\n"
-        "            allowPrivilegeEscalation: false\n"
-        "            capabilities:\n"
-        '              drop: ["ALL"]\n'
-        "            readOnlyRootFilesystem: true\n"
-        "            runAsNonRoot: true\n"
-        "            runAsUser: 1000\n"
-        "            runAsGroup: 1000\n"
-    )
-
-    def _write(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def _run(self, repo_root: Path) -> list:
-        return _validate_k8s_fixture_deployments(repo_root)
-
-    def test_compliant_deployment_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", self.HARDENED_POD)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_missing_pod_seccomp_profile_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "      securityContext:\n        seccompProfile:\n          type: RuntimeDefault\n",
-                "",
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("seccompProfile" in v.message for v in violations))
-            self.assertTrue(all(v.rule_id == "ADR-006-R2" for v in violations))
-
-    def test_wrong_seccomp_profile_type_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("RuntimeDefault", "Unconfined")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("Unconfined" in v.message for v in violations))
-
-    def test_allow_privilege_escalation_true_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-    def test_missing_read_only_root_fs_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            readOnlyRootFilesystem: true\n", "")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("readOnlyRootFilesystem" in v.message for v in violations))
-
-    def test_missing_run_as_non_root_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            runAsNonRoot: true\n", "")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsNonRoot" in v.message for v in violations))
-
-    def test_missing_capabilities_drop_all_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace('            capabilities:\n              drop: ["ALL"]\n', "")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("drop ALL" in v.message for v in violations))
-
-    def test_capabilities_drop_partial_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace('drop: ["ALL"]', 'drop: ["NET_RAW"]')
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("drop ALL" in v.message for v in violations))
-
-    def test_run_as_root_uid_zero_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("runAsUser: 1000", "runAsUser: 0")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_missing_run_as_user_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            runAsUser: 1000\n", "")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_missing_run_as_group_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("            runAsGroup: 1000\n", "")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsGroup" in v.message for v in violations))
-
-    def test_missing_container_security_context_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = (
-                "apiVersion: apps/v1\n"
-                "kind: Deployment\n"
-                "metadata:\n"
-                "  name: bare\n"
-                "spec:\n"
-                "  template:\n"
-                "    spec:\n"
-                "      securityContext:\n"
-                "        seccompProfile:\n"
-                "          type: RuntimeDefault\n"
-                "      containers:\n"
-                "        - name: bare\n"
-                "          image: example/bare:1\n"
-            )
-            self._write(repo_root, "manifests/bare-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(len(violations) >= 4)
-            self.assertTrue(all(v.rule_id == "ADR-006-R2" for v in violations))
-
-    def test_skips_when_no_chart_file_changed(self) -> None:
-        # The temporary root has no chart, so a scan that ran would report the
-        # missing chart directory. An empty result proves the scan was skipped.
-        with tempfile.TemporaryDirectory() as tmp:
-            unrelated = ["shifter/shifter_platform/cms/views.py"]
-            self.assertEqual(ADR_GUARD.check_k8s_deployment_security_context(Path(tmp), unrelated), [])
-            self.assertEqual(ADR_GUARD.check_k8s_network_policy_coverage(Path(tmp), unrelated), [])
-
-    def test_runs_when_a_chart_file_changed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            violations = ADR_GUARD.check_k8s_deployment_security_context(
-                Path(tmp), ["platform/charts/shifter/templates/web-deployment.yaml"]
-            )
-            self.assertTrue(any("chart directory is missing" in v.message for v in violations))
-
-    def test_skips_non_deployment_kinds(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(
-                repo_root,
-                "manifests/foo-deployment.yaml",
-                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: foo\n",
-            )
-            self.assertEqual(self._run(repo_root), [])
-
-    @unittest.skipUnless(shutil.which("helm"), "helm is required to render the chart")
-    def test_real_repo_chart_renders_pass(self) -> None:
-        """Every supported profile render of the real chart complies with ADR-006-R2 and ADR-006-R3."""
-        self.assertEqual(ADR_GUARD.check_k8s_deployment_security_context(ADR_GUARD.REPO_ROOT, None), [])
-        self.assertEqual(ADR_GUARD.check_k8s_network_policy_coverage(ADR_GUARD.REPO_ROOT, None), [])
-
-    def test_privileged_container_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "          securityContext:\n",
-                "          securityContext:\n            privileged: true\n",
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("privileged" in v.message for v in violations))
-
-    def test_capabilities_add_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                '            capabilities:\n              drop: ["ALL"]\n',
-                '            capabilities:\n              drop: ["ALL"]\n              add: ["SYS_ADMIN"]\n',
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("capabilities.add" in v.message for v in violations))
-
-    def test_container_level_seccomp_unconfined_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            runAsGroup: 1000\n",
-                "            runAsGroup: 1000\n            seccompProfile:\n              type: Unconfined\n",
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("container-level seccompProfile" in v.message for v in violations))
-
-    def test_container_level_seccomp_runtime_default_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "            runAsGroup: 1000\n",
-                "            runAsGroup: 1000\n            seccompProfile:\n              type: RuntimeDefault\n",
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_init_container_unsafe_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = (
-                self.HARDENED_POD + "      initContainers:\n"
-                "        - name: setup\n"
-                "          image: example/setup:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: true\n"
-                "            capabilities:\n"
-                "              drop: []\n"
-                "            readOnlyRootFilesystem: false\n"
-                "            runAsNonRoot: false\n"
-                "            runAsUser: 0\n"
-                "            runAsGroup: 0\n"
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("initContainer" in v.message and "'setup'" in v.message for v in violations))
-
-    def test_init_container_compliant_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = (
-                self.HARDENED_POD + "      initContainers:\n"
-                "        - name: setup\n"
-                "          image: example/setup:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: false\n"
-                "            capabilities:\n"
-                '              drop: ["ALL"]\n'
-                "            readOnlyRootFilesystem: true\n"
-                "            runAsNonRoot: true\n"
-                "            runAsUser: 1000\n"
-                "            runAsGroup: 1000\n"
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_boolean_run_as_user_is_rejected(self) -> None:
-        """`runAsUser: true` must NOT pass even though bool is a subclass of int."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("runAsUser: 1000", "runAsUser: true")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_boolean_run_as_group_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace("runAsGroup: 1000", "runAsGroup: false")
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsGroup" in v.message for v in violations))
-
-
-class K8sNetworkPolicyCoverageTests(unittest.TestCase):
-    """Tests for the k8s-network-policy-coverage ADR-006-R3 check."""
-
-    NAMESPACES = (
-        "apiVersion: v1\n"
-        "kind: Namespace\n"
-        "metadata:\n"
-        "  name: shifter-platform\n"
-        "---\n"
-        "apiVersion: v1\n"
-        "kind: Namespace\n"
-        "metadata:\n"
-        "  name: shifter-jobs\n"
-    )
-
-    DEFAULT_DENY_PLATFORM = (
-        "apiVersion: networking.k8s.io/v1\n"
-        "kind: NetworkPolicy\n"
-        "metadata:\n"
-        "  name: default-deny\n"
-        "  namespace: shifter-platform\n"
-        "spec:\n"
-        "  podSelector: {}\n"
-        "  policyTypes:\n"
-        "    - Ingress\n"
-        "    - Egress\n"
-        "  ingress: []\n"
-        "  egress: []\n"
-    )
-
-    DEFAULT_DENY_JOBS = DEFAULT_DENY_PLATFORM.replace("namespace: shifter-platform", "namespace: shifter-jobs")
-
-    def _write(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def _run(self, repo_root: Path) -> list:
-        return _validate_k8s_fixture_network_policies(repo_root)
-
-    def test_each_namespace_requires_default_deny_network_policy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/namespaces.yaml", self.NAMESPACES)
-            self._write(
-                repo_root,
-                "manifests/networkpolicies.yaml",
-                self.DEFAULT_DENY_PLATFORM,
-            )
-
-            violations = self._run(repo_root)
-
-            self.assertTrue(any("shifter-jobs" in v.message for v in violations))
-            self.assertTrue(all(v.rule_id == "ADR-006-R3" for v in violations))
-
-    def test_default_deny_network_policy_coverage_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/namespaces.yaml", self.NAMESPACES)
-            self._write(
-                repo_root,
-                "manifests/networkpolicies.yaml",
-                self.DEFAULT_DENY_PLATFORM + "---\n" + self.DEFAULT_DENY_JOBS,
-            )
-
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_broad_egress_ip_block_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            broad_allow = (
-                self.DEFAULT_DENY_PLATFORM
-                + "---\n"
-                + "apiVersion: networking.k8s.io/v1\n"
-                + "kind: NetworkPolicy\n"
-                + "metadata:\n"
-                + "  name: broad-egress\n"
-                + "  namespace: shifter-platform\n"
-                + "spec:\n"
-                + "  podSelector: {}\n"
-                + "  policyTypes: [Egress]\n"
-                + "  egress:\n"
-                + "    - to:\n"
-                + "        - ipBlock:\n"
-                + "            cidr: 0.0.0.0/0\n"
-            )
-            self._write(repo_root, "manifests/namespaces.yaml", self.NAMESPACES)
-            self._write(
-                repo_root,
-                "manifests/networkpolicies.yaml",
-                broad_allow + "---\n" + self.DEFAULT_DENY_JOBS,
-            )
-
-            violations = self._run(repo_root)
-
-            self.assertTrue(any("0.0.0.0/0" in v.message for v in violations))
-
-
-class K8sDesignatedEgressProxyPolicyTests(unittest.TestCase):
-    """ADR-006-R3 (#2090): the only public-egress exception is a designated
-    credential-less CONNECT egress proxy whose own boundary excludes every
-    private and special range, allows only TCP 443 and admits named clients."""
-
-    EXCEPT = (
-        "[0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, "
-        "172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4]"
-    )
-
-    def _policy(
-        self,
-        *,
-        component: str = "content-egress",
-        except_list: str | None = None,
-        ports: str = "[{protocol: TCP, port: 443}]",
-        ingress_peer: str = "podSelector: {matchLabels: {app.kubernetes.io/component: portal}}",
-        policy_types: str = "[Ingress, Egress]",
-    ) -> str:
-        return (
-            K8sNetworkPolicyCoverageTests.DEFAULT_DENY_PLATFORM
-            + "---\n"
-            + "apiVersion: networking.k8s.io/v1\n"
-            + "kind: NetworkPolicy\n"
-            + "metadata:\n"
-            + "  name: proxy-boundary\n"
-            + "  namespace: shifter-platform\n"
-            + "spec:\n"
-            + f"  podSelector: {{matchLabels: {{app.kubernetes.io/component: {component}}}}}\n"
-            + f"  policyTypes: {policy_types}\n"
-            + "  ingress:\n"
-            + f"    - from: [{{{ingress_peer}}}]\n"
-            + "      ports: [{protocol: TCP, port: 3128}]\n"
-            + "  egress:\n"
-            + "    - to:\n"
-            + "        - ipBlock:\n"
-            + "            cidr: 0.0.0.0/0\n"
-            + f"            except: {except_list or self.EXCEPT}\n"
-            + f"      ports: {ports}\n"
-            + "---\n"
-            + K8sNetworkPolicyCoverageTests.DEFAULT_DENY_JOBS
-        )
-
-    def _violations(self, body: str) -> list:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            for rel, text in (
-                ("manifests/namespaces.yaml", K8sNetworkPolicyCoverageTests.NAMESPACES),
-                ("manifests/networkpolicies.yaml", body),
-            ):
-                path = repo_root / rel
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text, encoding="utf-8")
-            return _validate_k8s_fixture_network_policies(repo_root)
-
-    def test_designated_proxy_boundary_passes(self) -> None:
-        self.assertEqual(self._violations(self._policy()), [])
-        self.assertEqual(self._violations(self._policy(component="model-provider-egress")), [])
-
-    def test_weakened_proxy_boundaries_are_rejected(self) -> None:
-        cases = {
-            "undesignated component": self._policy(component="portal"),
-            "private range reachable": self._policy(
-                except_list="[0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 172.16.0.0/12, "
-                "192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4]"
-            ),
-            "port other than 443": self._policy(ports="[{protocol: TCP, port: 80}]"),
-            "any port": self._policy(ports="[]"),
-            "ingress from an address range": self._policy(ingress_peer="ipBlock: {cidr: 10.0.0.0/8}"),
-            "ingress not restricted": self._policy(policy_types="[Egress]"),
-        }
-        for label, body in cases.items():
-            with self.subTest(case=label):
-                violations = self._violations(body)
-                self.assertTrue(any("0.0.0.0/0" in v.message for v in violations), violations)
-
-
-class K8sDeploymentSecurityContextRobustnessTests(unittest.TestCase):
-    """Cycle-3 robustness coverage: PyYAML-backed parsing, kind-based filtering,
-    pod-level inheritance, multi-document files, and unsupported shapes."""
-
-    HARDENED_POD = K8sDeploymentSecurityContextTests.HARDENED_POD
-
-    def _write(self, repo_root: Path, rel: str, body: str) -> None:
-        path = repo_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def _run(self, repo_root: Path) -> list:
-        return _validate_k8s_fixture_deployments(repo_root)
-
-    def test_leading_document_separator_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(
-                repo_root,
-                "manifests/web-deployment.yaml",
-                "---\n" + self.HARDENED_POD,
-            )
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_indentless_sequence_passes(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "      containers:\n"
-            "      - name: web\n"
-            "        image: example/web:1\n"
-            "        securityContext:\n"
-            "          allowPrivilegeEscalation: false\n"
-            "          capabilities:\n"
-            '            drop: ["ALL"]\n'
-            "          readOnlyRootFilesystem: true\n"
-            "          runAsNonRoot: true\n"
-            "          runAsUser: 1000\n"
-            "          runAsGroup: 1000\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_empty_flow_security_context_fails_cleanly(self) -> None:
-        """`securityContext: {}` parses as an empty mapping but exposes no fields,
-        so the container-level checks must report violations rather than crash."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: false\n"
-                "            capabilities:\n"
-                '              drop: ["ALL"]\n'
-                "            readOnlyRootFilesystem: true\n"
-                "            runAsNonRoot: true\n"
-                "            runAsUser: 1000\n"
-                "            runAsGroup: 1000\n",
-                "          securityContext: {}\n",
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(len(violations) >= 4)
-            self.assertTrue(all(v.rule_id == "ADR-006-R2" for v in violations))
-
-    def test_non_mapping_security_context_reports_violation(self) -> None:
-        """A non-mapping `securityContext:` value (e.g., a YAML alias resolved to a
-        string) must produce a clear violation, not crash with AttributeError."""
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext: scalar-not-a-mapping\n"
-            "      containers:\n"
-            "        - name: web\n"
-            "          image: example/web:1\n"
-            "          securityContext: scalar-not-a-mapping\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("must be a mapping" in v.message for v in violations))
-
-    def test_pod_level_run_as_user_inheritance_passes(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "        runAsNonRoot: true\n"
-            "        runAsUser: 1000\n"
-            "        runAsGroup: 1000\n"
-            "      containers:\n"
-            "        - name: web\n"
-            "          image: example/web:1\n"
-            "          securityContext:\n"
-            "            allowPrivilegeEscalation: false\n"
-            "            capabilities:\n"
-            '              drop: ["ALL"]\n'
-            "            readOnlyRootFilesystem: true\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_container_override_beats_pod_level_default(self) -> None:
-        """If pod sets runAsUser=1000 but a container overrides to 0, that container fails."""
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "        runAsNonRoot: true\n"
-            "        runAsUser: 1000\n"
-            "        runAsGroup: 1000\n"
-            "      containers:\n"
-            "        - name: web\n"
-            "          image: example/web:1\n"
-            "          securityContext:\n"
-            "            allowPrivilegeEscalation: false\n"
-            "            capabilities:\n"
-            '              drop: ["ALL"]\n'
-            "            readOnlyRootFilesystem: true\n"
-            "            runAsUser: 0\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("runAsUser" in v.message for v in violations))
-
-    def test_kind_based_filtering_scans_unsuffixed_yaml(self) -> None:
-        """A Deployment placed in a file without the '-deployment.yaml' suffix
-        must still be scanned. Filename is not authoritative; `kind:` is."""
-        body = self.HARDENED_POD.replace("allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true")
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/worker.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-    def test_non_deployment_kind_is_skipped(self) -> None:
-        """A non-Deployment document must be parsed but not flagged."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(
-                repo_root,
-                "manifests/configmap.yaml",
-                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: foo\n",
-            )
-            self.assertEqual(self._run(repo_root), [])
-
-    def test_empty_capabilities_add_is_rejected(self) -> None:
-        """`capabilities.add: []` is forbidden by key presence; the rule says
-        'no capabilities.add', not 'no non-empty capabilities.add'."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            body = self.HARDENED_POD.replace(
-                '            capabilities:\n              drop: ["ALL"]\n',
-                '            capabilities:\n              drop: ["ALL"]\n              add: []\n',
-            )
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("capabilities.add" in v.message for v in violations))
-
-    def test_non_mapping_spec_fails_cleanly(self) -> None:
-        """A `spec:` value that is a non-mapping scalar must produce a violation,
-        not crash the entire ADR guard with an AttributeError."""
-        body = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec: scalar-not-a-mapping\n"
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("spec must be a mapping" in v.message for v in violations))
-
-    def test_non_mapping_template_fails_cleanly(self) -> None:
-        body = (
-            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  template: scalar-not-a-mapping\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("spec.template must be a mapping" in v.message for v in violations))
-
-    def test_missing_chart_directory_is_a_violation(self) -> None:
-        """Deleting the entire chart directory must produce a violation,
-        not a silent skip — the chart is the authoritative deployment
-        contract per ADR-007."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            # No chart/ directory created.
-            rendered, violations = ADR_GUARD._render_chart_for_validation(repo_root, ADR_GUARD.HELM_VALUES_FILES)
-            self.assertEqual(rendered, [])
-            self.assertTrue(
-                any(
-                    v.path == ADR_GUARD.HELM_CHART_DIR and "chart directory is missing" in v.message for v in violations
-                )
-            )
-
-    def test_helm_values_matrix_covers_every_supported_provider_profile(self) -> None:
-        self.assertEqual(
-            set(ADR_GUARD.HELM_VALUES_FILES),
-            {
-                "platform/charts/shifter/values-aws-dev.yaml",
-                "platform/charts/shifter/values-aws-prod.yaml",
-                "platform/charts/shifter/values-gcp-dev.yaml",
-                "platform/charts/shifter/values-gcp-prod.yaml",
-            },
-        )
-
-    def test_chart_violation_path_is_repo_relative(self) -> None:
-        """Rendered-chart violations must use the values-file repo-relative
-        path so existing exception globs in docs/adr/exceptions.yaml can
-        match (the path field, not a synthetic 'helm template -f X' label)."""
-        import os
-        import stat
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            chart_dir = repo_root / "platform/charts/shifter"
-            chart_dir.mkdir(parents=True)
-            for vf in ADR_GUARD.HELM_VALUES_FILES:
-                (repo_root / vf).write_text("dummy: true\n", encoding="utf-8")
-
-            unsafe_deployment = (
-                "apiVersion: apps/v1\n"
-                "kind: Deployment\n"
-                "metadata:\n"
-                "  name: rendered\n"
-                "spec:\n"
-                "  template:\n"
-                "    spec:\n"
-                "      containers:\n"
-                "        - name: rendered\n"
-                "          image: example/x:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: true\n"
-            )
-            shim_dir = repo_root / "_shim"
-            shim_dir.mkdir()
-            shim_path = shim_dir / "helm"
-            shim_path.write_text(
-                f"#!/usr/bin/env bash\ncat <<'YAML'\n{unsafe_deployment}YAML\n",
-                encoding="utf-8",
-            )
-            shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = f"{shim_dir}:{old_path}"
-                violations = ADR_GUARD.check_k8s_deployment_security_context(
-                    repo_root,
-                    ["platform/charts/shifter/values-gcp-dev.yaml"],
-                )
-            finally:
-                os.environ["PATH"] = old_path
-
-            chart_violations = [v for v in violations if "allowPrivilegeEscalation" in v.message]
-            self.assertTrue(chart_violations)
-            for v in chart_violations:
-                self.assertIn(v.path, ADR_GUARD.HELM_VALUES_FILES)
-
-    def test_helm_not_installed_returns_actionable_violation(self) -> None:
-        """When helm is absent, the chart branch returns a clear violation
-        (not a silent skip), so CI surfaces the missing prerequisite."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            (repo_root / "platform/charts/shifter").mkdir(parents=True)
-            # Override PATH so helm cannot be found.
-            import os
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = ""
-                rendered, violations = ADR_GUARD._render_chart_for_validation(repo_root, ADR_GUARD.HELM_VALUES_FILES)
-            finally:
-                os.environ["PATH"] = old_path
-            self.assertEqual(rendered, [])
-            self.assertTrue(any("helm CLI is required" in v.message for v in violations))
-
-    def test_chart_render_via_fake_helm(self) -> None:
-        """End-to-end exercise of the chart-rendering branch using a fake
-        helm shim that emits a multi-document YAML payload. Validates
-        that rendered Deployments are checked and violations are surfaced
-        with a `helm template -f <values>` source label. Both configured
-        values files exist so the missing-file path doesn't fire."""
-        import os
-        import stat
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            chart_dir = repo_root / "platform/charts/shifter"
-            chart_dir.mkdir(parents=True)
-            for vf in ADR_GUARD.HELM_VALUES_FILES:
-                (repo_root / vf).write_text("dummy: true\n", encoding="utf-8")
-
-            # Fake helm shim. Emits a Deployment that violates ADR-006-R2.
-            unsafe_deployment = (
-                "apiVersion: apps/v1\n"
-                "kind: Deployment\n"
-                "metadata:\n"
-                "  name: rendered\n"
-                "spec:\n"
-                "  template:\n"
-                "    spec:\n"
-                "      containers:\n"
-                "        - name: rendered\n"
-                "          image: example/x:1\n"
-                "          securityContext:\n"
-                "            allowPrivilegeEscalation: true\n"
-            )
-            shim_dir = repo_root / "_shim"
-            shim_dir.mkdir()
-            shim_path = shim_dir / "helm"
-            shim_path.write_text(
-                f"#!/usr/bin/env bash\ncat <<'YAML'\n{unsafe_deployment}YAML\n",
-                encoding="utf-8",
-            )
-            shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = f"{shim_dir}:{old_path}"
-                violations = ADR_GUARD.check_k8s_deployment_security_context(
-                    repo_root,
-                    ["platform/charts/shifter/values-gcp-dev.yaml"],
-                )
-            finally:
-                os.environ["PATH"] = old_path
-
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-            # Violation path is the repo-relative values file (so existing
-            # exception globs in docs/adr/exceptions.yaml can match), not a
-            # synthetic 'helm template -f X' label.
-            self.assertTrue(any(v.path in ADR_GUARD.HELM_VALUES_FILES for v in violations))
-
-    def test_missing_helm_values_file_is_a_violation(self) -> None:
-        """Deleting / renaming a configured values file must produce a violation,
-        not a silent skip — the file is part of the enforcement contract."""
-        import os
-        import stat
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            chart_dir = repo_root / "platform/charts/shifter"
-            chart_dir.mkdir(parents=True)
-            # Create only ONE of the configured values files.
-            (repo_root / ADR_GUARD.HELM_VALUES_FILES[0]).write_text("dummy: true\n", encoding="utf-8")
-
-            # Compliant deployment from the shim so the existing one passes.
-            compliant_deployment = self.HARDENED_POD
-            shim_dir = repo_root / "_shim"
-            shim_dir.mkdir()
-            shim_path = shim_dir / "helm"
-            shim_path.write_text(
-                f"#!/usr/bin/env bash\ncat <<'YAML'\n{compliant_deployment}YAML\n",
-                encoding="utf-8",
-            )
-            shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = f"{shim_dir}:{old_path}"
-                _rendered, violations = ADR_GUARD._render_chart_for_validation(repo_root, ADR_GUARD.HELM_VALUES_FILES)
-            finally:
-                os.environ["PATH"] = old_path
-
-            missing_file = ADR_GUARD.HELM_VALUES_FILES[1]
-            self.assertTrue(
-                any(missing_file in v.path and "missing" in v.message for v in violations),
-                msg=f"expected violation for missing {missing_file}; got {violations}",
-            )
-
-    def test_empty_containers_list_is_a_violation(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-            "      containers: []\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("containers must be a non-empty list" in v.message for v in violations))
-
-    def test_missing_containers_key_is_a_violation(self) -> None:
-        body = (
-            "apiVersion: apps/v1\n"
-            "kind: Deployment\n"
-            "metadata:\n"
-            "  name: web\n"
-            "spec:\n"
-            "  template:\n"
-            "    spec:\n"
-            "      securityContext:\n"
-            "        seccompProfile:\n"
-            "          type: RuntimeDefault\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/web-deployment.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("containers must be a non-empty list" in v.message for v in violations))
-
-    def test_multi_document_file_scans_only_deployments(self) -> None:
-        """A multi-document YAML file with a ConfigMap and a Deployment must only
-        flag violations in the Deployment document."""
-        body = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\n---\n" + self.HARDENED_POD.replace(
-            "allowPrivilegeEscalation: false", "allowPrivilegeEscalation: true"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write(repo_root, "manifests/bundle.yaml", body)
-            violations = self._run(repo_root)
-            self.assertTrue(any("allowPrivilegeEscalation" in v.message for v in violations))
-
-
 class GuardSourcePathTests(unittest.TestCase):
     """is_guard_source_path classifies adr_guard package source (#998)."""
 
@@ -3510,7 +2410,7 @@ class PackageBoundaryTests(unittest.TestCase):
             f"sys.path.insert(0, {str(script_dir)!r}); "
             "import importlib; "
             "reg = importlib.import_module('_guard._registry'); "
-            "importlib.import_module('_guard.checks.k8s_security'); "
+            "importlib.import_module('_guard.checks.release_workflow'); "
             "importlib.import_module('_guard._cli'); "
             "assert 'adr_guard' not in sys.modules, 'facade must not be loaded'; "
             "assert 'adr-registry' in reg.CHECKS and 'quality-path-ownership' in reg.CHECKS, "

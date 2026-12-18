@@ -17,11 +17,6 @@ from tests.engine.services.test_raes_range import make_compiled_plan
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="raes-ws-persist@e.com", email="raes-ws-persist@e.com")
-
-
 @pytest.fixture(autouse=True)
 def _ecs_noop(settings):
     settings.LOCAL_PROVISIONER = None

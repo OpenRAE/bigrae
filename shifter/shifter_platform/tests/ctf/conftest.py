@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
-from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -21,19 +20,24 @@ from ctf.enums import (
     ChallengeDifficulty,
     EventStatus,
     ParticipantStatus,
-    ScheduledTaskStatus,
 )
 from ctf.models import (
-    CTFBracket,
     CTFChallenge,
     CTFEvent,
     CTFFlag,
     CTFParticipant,
-    CTFScheduledTask,
     CTFSubmission,
     CTFTeam,
 )
 from shared.auth import CTF_ORGANIZER_GROUP, CTF_PARTICIPANT_GROUP
+from tests.factories import (
+    CTFChallengeFactory,
+    CTFEventFactory,
+    CTFParticipantFactory,
+    CTFTeamFactory,
+    UserFactory,
+    individual_event_scope,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -292,146 +296,6 @@ TEST_CTF_BOOTSTRAP_PASSWORD = "test-ctf-bootstrap-pw"  # nosec B105
 
 
 # -----------------------------------------------------------------------------
-# In-memory model builders (no DB required)
-# -----------------------------------------------------------------------------
-
-
-def make_ctf_event(**overrides) -> CTFEvent:
-    """Build an in-memory CTFEvent without saving.
-
-    Uses `created_by_id` to avoid Django FK descriptor validation.
-    All defaults can be overridden via kwargs.
-    """
-    now = timezone.now()
-    defaults = {
-        "id": uuid4(),
-        "name": "Test CTF Event",
-        "created_by_id": 1,
-        # Synthetic tenancy scope for in-memory (unsaved) events (ADR-051, #2048).
-        # DB-backed fixtures resolve a real personal workspace instead.
-        "workspace_id": 1,
-        "status": EventStatus.REGISTRATION.value,
-        "event_start": now + timedelta(days=1),
-        "event_end": now + timedelta(days=1, hours=8),
-        "scenario_id": "basic",
-        "auto_cleanup": True,
-        "cleanup_delay_hours": 24,
-        "team_mode": False,
-        "range_spinup_minutes": 30,
-    }
-    defaults.update(overrides)
-    return CTFEvent(**defaults)
-
-
-def individual_event_scope(user) -> dict[str, object]:
-    """Return the real direct-account placement for a synthetic individual."""
-    import workspaces.services as workspace_services
-    from shared.principal_port import principal_for_user
-    from workspaces.models import Account
-
-    principal = principal_for_user(user)
-    Account.objects.get_or_create(
-        individual_principal_uuid=principal.uuid,
-        defaults={"kind": Account.Kind.INDIVIDUAL, "name": f"Test account {user.pk}"},
-    )
-    scope = workspace_services.individual_account_scope(principal)
-    binding = workspace_services.resolve_resource_scope(scope)
-    return {
-        "scope_kind": "account",
-        "account_id": binding.account_id,
-        "organization_id": None,
-        "workspace_id": None,
-    }
-
-
-def make_challenge(event=None, **overrides) -> CTFChallenge:
-    """Build an in-memory CTFChallenge without saving."""
-    if event is None:
-        event = make_ctf_event()
-    defaults = {
-        "id": uuid4(),
-        "event": event,
-        "name": "Test Challenge",
-        "description": "Find the flag in the source code",
-        "category": ChallengeCategory.WEB.value,
-        "points": 100,
-        "difficulty": ChallengeDifficulty.EASY.value,
-        "flag_format": "FLAG{...}",
-        "release_time": None,
-        "order": 0,
-    }
-    defaults.update(overrides)
-    return CTFChallenge(**defaults)
-
-
-def make_bracket(event=None, **overrides) -> CTFBracket:
-    """Build an in-memory CTFBracket without saving."""
-    if event is None:
-        event = make_ctf_event()
-    defaults = {
-        "id": uuid4(),
-        "event": event,
-        "name": "Test Bracket",
-        "description": "",
-        "display_order": 0,
-    }
-    defaults.update(overrides)
-    return CTFBracket(**defaults)
-
-
-def make_team(event=None, **overrides) -> CTFTeam:
-    """Build an in-memory CTFTeam without saving."""
-    if event is None:
-        event = make_ctf_event(team_mode=True, team_size_limit=4)
-    defaults = {
-        "id": uuid4(),
-        "event": event,
-        "name": "Test Team",
-        "invite_code": "test-invite-code-12345678",
-    }
-    defaults.update(overrides)
-    return CTFTeam(**defaults)
-
-
-def make_participant(event=None, **overrides) -> CTFParticipant:
-    """Build an in-memory CTFParticipant without saving.
-
-    Uses `user_id` to avoid Django FK descriptor validation.
-    """
-    if event is None:
-        event = make_ctf_event()
-    defaults = {
-        "id": uuid4(),
-        "event": event,
-        "email": "participant@test.com",
-        "name": "Test Participant",
-        "user_id": 1,
-        "status": ParticipantStatus.ACTIVE.value,
-        "registered_at": timezone.now(),
-        "last_active_at": None,
-    }
-    defaults.update(overrides)
-    return CTFParticipant(**defaults)
-
-
-def make_scheduled_task(event=None, **overrides) -> CTFScheduledTask:
-    """Build an in-memory CTFScheduledTask without saving."""
-    if event is None:
-        event = make_ctf_event()
-    defaults = {
-        "id": uuid4(),
-        "event": event,
-        "task_type": "spin_up_ranges",
-        "scheduled_for": timezone.now() + timedelta(hours=1),
-        "status": ScheduledTaskStatus.PENDING.value,
-        "error_message": "",
-        "executed_at": None,
-    }
-    defaults.update(overrides)
-    return CTFScheduledTask(**defaults)
-
-
-# -----------------------------------------------------------------------------
 # User Fixtures
 # -----------------------------------------------------------------------------
 
@@ -441,7 +305,7 @@ def organizer_user(db) -> User:
     """Create a CTF organizer user with profile and group."""
     from management.services import get_user_profile
 
-    user = User.objects.create_user(
+    user = UserFactory(
         username="organizer@test.com",
         email="organizer@test.com",
         password="testpass123",  # nosec B106
@@ -462,7 +326,7 @@ def participant_user(db) -> User:
     """Create a CTF participant user with profile and group."""
     from management.services import get_user_profile
 
-    user = User.objects.create_user(
+    user = UserFactory(
         username="participant@test.com",
         email="participant@test.com",
         password="testpass123",  # nosec B106
@@ -482,7 +346,7 @@ def second_participant_user(db) -> User:
     """Create a second CTF participant user with profile and group."""
     from management.services import get_user_profile
 
-    user = User.objects.create_user(
+    user = UserFactory(
         username="participant2@test.com",
         email="participant2@test.com",
         password="testpass123",  # nosec B106
@@ -500,7 +364,7 @@ def second_participant_user(db) -> User:
 @pytest.fixture
 def standard_user(db) -> User:
     """Create a standard (non-CTF) user."""
-    user = User.objects.create_user(
+    user = UserFactory(
         username="standard@test.com",
         email="standard@test.com",
         password="testpass123",  # nosec B106
@@ -514,10 +378,12 @@ def standard_user(db) -> User:
 @pytest.fixture
 def admin_user(db) -> User:
     """Create a superuser."""
-    user = User.objects.create_superuser(
+    user = UserFactory(
         username="admin@test.com",
         email="admin@test.com",
         password="adminpass123",  # nosec B106
+        is_staff=True,
+        is_superuser=True,
     )
     return user
 
@@ -530,7 +396,7 @@ def admin_user(db) -> User:
 @pytest.fixture
 def ctf_event(db, organizer_user) -> CTFEvent:
     """Create a scheduled CTF event."""
-    return CTFEvent.objects.create(
+    return CTFEventFactory(
         name="Test CTF Event",
         description="A test CTF event for unit testing",
         created_by=organizer_user,
@@ -549,7 +415,7 @@ def ctf_event(db, organizer_user) -> CTFEvent:
 @pytest.fixture
 def ctf_event_draft(db, organizer_user) -> CTFEvent:
     """Create a draft CTF event."""
-    return CTFEvent.objects.create(
+    return CTFEventFactory(
         name="Draft CTF Event",
         description="A draft event",
         created_by=organizer_user,
@@ -565,7 +431,7 @@ def ctf_event_draft(db, organizer_user) -> CTFEvent:
 @pytest.fixture
 def ctf_event_active(db, organizer_user) -> CTFEvent:
     """Create an active CTF event."""
-    return CTFEvent.objects.create(
+    return CTFEventFactory(
         name="Active CTF Event",
         description="An active event",
         created_by=organizer_user,
@@ -581,7 +447,7 @@ def ctf_event_active(db, organizer_user) -> CTFEvent:
 @pytest.fixture
 def ctf_event_team(db, organizer_user) -> CTFEvent:
     """Create a team-based CTF event."""
-    return CTFEvent.objects.create(
+    return CTFEventFactory(
         name="Team CTF Event",
         description="A team-based event",
         created_by=organizer_user,
@@ -618,7 +484,7 @@ def _add_static_flag(challenge: CTFChallenge, flag: str = "FLAG{test}", *, order
 def ctf_challenge(db, ctf_event) -> CTFChallenge:
     """Create a basic challenge with one static flag (CTFFlag is the source of
     truth; #532)."""
-    challenge = CTFChallenge.objects.create(
+    challenge = CTFChallengeFactory(
         event=ctf_event,
         name="Test Challenge",
         description="Find the flag in the source code",
@@ -634,7 +500,7 @@ def ctf_challenge(db, ctf_event) -> CTFChallenge:
 @pytest.fixture
 def ctf_challenge_with_hint(db, ctf_event) -> CTFChallenge:
     """Create a challenge with hint."""
-    return CTFChallenge.objects.create(
+    return CTFChallengeFactory(
         event=ctf_event,
         name="Challenge With Hint",
         description="A challenge with a hint",
@@ -649,7 +515,7 @@ def ctf_challenge_with_hint(db, ctf_event) -> CTFChallenge:
 @pytest.fixture
 def ctf_challenge_delayed(db, ctf_event) -> CTFChallenge:
     """Create a challenge with delayed release."""
-    return CTFChallenge.objects.create(
+    return CTFChallengeFactory(
         event=ctf_event,
         name="Delayed Challenge",
         description="Released later in the event",
@@ -668,7 +534,7 @@ def ctf_challenge_delayed(db, ctf_event) -> CTFChallenge:
 @pytest.fixture
 def ctf_team(db, ctf_event_team) -> CTFTeam:
     """Create a team."""
-    return CTFTeam.objects.create(
+    return CTFTeamFactory(
         event=ctf_event_team,
         name="Test Team",
     )
@@ -684,7 +550,7 @@ def ctf_participant(db, ctf_event, participant_user) -> CTFParticipant:
     """Create an active participant."""
     from shared.principal_port import principal_for_user
 
-    return CTFParticipant.objects.create(
+    return CTFParticipantFactory(
         event=ctf_event,
         user=participant_user,
         principal_uuid=principal_for_user(participant_user).uuid,
@@ -698,8 +564,9 @@ def ctf_participant(db, ctf_event, participant_user) -> CTFParticipant:
 @pytest.fixture
 def ctf_participant_no_account(db, ctf_event) -> CTFParticipant:
     """Create a participant row with no linked isolated account (``user`` is None)."""
-    return CTFParticipant.objects.create(
+    return CTFParticipantFactory(
         event=ctf_event,
+        user=None,
         email="no-account@test.com",
         name="No Account Participant",
         status=ParticipantStatus.REGISTERED.value,
@@ -712,7 +579,7 @@ def ctf_participant_team(db, ctf_event_team, ctf_team, participant_user) -> CTFP
     """Create a participant in a team."""
     from shared.principal_port import principal_for_user
 
-    return CTFParticipant.objects.create(
+    return CTFParticipantFactory(
         event=ctf_event_team,
         user=participant_user,
         principal_uuid=principal_for_user(participant_user).uuid,
@@ -795,7 +662,7 @@ def second_organizer_user(db) -> User:
     """Create a second CTF organizer user with profile and group."""
     from management.services import get_user_profile
 
-    user = User.objects.create_user(
+    user = UserFactory(
         username="organizer2@test.com",
         email="organizer2@test.com",
         password="testpass123",  # nosec B106

@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from management.models import Principal, ProviderBinding
 from management.principals import ensure_human_principal
+from tests.factories import CTFEventFactory, CTFScheduledTaskFactory, UserFactory, individual_event_scope
 from workspaces.models import Organization, OrganizationMembership, Workspace, WorkspaceMembership
 
 pytestmark = pytest.mark.django_db
@@ -27,7 +28,7 @@ def test_status_probe_recognizes_an_absent_legacy_table(monkeypatch):
 
 
 def test_status_probe_counts_users_for_the_fresh_install_decision():
-    get_user_model().objects.create_user(username="retained")
+    UserFactory(username="retained")
     output = StringIO()
     call_command("identity_cutover", "status", probe=True, stdout=output)
     assert json.loads(output.getvalue()) == {"state": "absent", "users": 1}
@@ -139,20 +140,19 @@ def test_plan_rejects_unknown_fact_fields(tmp_path) -> None:
 
 def test_plan_blocks_pending_work_without_initiating_credential(tmp_path) -> None:
     from ctf.enums import ScheduledTaskType
-    from ctf.models import CTFEvent, CTFScheduledTask
-    from tests.ctf.conftest import individual_event_scope, make_ctf_event
+    from ctf.models import CTFEvent
 
-    owner = get_user_model().objects.create_user(username="queued-work-owner")
+    owner = UserFactory(username="queued-work-owner")
     principal = ensure_human_principal(owner)
-    ctf_event = make_ctf_event(
-        created_by_id=owner.pk,
+    ctf_event = CTFEventFactory.build(
+        created_by=owner,
         creator_principal_uuid=principal.uuid,
         owner_principal_uuid=principal.uuid,
         **individual_event_scope(owner),
     )
     CTFEvent.objects.bulk_create([ctf_event])
 
-    CTFScheduledTask.objects.create(
+    CTFScheduledTaskFactory(
         event=ctf_event,
         task_type=ScheduledTaskType.SPIN_UP_RANGES.value,
         scheduled_for=timezone.now(),
@@ -176,7 +176,7 @@ def test_empty_fresh_install_apply_and_verify_reaches_bound_activation(tmp_path,
     from workspaces.models import IdentityCutoverState
 
     facts = _facts(tmp_path)
-    user = get_user_model().objects.create_user(username="first-admin")
+    user = UserFactory(username="first-admin")
     principal = ensure_human_principal(user)
     _bind_bootstrap(principal)
     planned = StringIO()
@@ -270,7 +270,7 @@ def test_empty_database_prepares_the_bootstrap_principal_before_the_plan(tmp_pat
 
 
 def test_preparation_never_creates_an_administrator_beside_existing_users(tmp_path) -> None:
-    get_user_model().objects.create_user(username="retained-user")
+    UserFactory(username="retained-user")
     prepared = StringIO()
     call_command("identity_cutover_bootstrap", facts=str(_bootstrap_facts(tmp_path)), prepare=True, stdout=prepared)
     assert json.loads(prepared.getvalue()) == {"prepared": False}
@@ -335,7 +335,7 @@ def test_installation_catalog_requires_the_activated_cutover(tmp_path) -> None:
 def test_apply_maps_unambiguous_personal_hierarchy_without_deleting_it(tmp_path, monkeypatch) -> None:
     from workspaces.models import Account, IdentityCutoverState, WorkspaceOwnership
 
-    user = get_user_model().objects.create_user(username="legacy-owner")
+    user = UserFactory(username="legacy-owner")
     principal = ensure_human_principal(user)
     retained_account = Account.objects.create(
         kind=Account.Kind.INDIVIDUAL,
@@ -382,7 +382,7 @@ def test_apply_maps_unambiguous_personal_hierarchy_without_deleting_it(tmp_path,
 def test_apply_binds_shared_hierarchy_and_converts_memberships(tmp_path, monkeypatch) -> None:
     from workspaces.models import Account, WorkspaceOwnership
 
-    user = get_user_model().objects.create_user(username="business-owner")
+    user = UserFactory(username="business-owner")
     principal = ensure_human_principal(user)
     _bind_bootstrap(principal)
     organization = Organization.objects.create(name="Business")
@@ -449,7 +449,7 @@ def test_cutover_disposes_memberships_under_prepared_accounts_before_activation(
 ):
     from workspaces.models import Account, IdentityCutoverState, WorkspaceOwnership
 
-    user = get_user_model().objects.create_user(username="prepared-account-owner")
+    user = UserFactory(username="prepared-account-owner")
     principal = ensure_human_principal(user)
     _bind_bootstrap(principal)
     account = Account.objects.create(kind="team", name="Prepared account")
@@ -491,7 +491,7 @@ def test_cutover_disposes_memberships_under_prepared_accounts_before_activation(
 def test_apply_reconciles_lost_acknowledgement_and_is_idempotent(tmp_path, monkeypatch) -> None:
     from workspaces.models import IdentityCutoverState
 
-    user = get_user_model().objects.create_user(username="retry-owner")
+    user = UserFactory(username="retry-owner")
     principal = ensure_human_principal(user)
     _bind_bootstrap(principal)
     organization = Organization.objects.create(name="Retry business")
@@ -536,10 +536,10 @@ def test_apply_reconciles_lost_acknowledgement_and_is_idempotent(tmp_path, monke
 def test_bootstrap_refuses_an_existing_different_administrator(tmp_path, monkeypatch) -> None:
     from shared.authorization import AdministrativeRoleChange, PolicyEffect, RelationshipSubject, TargetRef
 
-    first = get_user_model().objects.create_user(username="selected-admin")
+    first = UserFactory(username="selected-admin")
     selected = ensure_human_principal(first)
     _bind_bootstrap(selected)
-    other = ensure_human_principal(get_user_model().objects.create_user(username="other-admin"))
+    other = ensure_human_principal(UserFactory(username="other-admin"))
     _bind_bootstrap(other, subject="other-provider-subject")
     facts = _facts(tmp_path)
     planned = StringIO()
@@ -571,7 +571,7 @@ def test_bootstrap_refuses_an_existing_different_administrator(tmp_path, monkeyp
 def test_cutover_adds_a_new_exact_provider_tuple_to_an_already_bound_principal():
     from management.identity_cutover import apply_identity_provider_bindings, identity_cutover_disposition
 
-    user = get_user_model().objects.create_user(username="multi-provider-principal")
+    user = UserFactory(username="multi-provider-principal")
     principal = ensure_human_principal(user)
     _bind_bootstrap(principal, issuer="https://original.example", subject="original-subject")
     supplied = {user.pk: ("https://replacement.example", "replacement-subject")}

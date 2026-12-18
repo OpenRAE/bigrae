@@ -9,7 +9,6 @@ patching ``RangeInstance.objects`` / the engine call / the scenario loader.
 from datetime import timedelta
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from cms import services
@@ -17,13 +16,6 @@ from cms.exceptions import CMSError
 from cms.models import RangeInstance
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-range@example.com", email="cms-range@example.com")
 
 
 def _range_instance(user, *, range_id=None, scenario_id="basic", status="provisioning", agent=None, range_source=None):

@@ -87,9 +87,12 @@ describe("TerminalSlot", () => {
     expect(latestSocket().url).toContain("/ws/terminal/11111111-1111-1111-1111-111111111111/");
   });
 
-  it("identifies the device by name and private IP as text, not color", () => {
-    render(<TerminalSlot target={target({ name: "win-dc01", private_ip: "10.0.1.20" })} label="Pane" />);
+  it("identifies the device by name, role, and private IP as text, not color", () => {
+    render(
+      <TerminalSlot target={target({ name: "win-dc01", role: "attacker", private_ip: "10.0.1.20" })} label="Pane" />,
+    );
     expect(screen.getByText("win-dc01")).toBeInTheDocument();
+    expect(screen.getByText("Attacker")).toBeInTheDocument();
     expect(screen.getByText("10.0.1.20")).toBeInTheDocument();
     expect(screen.getByText("Connecting…")).toBeInTheDocument();
   });

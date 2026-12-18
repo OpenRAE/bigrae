@@ -12,7 +12,6 @@ unconfigured so dispatch is a no-op needing no boundary mock. The cyberscript
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from raes_contracts.planning import PlannedResource, ProvisioningPlan, RuntimeDomain
 
 from engine.models import RaesContentDeliveryBinding, Range
@@ -41,8 +40,6 @@ def _create_raes_range(**kwargs):
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
 
 def make_compiled_plan() -> dict:
     """Serialize a small real RAES ProvisioningPlan (1 network + 1 node)."""
@@ -67,11 +64,6 @@ def make_compiled_plan() -> dict:
     )
     plan = ProvisioningPlan(resources={network.address: network, node.address: node})
     return serialize_provisioning_plan(plan)
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="raes-range@example.com", email="raes-range@example.com")
 
 
 class TestCreateRaesRange:

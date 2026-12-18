@@ -102,9 +102,8 @@ new ADR or check.
 Runtime enforcement includes exact-image Job admission,
 installed IAM/Kubernetes readback, separate worker identities, and fenced
 inventory admission. Their behavioral tests complement the repository guards.
-The `layer-imports` check scans the separately built preparation worker.
-Separate helpers select candidates and extract imports.
-The ADR-031 shared-RAES-facade restriction remains in force. This keeps the worker check independently maintainable without changing its enforced boundary.
+The `shifter/packer/.importlinter` contract checks the separately built preparation worker.
+It keeps the ADR-031 shared-RAES-facade restriction in force.
 
 The [operator procedure](../ops/artifact-preparation.md) and
 [qualification record](https://github.com/OpenRAE/bigrae/blob/dev/shifter/packer/preparation/QUALIFICATION.md) describe
@@ -199,7 +198,7 @@ python3 scripts/adr_guard/adr_guard.py --all --level ci
 Select explicit check names with `--checks`:
 
 ```bash
-python3 scripts/adr_guard/adr_guard.py --checks layer-imports guardrail-docs --all
+python3 scripts/adr_guard/adr_guard.py --checks installed-apps-classified guardrail-docs --all
 ```
 
 Current mechanisms:
@@ -213,7 +212,9 @@ Current mechanisms:
   ADR-066 is the current customer/deployment decision.
   It retains only the named independent-authority, infrastructure-owner, fail-closed, and evidence rules.
   ADR-055 uses `accessibility-enforcement/v1` to pin the WCAG target, axe/Playwright tools, execution cadence, and coverage inventory.
-  It also pins the finding ratchet, manual-audit evidence, central waiver policy, and scanner security posture. These structural checks do not
+  It also pins the finding ratchet, manual-audit evidence, central waiver policy, and scanner security posture.
+  ADR-077 uses `performance-budget-enforcement/v1` to pin the Core Web Vitals targets, lab profile, sampling, tolerances, bundle accounting, cadence, evidence, and security posture.
+  These structural checks do not
   claim that runtime, cloud, browser, or audit evidence has run; those tests
   remain mandatory at their owning boundary.
 
@@ -729,12 +730,12 @@ Exceptions are explicit and time-bounded:
 ```json
 [
   {
-    "rule_id": "ADR-001-R1",
+    "rule_id": "ADR-005-R1",
     "owner": "platform",
     "reason": "Temporary migration window",
     "expires_on": "2026-06-30",
-    "checks": ["layer-imports"],
-    "paths": ["shifter/shifter_platform/ctf/*"]
+    "checks": ["cloud-factory-seam"],
+    "paths": ["shifter/shifter_platform/shared/cloud/gcp/*"]
   }
 ]
 ```
@@ -923,6 +924,15 @@ The maintainer accepted the complete stack and operating limits on 2026-12-11.
 The [design](../architecture/on-prem-deployment-design-3083.md) defines architecture, identity, security controls, data flows, and recovery.
 The [delivery plan](../architecture/on-prem-deployment-delivery-3083.md) records implementation boundaries and scoped supersession.
 
-This proposal adds no executable architecture check or active exception.
+ADR-075 itself adds no executable architecture check or active exception.
 Current AWS/GCP support and restricted application/Job policies remain unchanged.
-The future foundation implementation must document exact system privileges under ADR-006 and verify them through existing enforcement.
+The P02 foundation (#3094) adds ADR-006-R5 with exact system privileges and its admission tests.
+The [foundation explanation](../architecture/on-prem-platform-foundation.md) describes the controls.
+
+## Performance budget enforcement (ADR-077)
+
+[ADR-077](077-performance-budgets-use-a-playwright-lab-profile.md) records the performance budget decision for issue #717.
+Its `performance-budget-enforcement/v1` contract pins the measurement profile, sampling, tolerances, bundle accounting, and security boundaries.
+The `adr-registry` check validates that contract.
+The [design](../architecture/performance-budget-design-717.md) defines the architecture, data flows, and security analysis.
+ADR-077 adds no active exception.

@@ -14,9 +14,9 @@ import os
 
 import pytest
 from botocore.exceptions import ClientError
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory
 
 from .conftest import boto3_secrets, make_secrets_client
 
@@ -27,16 +27,9 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-rdp@example.com", email="engine-rdp@example.com")
-
 
 def _active_range(user, instance):
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=[instance]
     )
 
@@ -273,10 +266,10 @@ class TestGetRdpConnectionInfoMultiRange:
             "rdp_password_secret_arn": "arn:aws:secretsmanager:us-east-2:1:secret:ctf-victim-rdp",
         }
         # Two simultaneous active ranges for the same user.
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=[mc_instance]
         )
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=[ctf_instance]
         )
 
@@ -304,7 +297,7 @@ class TestGetRdpConnectionInfoMultiRange:
             "private_ip": "10.0.0.10",
             "rdp_password_secret_arn": "arn:aws:secretsmanager:us-east-2:1:secret:victim-rdp",
         }
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=[instance]
         )
         with pytest.raises(ValueError, match="not found in range"):
@@ -322,7 +315,7 @@ class TestGetRdpConnectionInfoMultiRange:
             "cloud_provider": "aws",
             "private_ip": "10.0.0.10",
         }
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING, provisioned_instances=[instance]
         )
         with pytest.raises(ValueError, match="not ready"):

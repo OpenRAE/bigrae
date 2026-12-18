@@ -242,3 +242,35 @@ def test_owner_shell_job_runs_before_activation_only_in_maintenance(tmp_path):
         )
         assert (result.returncode == 0) is admitted, result.stderr
         assert ran.exists() is admitted
+
+
+def test_web_start_builds_no_static_artifacts_at_runtime(tmp_path):
+    """The image builds messages and static files; the entrypoint only migrates and checks identity."""
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    calls = tmp_path / "calls.jsonl"
+    record = f"#!{sys.executable}\nimport json, sys\nopen({str(calls)!r}, 'a').write(json.dumps(sys.argv) + '\\n')\n"
+    for program in ("python", "gunicorn"):
+        (binary / program).write_text(record)
+        (binary / program).chmod(0o700)
+    result = subprocess.run(  # noqa: S603 -- fixed repository entrypoint with local synthetic process fixtures
+        ["/bin/bash", str(ENTRYPOINT)],
+        env={
+            "PATH": str(binary) + os.pathsep + os.defpath,
+            "CLOUD_PROVIDER": "aws",
+            "DB_HOST": "db.example.internal",
+            "DB_PORT": "5432",
+            "DB_NAME": "shifter",
+            "DB_USER": "shifter_admin",
+            "DB_PASSWORD": "synthetic-master-password",
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    argvs = [json.loads(line) for line in calls.read_text().splitlines()]
+    management = [argv[2] for argv in argvs if argv[1:2] == ["manage.py"]]
+    assert management == ["migrate", "identity_runtime_check"]
+    assert Path(argvs[-1][0]).name == "gunicorn"

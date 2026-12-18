@@ -137,11 +137,9 @@ cleanup() {
     log "FAILURE (exit ${rc}) - bounded container diagnostics"
     local c
     for c in $owned_ids; do
-      # Redact OIDC authorization-code-flow secrets that can surface in gunicorn
-      # request lines / IdP logs (auth code, state, nonce, tokens, session key,
-      # client secret) before emitting the bounded log tail (#988).
+      # Redact OIDC secrets before emitting the bounded log tail (#988).
       docker logs --tail 40 "$c" 2>&1 \
-        | sed -E 's/(code|state|nonce|access_token|id_token|sessionid|client_secret)=[^[:space:]&"]*/\1=REDACTED/g' \
+        | sed -E -f "$SCRIPT_DIR/redact.sed" \
         | sed "s/^/[$c] /" || true
     done
   fi
@@ -275,6 +273,46 @@ if ProviderBinding.objects.filter(issuer=os.environ["EXPECT_ISS"], subject=os.en
 '; then
     fail "OIDC login user already exists before login (cannot prove first-login provisioning)"
   fi
+}
+
+assert_compiled_catalogs() {
+  # ADR-016-R3: the image build compiles each message catalog, so no container
+  # compiles one at startup. Each .po catalog must have a compiled .mo file.
+  local container="$1"
+  if ! docker exec "$container" python -c '
+import sys
+from pathlib import Path
+catalogs = sorted(Path("/app/locale").rglob("*.po"))
+missing = [str(po) for po in catalogs if not po.with_suffix(".mo").is_file() or not po.with_suffix(".mo").stat().st_size]
+if not catalogs or missing:
+    sys.exit("no compiled catalog for " + (", ".join(missing) or "/app/locale"))
+'; then
+    fail "${container}: the image does not ship compiled message catalogs"
+  fi
+}
+
+check_worker_heartbeats() {
+  # Boot each worker in SMOKE_WORKER_SPECS and wait for its heartbeat file.
+  # A run that checks no worker fails: the worker coverage is part of the smoke.
+  local wname hbfile wcmd cname checked=0
+  while IFS='|' read -r wname hbfile wcmd; do
+    [[ -z "$wname" ]] && continue
+    cname="shifter-smoke-${wname}"
+    WORKER_CONTAINERS+=("$cname")
+    # wcmd is an intentional word-split command line, e.g.
+    # "python manage.py run_worker --queue cms --wait-time 1".
+    # shellcheck disable=SC2086
+    smoke_run -d --name "$cname" --network "$SMOKE_NETWORK" \
+      "${common_env[@]}" -e SKIP_MIGRATIONS=1 \
+      "$SMOKE_IMAGE" $wcmd >/dev/null
+    note "Waiting for ${wname} heartbeat ${hbfile}"
+    wait_for "$SMOKE_HEARTBEAT_TIMEOUT" "${wname} heartbeat ${hbfile}" \
+      docker exec "$cname" test -f "$hbfile"
+    assert_skipped_migrations "$cname"
+    note "${wname} heartbeat present"
+    checked=$((checked + 1))
+  done <<< "$SMOKE_WORKER_SPECS"
+  (( checked > 0 )) || fail "SMOKE_WORKER_SPECS lists no worker to check"
 }
 
 assert_oidc_user_provisioned() {
@@ -455,6 +493,19 @@ note "Readiness 200 OK"
 assert_skipped_migrations "$WEB"
 assert_home_writable "$WEB"
 note "HOME writable as the image's non-root user"
+# The same production export as the image build: frozen, with no dev groups.
+runtime_export="$FIXTURE_DIR/runtime-requirements.txt"
+uv export --project "${REPO_ROOT}/${SMOKE_CONTEXT}/shifter_platform" --frozen --no-dev --no-default-groups \
+  --no-emit-project --no-header --output-file "$runtime_export" >/dev/null \
+  || fail "could not export the production requirements from uv.lock"
+chmod 0644 "$runtime_export"
+smoke_run --rm -v "$SCRIPT_DIR:/smoke:ro" -v "$runtime_export:/smoke-export/requirements.txt:ro" \
+  --entrypoint python "$SMOKE_IMAGE" /smoke/runtime_dependencies.py \
+  --requirements /smoke-export/requirements.txt --profile portal \
+  || fail "the image runtime dependency set is wrong"
+note "Image carries only the production export, with the cloud SDKs"
+assert_compiled_catalogs "$WEB"
+note "Image ships the compiled message catalogs"
 
 log "Obtaining current catalog proof through a real native operator login"
 operator_session_file="$(mktemp)"
@@ -531,21 +582,6 @@ python3 "${SCRIPT_DIR}/page_smoke.py" \
   --paths "$SMOKE_PAGES"
 
 log "Booting worker / scheduler containers and asserting heartbeats"
-while IFS='|' read -r wname hbfile wcmd; do
-  [[ -z "$wname" ]] && continue
-  cname="shifter-smoke-${wname}"
-  WORKER_CONTAINERS+=("$cname")
-  # wcmd is an intentional word-split command line, e.g.
-  # "python manage.py run_worker --queue cms --wait-time 1".
-  # shellcheck disable=SC2086
-  smoke_run -d --name "$cname" --network "$SMOKE_NETWORK" \
-    "${common_env[@]}" -e SKIP_MIGRATIONS=1 \
-    "$SMOKE_IMAGE" $wcmd >/dev/null
-  note "Waiting for ${wname} heartbeat ${hbfile}"
-  wait_for "$SMOKE_HEARTBEAT_TIMEOUT" "${wname} heartbeat ${hbfile}" \
-    docker exec "$cname" test -f "$hbfile"
-  assert_skipped_migrations "$cname"
-  note "${wname} heartbeat present"
-done <<< "$SMOKE_WORKER_SPECS"
+check_worker_heartbeats
 
 log "Stack smoke PASSED: built image boots, /health 200, real OIDC login + first-login provisioning, websocket OPEN, worker heartbeats present"

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
 from pydantic import Field, model_validator
 
 from .contract import _ContractModel
-from .onprem_inventory import OnpremInventory, OnpremNetwork
+from .onprem_inventory import Address, Network, OnpremInventory, OnpremNetwork, _usable
 from .settings_gcp_deploy import GcpReleaseTrustSettings
 
 ONPREM_REFERENCE_PATTERN = (
@@ -15,6 +16,150 @@ ONPREM_REFERENCE_PATTERN = (
 )
 Reference = Annotated[str, Field(pattern="^(?:" + ONPREM_REFERENCE_PATTERN + ")$")]
 Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+_SLUG = r"^[a-z][a-z0-9-]{1,62}$"
+_KUBE_NAME = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+_DNS_HOSTNAME = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+DnsHostname = Annotated[str, Field(min_length=3, max_length=253, pattern=_DNS_HOSTNAME)]
+_FORBIDDEN_JWT_AUDIENCES = frozenset(
+    {
+        "api",
+        "kubernetes.default",
+        "kubernetes.default.svc",
+        "kubernetes.default.svc.cluster.local",
+        "https://kubernetes.default",
+        "https://kubernetes.default.svc",
+        "https://kubernetes.default.svc.cluster.local",
+    }
+)
+_FORBIDDEN_WORKLOAD_NAMESPACES = frozenset(
+    {
+        "default",
+        "kube-node-lease",
+        "kube-public",
+        "kube-system",
+        "bigrae-system",
+        "bigrae-openbao",
+        "bigrae-foundation-canonical",
+    }
+)
+
+
+class FoundationSettings(_ContractModel):
+    """Bounded host access and infrastructure destinations, without credentials."""
+
+    operator_user: str = Field(pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
+    operator_cidrs: list[Network] = Field(min_length=1, max_length=16)
+    dns_servers: list[Address] = Field(min_length=1, max_length=4)
+    time_servers: list[Address] = Field(min_length=1, max_length=4)
+    mtu: int = Field(strict=True, ge=1280, le=9000)
+
+    @model_validator(mode="after")
+    def bounded_operator(self) -> FoundationSettings:
+        """Require a non-root account and explicitly bounded management sources."""
+        if self.operator_user == "root" or any(network.prefixlen < 8 for network in self.operator_cidrs):
+            raise ValueError("foundation requires a non-root operator and bounded management sources")
+        return self
+
+
+class OpenbaoPkiRole(_ContractModel):
+    """Exact SAN and key-usage bounds for one internal PKI certificate duty."""
+
+    name: Annotated[str, Field(pattern=_SLUG)]
+    allowed_dns_names: list[DnsHostname] = Field(min_length=1, max_length=16)
+    allowed_ip_sans: list[Address] = Field(default_factory=list, max_length=16)
+    server_flag: bool = Field(default=True, strict=True)
+    client_flag: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def require_usage_and_unique_sans(self) -> OpenbaoPkiRole:
+        """Require at least one TLS key usage and distinct declared SANs."""
+        if not self.server_flag and not self.client_flag:
+            raise ValueError("PKI role requires server or client key usage")
+        if len(set(self.allowed_dns_names)) != len(self.allowed_dns_names) or len(set(self.allowed_ip_sans)) != len(
+            self.allowed_ip_sans
+        ):
+            raise ValueError("PKI role SAN declarations must be distinct")
+        return self
+
+
+class OpenbaoPkiSettings(_ContractModel):
+    """Installation intermediate parameters beneath the external offline root."""
+
+    intermediate_common_name: str = Field(min_length=3, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]*$")
+    intermediate_ttl_hours: int = Field(strict=True, ge=168, le=87600)
+    leaf_ttl_hours: int = Field(strict=True, ge=1, le=2160)
+    leaf_max_ttl_hours: int = Field(strict=True, ge=1, le=4320)
+    renew_before_hours: int = Field(strict=True, ge=1, le=720)
+    overlap_hours: int = Field(strict=True, ge=1, le=720)
+    roles: list[OpenbaoPkiRole] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def ordered_lifetimes_and_unique_roles(self) -> OpenbaoPkiSettings:
+        """Keep leaf lifetimes below the intermediate and overlap inside lead time."""
+        if not (
+            self.overlap_hours <= self.renew_before_hours < self.leaf_ttl_hours <= self.leaf_max_ttl_hours
+            and self.leaf_max_ttl_hours < self.intermediate_ttl_hours
+        ):
+            raise ValueError("PKI overlap, renewal lead, leaf TTL, max TTL, and intermediate TTL must be ordered")
+        names = [role.name for role in self.roles]
+        if len(set(names)) != len(names):
+            raise ValueError("PKI role names must be distinct")
+        return self
+
+
+class OpenbaoJwtRole(_ContractModel):
+    """Exact Kubernetes service-account binding and duty-scoped OpenBao grants."""
+
+    name: Annotated[str, Field(pattern=_SLUG)]
+    namespace: Annotated[str, Field(pattern=_KUBE_NAME)]
+    service_account: Annotated[str, Field(pattern=_KUBE_NAME)]
+    kv_read_duties: list[Annotated[str, Field(pattern=_SLUG)]] = Field(default_factory=list, max_length=16)
+    pki_issue_roles: list[Annotated[str, Field(pattern=_SLUG)]] = Field(default_factory=list, max_length=16)
+
+    @model_validator(mode="after")
+    def narrow_workload_identity(self) -> OpenbaoJwtRole:
+        """Refuse reserved operator names, default accounts, system namespaces, and empty grants."""
+        if self.name == "foundation-operator":
+            raise ValueError("foundation-operator is reserved for operator administration")
+        if self.service_account == "default" or self.namespace in _FORBIDDEN_WORKLOAD_NAMESPACES:
+            raise ValueError("workload JWT roles require a dedicated service account outside system namespaces")
+        if not self.kv_read_duties and not self.pki_issue_roles:
+            raise ValueError("workload JWT role requires at least one KV read duty or PKI issue role")
+        if len(set(self.kv_read_duties)) != len(self.kv_read_duties) or len(set(self.pki_issue_roles)) != len(
+            self.pki_issue_roles
+        ):
+            raise ValueError("workload JWT role grants must not repeat duties")
+        return self
+
+
+class OpenbaoSettings(_ContractModel):
+    """Typed P04 OpenBao capacity, JWT authentication, KV version, and PKI bounds."""
+
+    data_size_gib: int = Field(strict=True, ge=4, le=1024)
+    audit_size_gib: int = Field(strict=True, ge=2, le=1024)
+    jwt_audience: str = Field(pattern=r"^[a-z0-9][a-z0-9._:/-]{2,127}$")
+    token_ttl_seconds: int = Field(strict=True, ge=60, le=3600)
+    token_max_ttl_seconds: int = Field(strict=True, ge=120, le=14400)
+    kv_max_versions: int = Field(strict=True, ge=2, le=16)
+    pki: OpenbaoPkiSettings
+    jwt_roles: list[OpenbaoJwtRole] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def consistent_roles_and_lifetimes(self) -> OpenbaoSettings:
+        """Reject Kubernetes API audiences, inverted TTLs, and undeclared or duplicate role bindings."""
+        normalized_audience = self.jwt_audience.rstrip("/")
+        if normalized_audience in _FORBIDDEN_JWT_AUDIENCES or "kubernetes.default.svc" in normalized_audience:
+            raise ValueError("OpenBao JWT audience must be distinct from Kubernetes API audiences")
+        if self.token_max_ttl_seconds < self.token_ttl_seconds:
+            raise ValueError("OpenBao token max TTL must be at least token TTL")
+        names = [role.name for role in self.jwt_roles]
+        subjects = [(role.namespace, role.service_account) for role in self.jwt_roles]
+        if len(set(names)) != len(names) or len(set(subjects)) != len(subjects):
+            raise ValueError("OpenBao JWT role names and workload subjects must be distinct")
+        declared_pki = {role.name for role in self.pki.roles}
+        if any(pki_role not in declared_pki for role in self.jwt_roles for pki_role in role.pki_issue_roles):
+            raise ValueError("OpenBao JWT role references an undeclared PKI role")
+        return self
 
 
 class OnpremSettings(_ContractModel):
@@ -25,10 +170,58 @@ class OnpremSettings(_ContractModel):
     ca_bundle_ref: Reference
     release_manifest_digest: Digest
     release_trust: GcpReleaseTrustSettings
+    foundation: FoundationSettings | None = None
+    openbao: OpenbaoSettings | None = None
 
     @model_validator(mode="after")
     def management_membership(self) -> OnpremSettings:
         """Require each host endpoint to belong to the management segment."""
         if not all(self.network.admits_management(host.management_address) for host in self.inventory.hosts()):
             raise ValueError("host management addresses must be usable management-segment addresses")
+        bindings = [host.platform_address for host in self.inventory.platform_hosts]
+        assigned = [address for address in bindings if address is not None]
+        if len(set(assigned)) != len(assigned) or any(
+            not _usable(address, self.network.platform_cidr) or address == self.network.platform_vip
+            for address in assigned
+        ):
+            raise ValueError("platform addresses must be distinct usable platform addresses excluding the VIP")
+        if self.openbao is not None and self.foundation is None:
+            raise ValueError("OpenBao settings require explicit foundation bindings")
+        if self.foundation is not None:
+            self._foundation_bindings(bindings)
+        if self.openbao is not None:
+            self._openbao_network_bindings()
         return self
+
+    def _openbao_network_bindings(self) -> None:
+        """Admit PKI IP SANs only on trusted management, platform, or Service segments."""
+        openbao = self.openbao
+        assert openbao is not None
+        trusted = (self.network.management_cidr, self.network.platform_cidr, self.network.service_cidr)
+        for role in openbao.pki.roles:
+            if any(not any(_usable(ip, segment) for segment in trusted) for ip in role.allowed_ip_sans):
+                raise ValueError("OpenBao PKI IP SANs must belong to trusted management, platform, or service networks")
+
+    def _foundation_bindings(self, bindings: list[object]) -> None:
+        """Validate complete bindings and exclude participant-controlled destinations."""
+        foundation = self.foundation
+        assert foundation is not None
+        if self.network.service_cidr.num_addresses < 16 or self.network.pod_cidr.num_addresses < 1024:
+            raise ValueError("foundation networks must fit cluster DNS and three default node Pod allocations")
+        if any(address is None for address in bindings) or any(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", host.name) is None
+            for host in self.inventory.platform_hosts
+        ):
+            raise ValueError("foundation requires three platform bindings and Kubernetes-compatible node names")
+        denied = (
+            self.network.participant_cidr,
+            self.network.range_transit_cidr,
+            self.network.pod_cidr,
+            self.network.service_cidr,
+        )
+        if any(source.overlaps(segment) for source in foundation.operator_cidrs for segment in denied):
+            raise ValueError("operator sources cannot overlap workload or participant segments")
+        endpoints = [*foundation.dns_servers, *foundation.time_servers]
+        trusted = (self.network.management_cidr, self.network.platform_cidr)
+        if any(not any(_usable(address, segment) for segment in trusted) for address in endpoints):
+            raise ValueError("DNS and time endpoints must be usable trusted infrastructure addresses")

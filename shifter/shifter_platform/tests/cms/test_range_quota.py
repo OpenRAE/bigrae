@@ -10,7 +10,6 @@ proven in ``test_range_quota_concurrency_postgres``.
 from __future__ import annotations
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from cms.exceptions import WorkspaceLaunchQuotaExceeded
 from cms.handlers.range_events import apply_range_status
@@ -29,13 +28,6 @@ from workspaces.models import (
 )
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-quota@example.com", email="cms-quota@example.com")
 
 
 def _workspace_id(user):

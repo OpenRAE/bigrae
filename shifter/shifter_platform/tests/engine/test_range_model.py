@@ -7,9 +7,9 @@ provider-specific JSON DB lookup and is correct for N concurrent ranges.
 """
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -18,27 +18,9 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(
-        username="engine-range-model@example.com",
-        email="engine-range-model@example.com",
-    )
-
-
-@pytest.fixture
-def other_user(db):
-    return User.objects.create_user(
-        username="engine-range-model-other@example.com",
-        email="engine-range-model-other@example.com",
-    )
-
 
 def _make_range(user, instances, *, status=Range.Status.READY):
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         user=user,
         status=status,

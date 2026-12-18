@@ -292,15 +292,23 @@ class TestDockerfileNonRootUser:
         assert len(re.findall(r"\bcurl -", instructions)) == 1
 
     def test_builds_terraform_from_the_verified_release_commit(self):
-        """Terraform comes from its tagged commit with a fixed Go toolchain (CVE-2026-97054)
-        and github.com/klauspost/compress 1.20.2 (CVE-2026-116591)."""
+        """Terraform comes from its tagged commit with a fixed Go toolchain (CVE-2026-97054,
+        CVE-2026-97044), github.com/klauspost/compress 1.20.2 (CVE-2026-116591), and
+        golang.org/x/net 0.64.0 (CVE-2026-97044)."""
         content = _read_dockerfile()
         assert "AS terraform-source" in content
+        assert "# base image: golang:1.27.5-trixie" in content
         assert "ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2" in content
+        assert "ARG GOLANG_X_NET_VERSION=v0.64.0" in content
+        assert '-require="golang.org/x/net@${GOLANG_X_NET_VERSION}"' in content
         # Lock-enforced override: pin go.mod, record the checksum-database hash in
         # go.sum, then build with the default read-only module mode (docker:S8545).
         assert 'go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}"' in content
         assert "go mod download github.com/klauspost/compress" in content
+        # Go 1.27.5 and golang.org/x/net 0.64.0 fix CVE-2026-97044.
+        assert "# base image: golang:1.27.5-trixie" in content
+        assert "ARG GOLANG_X_NET_VERSION=v0.64.0" in content
+        assert '-require="golang.org/x/net@${GOLANG_X_NET_VERSION}"' in content
         assert "go get " not in content
         assert "go mod tidy" not in content
         assert "-mod=mod" not in content

@@ -13,13 +13,10 @@ each case seeds an engine ``Range`` and asserts what the selector returns.
 from datetime import timedelta
 from uuid import uuid4
 
-import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from cms.services import get_range_target_instances
-
-User = get_user_model()
+from tests.factories import EngineRangeFactory
 
 _ATTACKER = {
     "name": "single-seat-lab",
@@ -46,11 +43,6 @@ _DC = {
     "private_ip": "10.1.2.30",
     "uuid": "bbbb",
 }
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="queries@example.com", email="queries@example.com")
 
 
 def _ready_range(user, provisioned_instances, *, workspace_id=None, range_source=None):
@@ -84,7 +76,7 @@ def _ready_range(user, provisioned_instances, *, workspace_id=None, range_source
         status=ResourceStatus.READY.value,
         range_source=range_source,
     )
-    engine_range = EngineRange.objects.create(
+    engine_range = EngineRangeFactory(
         workspace_id=workspace_id,
         user=user,
         request=engine_request,

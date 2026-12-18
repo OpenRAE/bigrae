@@ -48,16 +48,6 @@ def _snapshots_url(request_id) -> str:
 
 
 @pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="raes-mc@example.com", email="raes-mc@example.com")
-
-
-@pytest.fixture
-def other_user(django_user_model):
-    return django_user_model.objects.create_user(username="raes-other@example.com", email="raes-other@example.com")
-
-
-@pytest.fixture
 def client(live_session_credential):
     client = APIClient()
     authenticate = client.force_authenticate

@@ -9,9 +9,9 @@ must never be handed to a participant.
 """
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory
 
 from .conftest import SSH_KEY_PEM, boto3_secrets, make_secrets_client
 
@@ -19,16 +19,10 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
 
 #: The reserved guest login the RAES provisioner injects for its own management
 #: reachability (``realization.gcp.plan._DEFAULT_SSH_USERNAME``). It is never brokered.
 _MANAGEMENT_USER = "raes"
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="range-1710@example.com", email="range-1710@example.com")
 
 
 def _raes_instance(uuid, os_type, ip, channels, usernames, *, rdp_secret=None):
@@ -51,7 +45,7 @@ def _raes_instance(uuid, os_type, ip, channels, usernames, *, rdp_secret=None):
 
 
 def _range(user, instances, *, status=Range.Status.READY) -> Range:
-    return Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=instances)
+    return EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=instances)
 
 
 class TestPerChannelLogin:

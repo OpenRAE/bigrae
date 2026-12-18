@@ -93,7 +93,7 @@ DEFAULT_CONTRACT = {
             "reason": "guard tooling scaffolding",
             "paths": [
                 "scripts/quality_ownership/**",
-                "scripts/check_layer_imports/**",
+                ".importlinter",
             ],
         },
     ],
@@ -125,14 +125,13 @@ def synthetic_workflow(contract_dict: dict) -> str:
     return yaml.safe_dump({"name": "Quality", "on": "workflow_call", "jobs": jobs})
 
 
-def _classification_yaml(cls: dict) -> str:
-    """Render layer_imports.yaml in the exact 2-space/4-space shape the
-    adr_guard hand-rolled classification reader (_iter_yaml_section) expects."""
-    lines = ["classification:"]
-    for bucket, packages in cls["classification"].items():
-        lines.append(f"  {bucket}:")
-        for pkg in packages:
-            lines.append(f"    - {pkg}")
+def _layer_policy(cls: dict) -> str:
+    """Render an .importlinter policy whose root packages match its layer classification."""
+    roles = cls["classification"]
+    packages = [package for role_packages in roles.values() for package in role_packages]
+    lines = ["[importlinter]", "root_packages =", *(f"    {package}" for package in packages), "", "[shifter_layers]"]
+    for role, role_packages in roles.items():
+        lines += [f"{role} =", *(f"    {package}" for package in role_packages)]
     return "\n".join(lines) + "\n"
 
 
@@ -162,10 +161,8 @@ def write_repo(
         encoding="utf-8",
     )
 
-    cli = root / "scripts" / "check_layer_imports"
-    cli.mkdir(parents=True, exist_ok=True)
-    (cli / "layer_imports.yaml").write_text(
-        _classification_yaml(classification if classification is not None else DEFAULT_CLASSIFICATION),
+    (root / ".importlinter").write_text(
+        _layer_policy(classification if classification is not None else DEFAULT_CLASSIFICATION),
         encoding="utf-8",
     )
 
@@ -332,7 +329,7 @@ class EstateReconciliationTests(unittest.TestCase):
             ".github/workflows/_quality.yml",
             ".github/quality-path-filters.yaml",
             "scripts/quality_ownership/contract.py",
-            "scripts/check_layer_imports/layer_imports.yaml",
+            ".importlinter",
         ]
         self.assertEqual(C.estate_violations(contract, tracked), [])
 
@@ -579,6 +576,80 @@ class QualityOwnershipCheckTests(unittest.TestCase):
                 msg=messages(run_check(root)),
             )
 
+    def test_continue_on_error_step_cannot_own_responsibility(self):
+        # A step that cannot fail makes its job pass with the check skipped (#2877).
+        data = json.loads(json.dumps(DEFAULT_CONTRACT))
+        data["quality_units"][0]["responsibilities"]["test"] = ["flaky-tests"]
+        wf = yaml.safe_load(synthetic_workflow(data))
+        wf["jobs"]["flaky-tests"]["steps"] = [
+            {"name": "Set up", "run": "true"},
+            {"name": "Run the suite", "run": "false", "continue-on-error": True},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_repo(root, contract=data, workflow=yaml.safe_dump(wf))
+            violations = run_check(root)
+            self.assertTrue(
+                any("flaky-tests" in v.message and "continue-on-error step" in v.message for v in violations),
+                msg=messages(violations),
+            )
+
+    def _callee_repo(self, root: Path, callee: str | None, *, uses: str = "./.github/workflows/_lint.yml") -> None:
+        """Write a repo whose alpha lint job calls a reusable workflow."""
+        wf = yaml.safe_load(synthetic_workflow(DEFAULT_CONTRACT))
+        wf["jobs"]["alpha-lint"]["uses"] = uses
+        write_repo(root, workflow=yaml.safe_dump(wf))
+        if callee is not None:
+            (root / ".github" / "workflows" / "_lint.yml").write_text(callee, encoding="utf-8")
+
+    def _alpha_lint_violations(self, root: Path) -> list:
+        return [v for v in run_check(root) if v.path.endswith("#alpha:lint")]
+
+    def test_job_calling_valid_reusable_workflow_owns_responsibility(self):
+        callee = yaml.safe_dump(
+            {"on": {"workflow_call": {}}, "jobs": {"lint": {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}}}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._callee_repo(root, callee)
+            self.assertEqual(run_check(root), [], msg=messages(run_check(root)))
+
+    def test_job_calling_missing_reusable_workflow_cannot_own_responsibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._callee_repo(root, None)
+            hits = self._alpha_lint_violations(root)
+            self.assertTrue(any("missing reusable workflow" in v.message for v in hits), msg=messages(hits))
+
+    def test_job_calling_remote_reusable_workflow_cannot_own_responsibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._callee_repo(root, None, uses="example/repo/.github/workflows/lint.yml@v1")
+            hits = self._alpha_lint_violations(root)
+            self.assertTrue(any("non-local reusable workflow" in v.message for v in hits), msg=messages(hits))
+
+    def test_job_calling_non_reusable_workflow_cannot_own_responsibility(self):
+        callee = yaml.safe_dump(
+            {"on": {"push": {}}, "jobs": {"lint": {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}}}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._callee_repo(root, callee)
+            hits = self._alpha_lint_violations(root)
+            self.assertTrue(any("non-reusable workflow" in v.message for v in hits), msg=messages(hits))
+
+    def test_reusable_workflow_soft_fail_cannot_own_responsibility(self):
+        for soft_job in (
+            {"runs-on": "ubuntu-latest", "continue-on-error": True, "steps": [{"run": "true"}]},
+            {"runs-on": "ubuntu-latest", "steps": [{"run": "true", "continue-on-error": True}]},
+        ):
+            callee = yaml.safe_dump({"on": {"workflow_call": {}}, "jobs": {"lint": soft_job}})
+            with self.subTest(soft_job=soft_job), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._callee_repo(root, callee)
+                hits = self._alpha_lint_violations(root)
+                self.assertTrue(any("continue-on-error" in v.message for v in hits), msg=messages(hits))
+
     def test_new_first_party_package_without_ownership_flagged(self):
         cls = {
             "classification": {
@@ -644,6 +715,7 @@ class QualityOwnershipCheckTests(unittest.TestCase):
                 msg=messages(run_check(root)),
             )
 
+
 # --------------------------------------------------------------------------- #
 # Real repository: the shipped contract is conformant once exceptions apply
 # --------------------------------------------------------------------------- #
@@ -665,17 +737,21 @@ class RealRepositoryTests(unittest.TestCase):
             "handle_sd_replacement",
             "assert_portal_inspection",
         ):
-            self.assertEqual(
-                [ref.job for ref in units[unit_id].responsibilities["security"]],
-                ["deployment-utilities-sast"],
-            )
+            job = unit_id.replace("_", "-") + "-sast"
+            self.assertEqual([ref.job for ref in units[unit_id].responsibilities["security"]], [job])
 
-        workflow = yaml.safe_load(
-            (_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8")
-        )
-        security_job = workflow["jobs"]["deployment-utilities-sast"]
-        self.assertIn("bandit==1.9.4", str(security_job))
-        self.assertIn("bandit -q -ll -r", str(security_job))
+            workflow = yaml.safe_load(
+                (_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8")
+            )
+            security_job = workflow["jobs"][job]
+            self.assertEqual(security_job["uses"], "./.github/workflows/_python-sast.yml")
+            self.assertEqual(security_job["with"], {"directory": f"scripts/{unit_id}"})
+            pyproject = (_REPO_ROOT / "scripts" / unit_id / "pyproject.toml").read_text(encoding="utf-8")
+            self.assertIn("[tool.bandit]", pyproject)
+
+        callee = (_REPO_ROOT / ".github" / "workflows" / "_python-sast.yml").read_text(encoding="utf-8")
+        self.assertIn("bandit[toml]==1.9.4", callee)
+        self.assertIn("bandit -c pyproject.toml -r .", callee)
 
     def test_root_dockerignore_routes_to_portal_context_checks(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
@@ -683,9 +759,7 @@ class RealRepositoryTests(unittest.TestCase):
         self.assertEqual(outputs.get("portal_image_context"), "true")
         self.assertEqual(outputs.get("container_images"), "false")
 
-        workflow = yaml.safe_load(
-            (_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8")
-        )
+        workflow = yaml.safe_load((_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]
         self.assertTrue(ADR_GUARD._quality_job_reachable(jobs, "container-images-lint-security", outputs))
         self.assertTrue(ADR_GUARD._quality_job_reachable(jobs, "stack-smoke", outputs))
@@ -696,15 +770,32 @@ class RealRepositoryTests(unittest.TestCase):
 
     def test_mcp_workspace_root_files_select_the_mcp_lint_and_test_jobs(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
-        workflow = yaml.safe_load(
-            (_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8")
-        )
+        workflow = yaml.safe_load((_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8"))
         for path in ("mcp/package-lock.json", "mcp/eslint.config.js", "mcp/shared/aws-helpers.js"):
             outputs = C.compute_outputs(contract, [path])
             self.assertEqual(outputs.get("mcp"), "true", path)
             self.assertEqual(outputs.get("run_sonar"), "true", path)
             for job in ("mcp-lint", "mcp-tests"):
                 self.assertTrue(ADR_GUARD._quality_job_reachable(workflow["jobs"], job, outputs), f"{job} for {path}")
+
+    def test_infrastructure_inputs_select_their_owning_checks(self):
+        """#2877 review cycle 4: each infrastructure input reaches the check that owns its contract."""
+        contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
+        workflow = (_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8")
+        jobs = yaml.safe_load(workflow)["jobs"]
+        policy = "platform/charts/shifter/templates/validatingadmissionpolicy-provisioner-jobs.yaml"
+        cases = {
+            policy: ["admission-apiserver"],
+            "shifter/shifter_platform/docker-compose.yml": ["container-images-lint-security"],
+            "scripts/smoke-test-gcp.sh": ["gcp-scripts-tests"],
+            "scripts/stack-smoke/runtime_dependencies.py": ["gcp-deployer-image", "stack-smoke-lint-security"],
+        }
+        for path, expected in cases.items():
+            outputs = C.compute_outputs(contract, [path])
+            self.assertEqual(outputs["run_all"], "false", path)
+            for job in expected:
+                with self.subTest(path=path, job=job):
+                    self.assertTrue(ADR_GUARD._quality_job_reachable(jobs, job, outputs))
 
     def test_root_ruff_config_selects_the_full_matrix(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")

@@ -6,10 +6,10 @@ skipping instances without a uuid or a resolvable IP. No ORM mocking.
 """
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
 from engine.services import get_instance_ips_by_uuid
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -18,16 +18,9 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-ips@example.com", email="engine-ips@example.com")
-
 
 def _range(user, instances):
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=instances
     )
 

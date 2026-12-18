@@ -22,11 +22,6 @@ GUACAMOLE_RDP_URL = "/api/v1/mission-control/guacamole/rdp-url/"
 
 
 @pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="mc-token@example.com", email="mc-token@example.com")
-
-
-@pytest.fixture
 def client():
     return APIClient()
 

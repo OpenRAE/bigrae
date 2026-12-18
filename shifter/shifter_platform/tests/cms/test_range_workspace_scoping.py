@@ -22,11 +22,6 @@ from workspaces.models import Organization, Workspace
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="ws-scope@e.com", email="ws-scope@e.com")
-
-
 def _set_scope(range_instance, workspace_id: int) -> None:
     """Move all three ownership projections onto ``workspace_id`` for test setup."""
     range_instance.workspace_id = workspace_id
