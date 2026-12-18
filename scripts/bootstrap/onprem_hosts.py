@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Mapping
 from ipaddress import IPv4Address
+from typing import NoReturn
 
 from installation.onprem_inventory import PlatformHost
 from installation.settings_onprem import OnpremSettings
@@ -44,16 +45,112 @@ def _encrypted(chains: object) -> bool:
     )
 
 
-def _verify_data_disk(host: PlatformHost, observed: Mapping[str, object]) -> None:
-    """Require exactly one unused, unformatted whole disk with the reserved serial."""
+def _raise_invalid_data_disk() -> NoReturn:
+    """Refuse a missing, ambiguous, or modified reserved platform data disk."""
+    raise DeploymentInputError("reserved platform data disk is missing, ambiguous, or in use")
+
+
+def _valid_crypt_leaves(nodes: object, *, require_active: bool = False) -> bool:
+    """Verify at most one unmounted leaf dm-crypt child (or exactly one when active)."""
+    if not isinstance(nodes, list):
+        return False
+    expected_len = len(nodes) == 1 if require_active else len(nodes) <= 1
+    return expected_len and all(
+        isinstance(child, dict)
+        and child.get("type") == "crypt"
+        and child.get("mountpoints") == []
+        and not child.get("children")
+        for child in nodes
+    )
+
+
+def _is_ceph_lvm_luks_child(children: object, *, require_active: bool) -> bool:
+    """Verify a single unmounted Ceph LVM logical volume backed by LUKS dm-crypt."""
+    if not isinstance(children, list) or len(children) != 1 or not isinstance(children[0], dict):
+        return False
+    lv = children[0]
+    lv_identity_ok = lv.get("type") == "lvm" and str(lv.get("name", "")).startswith("ceph--")
+    lv_crypto_ok = lv.get("fstype") == "crypto_LUKS" and lv.get("mountpoints") == []
+    return lv_identity_ok and lv_crypto_ok and _valid_crypt_leaves(lv.get("children"), require_active=require_active)
+
+
+def is_ceph_luks_osd_disk(disk: Mapping[str, object], *, require_active: bool = False) -> bool:
+    """Verify an unmounted whole disk backed by raw LUKS dm-crypt or Ceph LVM LUKS dm-crypt."""
+    luks_uuid = disk.get("luks_uuid")
+    if disk.get("type") != "disk" or disk.get("mountpoints") != [] or not isinstance(luks_uuid, str) or not luks_uuid:
+        return False
+    children = disk.get("children")
+    fstype = disk.get("fstype")
+    result = False
+    if fstype == "crypto_LUKS":
+        result = _valid_crypt_leaves(children, require_active=require_active)
+    elif fstype == "LVM2_member":
+        result = _is_ceph_lvm_luks_child(children, require_active=require_active)
+    return result
+
+
+def _retained_ceph_disk_matches(
+    host: PlatformHost,
+    disk: Mapping[str, object],
+    observed: Mapping[str, object],
+    retained: Mapping[str, object],
+    installation_id: str,
+) -> bool:
+    """Admit a LUKS-encrypted Ceph OSD disk only when it matches retained custody and carries no host mount."""
+    boot_serials = observed.get("boot_serials")
+    return (
+        retained.get("installation_id") == installation_id
+        and retained.get("hardware_id") == host.hardware_id
+        and retained.get("data_disk_serial") == host.data_disk_serial
+        and isinstance(boot_serials, list)
+        and host.data_disk_serial not in boot_serials
+        and disk.get("luks_uuid") == retained.get("luks_uuid")
+        and is_ceph_luks_osd_disk(disk)
+    )
+
+
+def _in_progress_ceph_disk_matches(
+    host: PlatformHost,
+    disk: Mapping[str, object],
+    observed: Mapping[str, object],
+    installation_id: str,
+) -> bool:
+    """Admit an unmounted LUKS OSD disk when resuming an interrupted confirmed storage bootstrap."""
+    boot_serials = observed.get("boot_serials")
+    return (
+        observed.get("owner") == {"installation_id": installation_id, "hardware_id": host.hardware_id}
+        and isinstance(boot_serials, list)
+        and host.data_disk_serial not in boot_serials
+        and is_ceph_luks_osd_disk(disk)
+    )
+
+
+def _verify_data_disk(
+    host: PlatformHost,
+    observed: Mapping[str, object],
+    *,
+    installation_id: str = "",
+    retained_disk: Mapping[str, object] | None = None,
+    allow_confirmed_luks_resume: bool = False,
+) -> None:
+    """Require one unused raw whole disk, or the exact retained LUKS-encrypted Ceph OSD disk."""
     disks = observed.get("disks")
     matches = (
         [disk for disk in disks if isinstance(disk, dict) and disk.get("serial") == host.data_disk_serial]
         if isinstance(disks, list)
         else []
     )
-    if len(matches) != 1 or any(
-        matches[0].get(key) != value
+    if len(matches) != 1:
+        _raise_invalid_data_disk()
+    disk = matches[0]
+    if retained_disk is not None:
+        if _retained_ceph_disk_matches(host, disk, observed, retained_disk, installation_id):
+            return
+        _raise_invalid_data_disk()
+    if allow_confirmed_luks_resume and _in_progress_ceph_disk_matches(host, disk, observed, installation_id):
+        return
+    if any(
+        disk.get(key) != value
         for key, value in (
             ("type", "disk"),
             ("fstype", None),
@@ -62,7 +159,7 @@ def _verify_data_disk(host: PlatformHost, observed: Mapping[str, object]) -> Non
             ("signatures", []),
         )
     ):
-        raise DeploymentInputError("reserved platform data disk is missing, ambiguous, or in use")
+        _raise_invalid_data_disk()
 
 
 def _verify_identity(host: PlatformHost, observed: Mapping[str, object]) -> None:
@@ -95,7 +192,17 @@ def _verify_prerequisites(observed: Mapping[str, object]) -> None:
         raise DeploymentInputError("platform host prerequisites or synchronized time are unavailable")
 
 
-def _verify_encryption(observed: Mapping[str, object]) -> None:
+_KUBELET_CSI_PREFIXES = ("/var/lib/kubelet/plugins/", "/var/lib/kubelet/pods/")
+
+
+def _is_allowed_kubelet_rbd_mount(target: object, chains: object, *, allow_kubelet_rbd: bool) -> bool:
+    """Admit kubelet CSI RBD mounts only when storage RBD mount allowance is enabled."""
+    if not allow_kubelet_rbd or not isinstance(target, str):
+        return False
+    return target.startswith(_KUBELET_CSI_PREFIXES) and chains == [["rbd"]]
+
+
+def _verify_encryption(observed: Mapping[str, object], *, allow_kubelet_rbd: bool = False) -> None:
     """Require LUKS backing for every sensitive path, every nested mount, and all swap."""
     paths = observed.get("sensitive_paths")
     swap = observed.get("swap_paths")
@@ -106,8 +213,13 @@ def _verify_encryption(observed: Mapping[str, object]) -> None:
         and isinstance(swap, list)
         and isinstance(nested, dict)
     )
-    if not complete or not all(_encrypted(value) for value in [*paths.values(), *swap, *nested.values()]):
+    if not complete or not all(_encrypted(value) for value in [*paths.values(), *swap]):
         raise DeploymentInputError("persistent sensitive host paths or swap lack verified LUKS backing")
+    for target, chains in nested.items():
+        if _is_allowed_kubelet_rbd_mount(target, chains, allow_kubelet_rbd=allow_kubelet_rbd):
+            continue
+        if not _encrypted(chains):
+            raise DeploymentInputError("persistent sensitive host paths or swap lack verified LUKS backing")
 
 
 def _verify_platform_interface(host: PlatformHost, observed: Mapping[str, object], mtu: int) -> None:
@@ -148,15 +260,24 @@ def verify_host(
     *,
     installation_id: str,
     mtu: int,
+    retained_disks: Mapping[str, Mapping[str, object]] | None = None,
+    allow_confirmed_luks_resume: bool = False,
     require_unused_data_disk: bool = True,
 ) -> None:
     """Fail with value-free errors; observations never authorize formatting."""
     _verify_identity(host, observed)
     _verify_rke2_inputs(observed)
     _verify_prerequisites(observed)
-    _verify_encryption(observed)
+    retained = (retained_disks or {}).get(host.name)
     if require_unused_data_disk:
-        _verify_data_disk(host, observed)
+        _verify_data_disk(
+            host,
+            observed,
+            installation_id=installation_id,
+            retained_disk=retained,
+            allow_confirmed_luks_resume=allow_confirmed_luks_resume,
+        )
+    _verify_encryption(observed, allow_kubelet_rbd=(retained is not None or not require_unused_data_disk))
     _verify_platform_interface(host, observed, mtu)
     _verify_ownership(host, observed, installation_id)
     _verify_machine_id(observed)
@@ -167,6 +288,8 @@ def verify_all_hosts(
     observations: Mapping[str, Mapping[str, object]],
     *,
     installation_id: str,
+    retained_disks: Mapping[str, Mapping[str, object]] | None = None,
+    allow_confirmed_luks_resume: bool = False,
     require_unused_data_disk: bool = True,
 ) -> None:
     """Require complete readback and independent installed machine identities."""
@@ -181,6 +304,8 @@ def verify_all_hosts(
             observations[host.name],
             installation_id=installation_id,
             mtu=settings.foundation.mtu,
+            retained_disks=retained_disks,
+            allow_confirmed_luks_resume=allow_confirmed_luks_resume,
             require_unused_data_disk=require_unused_data_disk,
         )
     if len({observations[host.name]["machine_id"] for host in hosts}) != 3:

@@ -67,6 +67,14 @@ class FoundationArtifacts(_ContractModel):
     coredns_chart: ArtifactPin | None = None
 
 
+class StorageArtifacts(_ContractModel):
+    """Complete verified Rook chart, storage image archive, and reviewed workload configuration."""
+
+    rook_chart: ArtifactPin
+    storage_images: ArtifactPin
+    storage_configuration: ArtifactPin
+
+
 class OpenbaoArtifacts(_ContractModel):
     """Verified OpenBao container archive and reviewed server configuration."""
 
@@ -84,6 +92,7 @@ class OnpremReleaseManifest(_ContractModel):
     profile: Literal["dedicated"]
     components: DedicatedComponents
     foundation: FoundationArtifacts | None = None
+    storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
 
 

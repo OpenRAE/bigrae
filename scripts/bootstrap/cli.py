@@ -511,48 +511,36 @@ def _add_preflight_and_recovery_subparsers(subparsers: argparse._SubParsersActio
     recovery_parser.add_argument("--yes", action="store_true", help=HELP_YES)
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the bootstrap CLI argument parser and its subcommands."""
-    parser = argparse.ArgumentParser(
-        description="Shifter deployment CLI - interactive deployment guide",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  # Preview full deployment (no changes)
-  ./scripts/bootstrap/deploy.py full --env prod --profile my-prod-profile --dry-run
+_HELP_ONPREM_INPUTS = "Private input directory containing bigrae.yaml"
+_HELP_ONPREM_STATE = "Retained private operator custody directory"
+_ERR_REASON_PREFIX = "Reason: "
+_ERR_STAGE_PREFIX = "Last recorded stage: "
 
-  # Run full interactive deployment
-  ./scripts/bootstrap/deploy.py full --env prod --profile my-prod-profile
 
-  # Just bootstrap AWS account
-  ./scripts/bootstrap/deploy.py bootstrap --env prod --profile my-prod-profile
-
-  # Just run terraform (after bootstrap)
-  ./scripts/bootstrap/deploy.py terraform --env prod --profile my-prod-profile
-
-  # Bootstrap a repeatable Google Distributed Cloud VM Runtime cluster
-  ./scripts/bootstrap/deploy.py gdc-bootstrap --project-id example-gcp-project --cluster-id cluster1
-        """,
-    )
-
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    _add_aws_lifecycle_subparsers(subparsers)
-    _add_preflight_and_recovery_subparsers(subparsers)
-    _add_runners_subparser(subparsers)
-    _add_gdc_bootstrap_subparser(subparsers)
-    _add_gcp_images_subparser(subparsers)
-    add_lifecycle_subparsers(subparsers)
+def _add_onprem_subparsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
     onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
-    onprem.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
+    onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
     onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
-    onprem.add_argument("--state", required=True, help="Retained private operator custody directory")
+    onprem.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    onprem_storage = subparsers.add_parser(
+        "onprem-storage", help="Install dedicated Rook/Ceph block and RGW object storage"
+    )
+    onprem_storage.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    onprem_storage.add_argument("--release", required=True, help="Approved complete storage release directory")
+    onprem_storage.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    onprem_storage.add_argument(
+        "--confirm-disks",
+        default="",
+        help="Deployment name confirming initial destructive preparation of reserved platform data disks",
+    )
     openbao = subparsers.add_parser(
         "onprem-openbao",
         help="Install, unseal, activate PKI, or rotate secrets for dedicated OpenBao services",
     )
-    openbao.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
+    openbao.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
     openbao.add_argument("--release", required=True, help="Approved complete OpenBao release directory")
-    openbao.add_argument("--state", required=True, help="Retained private operator custody directory")
+    openbao.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
     openbao.add_argument(
         "--mode",
         choices=("bootstrap", "unseal", "activate-pki", "refresh-jwt-keys", "renew-listener-tls", "rotate-secret"),
@@ -598,6 +586,40 @@ Examples:
         default="",
         help="Kubernetes label selector for Ready consumer Pods reporting bigrae.io/adopted-kv-<duty>-<name>",
     )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the bootstrap CLI argument parser and its subcommands."""
+    parser = argparse.ArgumentParser(
+        description="Shifter deployment CLI - interactive deployment guide",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Preview full deployment (no changes)
+  ./scripts/bootstrap/deploy.py full --env prod --profile my-prod-profile --dry-run
+
+  # Run full interactive deployment
+  ./scripts/bootstrap/deploy.py full --env prod --profile my-prod-profile
+
+  # Just bootstrap AWS account
+  ./scripts/bootstrap/deploy.py bootstrap --env prod --profile my-prod-profile
+
+  # Just run terraform (after bootstrap)
+  ./scripts/bootstrap/deploy.py terraform --env prod --profile my-prod-profile
+
+  # Bootstrap a repeatable Google Distributed Cloud VM Runtime cluster
+  ./scripts/bootstrap/deploy.py gdc-bootstrap --project-id example-gcp-project --cluster-id cluster1
+        """,
+    )
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    _add_aws_lifecycle_subparsers(subparsers)
+    _add_preflight_and_recovery_subparsers(subparsers)
+    _add_runners_subparser(subparsers)
+    _add_gdc_bootstrap_subparser(subparsers)
+    _add_gcp_images_subparser(subparsers)
+    add_lifecycle_subparsers(subparsers)
+    _add_onprem_subparsers(subparsers)
     foundation = subparsers.add_parser(
         "gcp-foundation",
         help="Bootstrap GCP state, purpose identities, the deployment config bucket, and the image network",
@@ -770,11 +792,28 @@ def _onprem_failure_reasons() -> tuple[tuple[type[BaseException], str | None], .
     )
 
 
+def _report_onprem_failure(
+    exc: BaseException,
+    reasons: tuple[tuple[type[BaseException], str | None], ...],
+    state: object,
+    headline: str,
+) -> None:
+    """Log value-free failure diagnostics and exit with status 1."""
+    from onprem_state import recorded_stage
+
+    reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
+    error(headline)
+    error(_ERR_REASON_PREFIX + reason)
+    stage = None if state is None else recorded_stage(state)
+    if stage is not None:
+        error(_ERR_STAGE_PREFIX + stage)
+    raise SystemExit(1) from None
+
+
 def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
     """Run the dedicated foundation bootstrap and report a value-free reason on refusal."""
     from onprem_access import confined_path, operator_root
     from onprem_bootstrap import run_bootstrap
-    from onprem_state import recorded_stage
 
     reasons = _onprem_failure_reasons()
     state = None
@@ -783,21 +822,40 @@ def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
         inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
         run_bootstrap(inputs, release, state)
     except tuple(kind for kind, _ in reasons) as exc:
-        reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
-        error("Dedicated foundation bootstrap failed; readiness remains closed.")
-        error("Reason: " + reason)
-        stage = None if state is None else recorded_stage(state)
-        if stage is not None:
-            error("Last recorded stage: " + stage)
-        raise SystemExit(1) from None
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated foundation bootstrap failed; readiness remains closed.",
+        )
     success("Dedicated platform foundation checks passed; application support remains unavailable.")
+
+
+def _handle_onprem_storage(args: argparse.Namespace) -> None:
+    """Run dedicated Rook/Ceph storage installation and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_storage import run_storage
+
+    reasons = _onprem_failure_reasons()
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_storage(inputs, release, state, confirm_disks=args.confirm_disks)
+    except tuple(kind for kind, _ in reasons) as exc:
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated storage installation failed; readiness remains closed.",
+        )
+    success("Dedicated Ceph block and RGW object storage checks passed; application support remains unavailable.")
 
 
 def _handle_onprem_openbao(args: argparse.Namespace) -> None:
     """Run the dedicated OpenBao operation and report a value-free reason on refusal."""
     from onprem_access import confined_path, operator_root
     from onprem_openbao import OpenbaoRunOptions, run_openbao
-    from onprem_state import recorded_stage
 
     reasons = _onprem_failure_reasons()
     state = None
@@ -826,13 +884,12 @@ def _handle_onprem_openbao(args: argparse.Namespace) -> None:
             )
         )
     except tuple(kind for kind, _ in reasons) as exc:
-        reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
-        error("Dedicated OpenBao operation failed; readiness remains closed.")
-        error("Reason: " + reason)
-        stage = None if state is None else recorded_stage(state)
-        if stage is not None:
-            error("Last recorded stage: " + stage)
-        raise SystemExit(1) from None
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated OpenBao operation failed; readiness remains closed.",
+        )
     success("Dedicated OpenBao checks passed; application support remains unavailable.")
 
 
@@ -845,6 +902,9 @@ def main(
     args = _build_parser().parse_args()
     if args.command == "onprem-bootstrap":
         _handle_onprem_bootstrap(args)
+        return
+    if args.command == "onprem-storage":
+        _handle_onprem_storage(args)
         return
     if args.command == "onprem-openbao":
         _handle_onprem_openbao(args)

@@ -929,6 +929,8 @@ ADR-075 itself adds no executable architecture check or active exception.
 Current AWS/GCP support and restricted application/Job policies remain unchanged.
 The P02 foundation (#3094) adds ADR-006-R5 with exact system privileges and its admission tests.
 The [foundation explanation](../architecture/on-prem-platform-foundation.md) describes the controls.
+The P03 storage service (#3095) adds ADR-006-R6 for Rook/Ceph Pods, CR inputs, and StorageClasses in `rook-ceph`.
+The [storage explanation](../architecture/on-prem-storage.md) describes the storage custody, TLS, and admission controls.
 
 ## Performance budget enforcement (ADR-077)
 

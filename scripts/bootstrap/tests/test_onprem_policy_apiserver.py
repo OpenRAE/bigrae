@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import copy
+import gzip
 import json
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
+import yaml
 
 from onprem_policy import system_pod_policy
 
@@ -37,8 +40,13 @@ def api():
         "use only the isolated local harness"
     )
     yield invoke
-    invoke("delete", "validatingadmissionpolicybinding", "dedicated-foundation-system-pods", "--ignore-not-found")
-    invoke("delete", "validatingadmissionpolicy", "dedicated-foundation-system-pods", "--ignore-not-found")
+    for policy_name in (
+        "dedicated-foundation-system-pods",
+        "dedicated-storage-system-pods",
+        "dedicated-storage-operator-inputs",
+    ):
+        invoke("delete", "validatingadmissionpolicybinding", policy_name, "--ignore-not-found")
+        invoke("delete", "validatingadmissionpolicy", policy_name, "--ignore-not-found")
     invoke("delete", "namespace", "bigrae-system", "--wait=false", "--ignore-not-found")
 
 
@@ -235,6 +243,337 @@ def test_actual_api_leaves_only_node_mirror_records_outside_the_policy(api):
     finally:
         for item in (binding, role):
             api("delete", item["kind"], item["metadata"]["name"], "-n", "kube-system", "--ignore-not-found")
+
+
+def test_actual_api_enforces_storage_pod_contracts_and_denies_tampering(api):
+    """ADR-006-R6 storage Pod policy compiles on real kube-apiserver and denies tampered specs and callers."""
+    from onprem_storage_policy import storage_pod_policy
+
+    ns = {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {"name": "rook-ceph", "labels": {"pod-security.kubernetes.io/enforce": "privileged"}},
+    }
+    api("apply", "-f", "-", body=ns)
+    for sa in ("rook-ceph-osd", "default"):
+        api(
+            "apply",
+            "-f",
+            "-",
+            body={"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": sa, "namespace": "rook-ceph"}},
+        )
+    caller = "system:serviceaccount:kube-system:replicaset-controller"
+    gc_caller = "system:serviceaccount:kube-system:generic-garbage-collector"
+    role = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "Role",
+        "metadata": {"name": "test-rs-controller", "namespace": "rook-ceph"},
+        "rules": [{"apiGroups": [""], "resources": ["pods"], "verbs": ["create", "get", "update"]}],
+    }
+    binding = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "metadata": role["metadata"],
+        "kind": "RoleBinding",
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "test-rs-controller"},
+        "subjects": [
+            {"kind": "ServiceAccount", "name": "replicaset-controller", "namespace": "kube-system"},
+            {"kind": "ServiceAccount", "name": "generic-garbage-collector", "namespace": "kube-system"},
+        ],
+    }
+    for item in (role, binding):
+        api("apply", "-f", "-", body=item)
+    pod = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": "rook-ceph-osd-0", "namespace": "rook-ceph"},
+        "spec": {
+            "serviceAccountName": "rook-ceph-osd",
+            "automountServiceAccountToken": False,
+            "containers": [{"name": "osd", "image": "registry.example.invalid/ceph@sha256:" + "d" * 64}],
+            "volumes": [{"name": "rook-data", "hostPath": {"path": "/var/lib/rook"}}],
+        },
+    }
+    normalized = json.loads(api("create", "--dry-run=server", "-f", "-", "-o", "json", body=pod).stdout)["spec"]
+    policy, policy_binding = storage_pod_policy(
+        [
+            {
+                "component": "rook-ceph-osd",
+                "namespace": "rook-ceph",
+                "controller": "replicaset-controller",
+                "spec": normalized,
+            }
+        ]
+    )
+    for item in (policy, policy_binding):
+        api("apply", "-f", "-", body=item)
+    for _ in range(30):
+        denial = api("create", "--dry-run=server", "-f", "-", body=pod, check=False)
+        if denial.returncode and "dedicated-storage-system-pods" in denial.stderr:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("storage pod policy did not enforce Deny")
+    api("create", "--dry-run=server", "-f", "-", body=pod, caller=caller)
+    for mutation in (
+        lambda p: p["spec"]["containers"][0].update(image="registry.example.invalid/ceph@sha256:" + "e" * 64),
+        lambda p: p["spec"]["containers"][0].update(command=["/bin/sh"]),
+        lambda p: p["spec"]["volumes"].append({"name": "etc", "hostPath": {"path": "/etc"}}),
+        lambda p: p["spec"].update(serviceAccountName="default"),
+    ):
+        tampered = copy.deepcopy(pod)
+        mutation(tampered)
+        result = api("create", "--dry-run=server", "-f", "-", body=tampered, caller=caller, check=False)
+        assert result.returncode != 0 and "dedicated-storage-system-pods" in result.stderr, result.stderr
+
+    created = json.loads(api("create", "-f", "-", "-o", "json", body=pod, caller=caller).stdout)
+    gc_meta_only = copy.deepcopy(created)
+    gc_meta_only["metadata"]["labels"] = {"gc-check": "true"}
+    api("replace", "--dry-run=server", "-f", "-", body=gc_meta_only, caller=gc_caller)
+    gc_tampered = copy.deepcopy(created)
+    gc_tampered["spec"]["activeDeadlineSeconds"] = 10
+    gc_denied = api("replace", "--dry-run=server", "-f", "-", body=gc_tampered, caller=gc_caller, check=False)
+    assert gc_denied.returncode != 0 and "dedicated-storage-system-pods" in gc_denied.stderr, gc_denied.stderr
+    api("delete", "pod", "rook-ceph-osd-0", "-n", "rook-ceph", "--wait=false", "--ignore-not-found")
+
+    installed = json.loads(api("get", "validatingadmissionpolicy", policy["metadata"]["name"], "-o", "json").stdout)
+    assert not installed.get("status", {}).get("typeChecking", {}).get("expressionWarnings")
+
+
+def _install_rook_test_crds(api) -> None:
+    fixture = Path(__file__).resolve().parent / "fixtures" / "rook_v1_16_4_crds.yaml.gz"
+    with gzip.open(fixture, "rt", encoding="utf-8") as handle:
+        crds = [doc for doc in yaml.safe_load_all(handle) if isinstance(doc, dict)]
+    assert {crd["metadata"]["name"] for crd in crds} == {
+        "cephclusters.ceph.rook.io",
+        "cephblockpools.ceph.rook.io",
+        "cephobjectstores.ceph.rook.io",
+        "cephobjectstoreusers.ceph.rook.io",
+    }
+    for crd in crds:
+        api("apply", "--server-side", "--force-conflicts", "-f", "-", body=crd)
+        api("wait", "--for=condition=Established", f"crd/{crd['metadata']['name']}", "--timeout=30s")
+
+
+def test_actual_api_enforces_storage_operator_input_constraints(api):
+    """ADR-006-R6 CR and StorageClass policy denies unsafe disk, replica, TLS, quota, and reclaim settings."""
+    from onprem_storage_policy import storage_input_policy
+
+    _install_rook_test_crds(api)
+    api("apply", "-f", "-", body={"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "rook-ceph"}})
+    ceph_image = "registry.example.invalid/ceph@sha256:" + "c" * 64
+    policy, policy_binding = storage_input_policy(ceph_image)
+    for item in (policy, policy_binding):
+        api("apply", "-f", "-", body=item)
+
+    valid_cluster = {
+        "apiVersion": "ceph.rook.io/v1",
+        "kind": "CephCluster",
+        "metadata": {"name": "rook-ceph", "namespace": "rook-ceph"},
+        "spec": {
+            "cephVersion": {"image": ceph_image, "allowUnsupported": False},
+            "dashboard": {"enabled": False},
+            "network": {"connections": {"encryption": {"enabled": True}, "requireMsgr2": True}},
+            "storage": {
+                "useAllNodes": False,
+                "useAllDevices": False,
+                "config": {"encryptedDevice": "true"},
+                "nodes": [
+                    {"name": f"platform-{i}", "devices": [{"name": f"/dev/disk/by-id/scsi-platform-{i}-data"}]}
+                    for i in range(1, 4)
+                ],
+            },
+        },
+    }
+    bad_image = copy.deepcopy(valid_cluster)
+    bad_image["spec"]["cephVersion"]["image"] = "registry.example.invalid/ceph@sha256:" + "f" * 64
+    for _ in range(100):
+        denial = api("create", "--dry-run=server", "-f", "-", body=bad_image, check=False)
+        if denial.returncode and "dedicated-storage-operator-inputs" in denial.stderr:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("storage input policy did not enforce Deny: " + denial.stderr)
+
+    api("create", "--dry-run=server", "-f", "-", body=valid_cluster)
+    omitempty_cluster = copy.deepcopy(valid_cluster)
+    omitempty_cluster["spec"]["dashboard"] = {}
+    omitempty_cluster["spec"]["storage"].pop("useAllNodes")
+    omitempty_cluster["spec"]["storage"].pop("useAllDevices")
+    api("create", "--dry-run=server", "-f", "-", body=omitempty_cluster)
+    for mutate in (
+        lambda c: c["spec"]["storage"].update(useAllDevices=True),
+        lambda c: c["spec"]["storage"].update(useAllNodes=True),
+        lambda c: c["spec"]["storage"].update(deviceFilter="^sd."),
+        lambda c: c["spec"]["storage"]["config"].update(encryptedDevice="false"),
+        lambda c: c["spec"]["storage"]["config"].update(extraKey="1"),
+        lambda c: c["spec"]["storage"]["nodes"][0].update(config={"encryptedDevice": "false"}),
+        lambda c: c["spec"]["storage"]["nodes"][0]["devices"][0].update(config={"encryptedDevice": "false"}),
+        lambda c: c["spec"]["network"]["connections"].update(requireMsgr2=False),
+        lambda c: c["spec"]["network"]["connections"]["encryption"].update(enabled=False),
+        lambda c: c["spec"]["dashboard"].update(enabled=True),
+        lambda c: c["spec"].update(external={"enable": True}),
+        lambda c: c["spec"].update(
+            cephConfig={
+                "global": {
+                    "auth_cluster_required": "none",
+                    "auth_service_required": "none",
+                    "auth_client_required": "none",
+                }
+            }
+        ),
+        lambda c: c["spec"].update(cleanupPolicy={"confirmation": "yes-really-destroy-data"}),
+    ):
+        tampered = copy.deepcopy(valid_cluster)
+        mutate(tampered)
+        res = api("create", "--dry-run=server", "-f", "-", body=tampered, check=False)
+        assert res.returncode != 0 and "dedicated-storage-operator-inputs" in res.stderr, res.stderr
+
+    op_sa = "system:serviceaccount:rook-ceph:rook-ceph-system"
+    op_role = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "Role",
+        "metadata": {"name": "test-rook-op-cr", "namespace": "rook-ceph"},
+        "rules": [
+            {
+                "apiGroups": ["ceph.rook.io"],
+                "resources": ["cephclusters", "cephblockpools", "cephobjectstores", "cephobjectstoreusers"],
+                "verbs": ["create", "get", "update", "delete"],
+            }
+        ],
+    }
+    op_bind = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "RoleBinding",
+        "metadata": op_role["metadata"],
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "test-rook-op-cr"},
+        "subjects": [{"kind": "ServiceAccount", "name": "rook-ceph-system", "namespace": "rook-ceph"}],
+    }
+    op_sc_crole = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {"name": "test-rook-op-sc"},
+        "rules": [{"apiGroups": ["storage.k8s.io"], "resources": ["storageclasses"], "verbs": ["get", "delete"]}],
+    }
+    op_sc_cbind = {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRoleBinding",
+        "metadata": op_sc_crole["metadata"],
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "test-rook-op-sc"},
+        "subjects": [{"kind": "ServiceAccount", "name": "rook-ceph-system", "namespace": "rook-ceph"}],
+    }
+
+    valid_pool = {
+        "apiVersion": "ceph.rook.io/v1",
+        "kind": "CephBlockPool",
+        "metadata": {"name": "dedicated-rbd", "namespace": "rook-ceph"},
+        "spec": {
+            "failureDomain": "host",
+            "replicated": {"size": 3, "requireSafeReplicaSize": True},
+            "parameters": {"min_size": "2"},
+        },
+    }
+    api("create", "--dry-run=server", "-f", "-", body=valid_pool)
+    bad_pool = copy.deepcopy(valid_pool)
+    bad_pool["spec"]["replicated"]["size"] = 2
+    assert api("create", "--dry-run=server", "-f", "-", body=bad_pool, check=False).returncode != 0
+
+    valid_store = {
+        "apiVersion": "ceph.rook.io/v1",
+        "kind": "CephObjectStore",
+        "metadata": {"name": "dedicated-store", "namespace": "rook-ceph"},
+        "spec": {
+            "preservePoolsOnDelete": True,
+            "metadataPool": {"failureDomain": "host", "replicated": {"size": 3}},
+            "dataPool": {"failureDomain": "host", "replicated": {"size": 3}},
+            "gateway": {
+                "securePort": 8443,
+                "sslCertificateRef": "rook-ceph-rgw-dedicated-store-tls",
+                "caBundleRef": "rook-ceph-rgw-dedicated-store-ca",
+            },
+        },
+    }
+    api("create", "--dry-run=server", "-f", "-", body=valid_store)
+    plaintext_store = copy.deepcopy(valid_store)
+    plaintext_store["spec"]["gateway"]["port"] = 80
+    assert api("create", "--dry-run=server", "-f", "-", body=plaintext_store, check=False).returncode != 0
+
+    valid_user = {
+        "apiVersion": "ceph.rook.io/v1",
+        "kind": "CephObjectStoreUser",
+        "metadata": {"name": "dedicated-bucket-uploads", "namespace": "rook-ceph"},
+        "spec": {"store": "dedicated-store", "quotas": {"maxBuckets": 1}},
+    }
+    api("create", "--dry-run=server", "-f", "-", body=valid_user)
+    admin_user = copy.deepcopy(valid_user)
+    admin_user["spec"]["capabilities"] = {"user": "*"}
+    assert api("create", "--dry-run=server", "-f", "-", body=admin_user, check=False).returncode != 0
+    unlimited_user = copy.deepcopy(valid_user)
+    unlimited_user["spec"]["quotas"]["maxBuckets"] = 0
+    assert api("create", "--dry-run=server", "-f", "-", body=unlimited_user, check=False).returncode != 0
+
+    valid_sc = {
+        "apiVersion": "storage.k8s.io/v1",
+        "kind": "StorageClass",
+        "metadata": {"name": "dedicated-ceph-block"},
+        "provisioner": "rook-ceph.rbd.csi.ceph.com",
+        "reclaimPolicy": "Retain",
+        "parameters": {"pool": "dedicated-rbd", "mapOptions": "ms_mode=secure"},
+    }
+    api("create", "--dry-run=server", "-f", "-", body=valid_sc)
+    for bad_sc_fn in (
+        lambda sc: sc.update(reclaimPolicy="Delete"),
+        lambda sc: sc["parameters"].update(mapOptions="ms_mode=crc"),
+    ):
+        bad_sc = copy.deepcopy(valid_sc)
+        bad_sc_fn(bad_sc)
+        assert api("create", "--dry-run=server", "-f", "-", body=bad_sc, check=False).returncode != 0
+
+    for item in (op_role, op_bind, op_sc_crole, op_sc_cbind):
+        api("apply", "-f", "-", body=item)
+    op_create = api("create", "--dry-run=server", "-f", "-", body=valid_cluster, caller=op_sa, check=False)
+    assert op_create.returncode != 0 and "dedicated-storage-operator-inputs" in op_create.stderr, op_create.stderr
+    created_cluster = json.loads(api("create", "-f", "-", "-o", "json", body=valid_cluster).stdout)
+    api("create", "-f", "-", body=valid_pool)
+    api("create", "-f", "-", body=valid_store)
+    api("create", "-f", "-", body=valid_user)
+    api("create", "-f", "-", body=valid_sc)
+    try:
+        with_finalizer = copy.deepcopy(created_cluster)
+        with_finalizer["metadata"]["finalizers"] = ["cephcluster.ceph.rook.io"]
+        api("replace", "--dry-run=server", "-f", "-", body=with_finalizer, caller=op_sa)
+
+        mutated_spec = copy.deepcopy(created_cluster)
+        mutated_spec["spec"]["mon"] = {"count": 1}
+        op_mutate = api("replace", "--dry-run=server", "-f", "-", body=mutated_spec, caller=op_sa, check=False)
+        assert op_mutate.returncode != 0 and "dedicated-storage-operator-inputs" in op_mutate.stderr, op_mutate.stderr
+
+        for delete_argv in (
+            ("delete", "cephcluster", "rook-ceph", "-n", "rook-ceph"),
+            ("delete", "cephblockpool", "dedicated-rbd", "-n", "rook-ceph"),
+            ("delete", "cephobjectstore", "dedicated-store", "-n", "rook-ceph"),
+            ("delete", "cephobjectstoreuser", "dedicated-bucket-uploads", "-n", "rook-ceph"),
+            ("delete", "storageclass", "dedicated-ceph-block"),
+        ):
+            op_del = api(*delete_argv, caller=op_sa, check=False)
+            assert op_del.returncode != 0 and "dedicated-storage-operator-inputs" in op_del.stderr, (
+                f"Expected operator DELETE denial for {delete_argv}: {op_del.stderr}"
+            )
+    finally:
+        for cleanup_argv in (
+            ("delete", "cephobjectstoreuser", "dedicated-bucket-uploads", "-n", "rook-ceph", "--ignore-not-found"),
+            ("delete", "cephobjectstore", "dedicated-store", "-n", "rook-ceph", "--ignore-not-found"),
+            ("delete", "cephblockpool", "dedicated-rbd", "-n", "rook-ceph", "--ignore-not-found"),
+            ("delete", "cephcluster", "rook-ceph", "-n", "rook-ceph", "--ignore-not-found"),
+            ("delete", "storageclass", "dedicated-ceph-block", "--ignore-not-found"),
+            ("delete", "rolebinding", "test-rook-op-cr", "-n", "rook-ceph", "--ignore-not-found"),
+            ("delete", "role", "test-rook-op-cr", "-n", "rook-ceph", "--ignore-not-found"),
+            ("delete", "clusterrolebinding", "test-rook-op-sc", "--ignore-not-found"),
+            ("delete", "clusterrole", "test-rook-op-sc", "--ignore-not-found"),
+        ):
+            api(*cleanup_argv)
+
+    installed = json.loads(api("get", "validatingadmissionpolicy", policy["metadata"]["name"], "-o", "json").stdout)
+    assert not installed.get("status", {}).get("typeChecking", {}).get("expressionWarnings")
 
 
 def test_actual_api_admits_openbao_restricted_manifests_and_denies_privilege_escalation(api):

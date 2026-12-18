@@ -24,7 +24,7 @@ import yaml
 from pydantic import ValidationError
 
 from . import mission_control_lease, range_egress, registry, warm_pool
-from .contract import _config_issues_from_validation_error
+from .contract import BackendBundle, _config_issues_from_validation_error
 from .errors import ConfigIssue, InstallationConfigError
 from .schema import RootConfig
 
@@ -258,6 +258,37 @@ def default_root_config_path(directory: str | Path = ".") -> Path:
     return legacy if not canonical.exists() and legacy.exists() else canonical
 
 
+def _validate_shared_settings_blocks(
+    normalized_settings: dict[str, Any],
+    bundle: BackendBundle,
+    secrets: dict[str, str],
+) -> dict[str, Any]:
+    """Validate cross-backend settings blocks and aggregate any secret-reference issues."""
+    for validator in (
+        range_egress.validate_settings_block,
+        warm_pool.validate_settings_block,
+        mission_control_lease.validate_settings_block,
+    ):
+        normalized_settings, block_issues = validator(normalized_settings)
+        if block_issues:
+            raise InstallationConfigError([*block_issues, *bundle.secret_reference_issues(secrets)])
+    return normalized_settings
+
+
+def _onprem_storage_domain_issues(config: RootConfig, normalized_settings: dict[str, Any]) -> list[ConfigIssue]:
+    """Reject an on-prem RGW hostname that collides with the primary deployment domain."""
+    storage = normalized_settings.get("storage")
+    if (
+        config.backend == "onprem"
+        and isinstance(storage, dict)
+        and storage.get("rgw_hostname") == config.deployment.domain
+    ):
+        return [
+            ConfigIssue("settings.storage.rgw_hostname", "RGW endpoint hostname must differ from deployment.domain")
+        ]
+    return []
+
+
 def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
     """Validate embedded installation intent through the same canonical checks.
 
@@ -278,12 +309,6 @@ def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
     # against the registry unexpectedly yielding None (covered by tests).
     if bundle is None:
         return config
-    # range_egress (PLAT-220) is a shared, cross-backend platform setting owned and
-    # validated by installation.range_egress (verbatim, non-secret CIDR diagnostics, #775).
-    # It is not a backend-owned key, so split it out before the bundle's (possibly closed,
-    # #1116/#728 AWS) settings_model runs: the model validates only backend-owned keys, and
-    # range_egress keeps its own owner and error quality. It is re-attached below for the
-    # shared validation pass so the normalized policy lands back on ``config.settings``.
     # range_egress (PLAT-220) and warm_pool (#28) are shared, cross-backend platform
     # settings owned and validated by their own modules, not backend-owned keys. Split
     # them out before the bundle's (possibly closed) settings_model runs, then re-attach
@@ -302,20 +327,11 @@ def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
     for shared_key in _shared_settings_keys:
         if shared_key in config.settings:
             normalized_settings[shared_key] = config.settings[shared_key]
-    # Cross-backend settings validation (PLAT-220 range_egress, #28 warm_pool). Lives in
-    # the loader because the policy shapes apply identically to AWS and GCP.
-    normalized_settings, range_egress_issues = range_egress.validate_settings_block(normalized_settings)
-    if range_egress_issues:
-        raise InstallationConfigError([*range_egress_issues, *bundle.secret_reference_issues(config.secrets)])
-    normalized_settings, warm_pool_issues = warm_pool.validate_settings_block(normalized_settings)
-    if warm_pool_issues:
-        raise InstallationConfigError([*warm_pool_issues, *bundle.secret_reference_issues(config.secrets)])
-    normalized_settings, mission_control_lease_issues = mission_control_lease.validate_settings_block(
-        normalized_settings
-    )
-    if mission_control_lease_issues:
-        raise InstallationConfigError([*mission_control_lease_issues, *bundle.secret_reference_issues(config.secrets)])
-    secret_issues = bundle.secret_reference_issues(config.secrets)
+    normalized_settings = _validate_shared_settings_blocks(normalized_settings, bundle, config.secrets)
+    secret_issues = [
+        *_onprem_storage_domain_issues(config, normalized_settings),
+        *bundle.secret_reference_issues(config.secrets),
+    ]
     if secret_issues:
         raise InstallationConfigError(secret_issues)
     # Store the bundle's normalized settings (defaults, coercions) so callers of

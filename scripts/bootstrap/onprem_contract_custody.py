@@ -50,7 +50,9 @@ class ContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
-            if not self._valid_contract_set(value, allow_retained_predecessor=allow_retained_predecessor):
+            if not self._valid_contract_set(
+                value, digest=digest, allow_retained_predecessor=allow_retained_predecessor
+            ):
                 raise ValueError
             for component, profiles in value["components"].items():
                 self._validate(component, profiles)
@@ -60,11 +62,21 @@ class ContractCustody:
                 "retained foundation contracts are unsafe, changed, or bound elsewhere"
             ) from None
 
-    def _binding_matches(self, binding: object, *, allow_retained_predecessor: bool) -> bool:
-        """Accept either the active foundation binding or an authorized 64-hex predecessor binding."""
+    def _binding_matches(self, value: JsonObject, *, digest: str, allow_retained_predecessor: bool) -> bool:
+        """Accept either the active foundation binding or an authorized predecessor binding."""
+        binding = value["binding"]
         if binding == self.state.value["binding"]:
             return True
-        return bool(allow_retained_predecessor and isinstance(binding, str) and len(binding) == 64)
+        if allow_retained_predecessor and isinstance(binding, str) and len(binding) == 64:
+            return True
+        return bool(
+            hasattr(self, "value")
+            and bool(digest)
+            and digest != self.state.value["contracts_sha256"]
+            and self.value.get("complete") is True
+            and value.get("complete") is True
+            and value["components"] == self.value.get("components")
+        )
 
     @staticmethod
     def _components_match_duties(components: object, *, complete: object) -> bool:
@@ -74,13 +86,15 @@ class ContractCustody:
         duty_set = set(DUTIES)
         return set(components) <= duty_set and (not complete or set(components) == duty_set)
 
-    def _valid_contract_set(self, value: JsonObject, *, allow_retained_predecessor: bool = False) -> bool:
+    def _valid_contract_set(
+        self, value: JsonObject, *, digest: str = "", allow_retained_predecessor: bool = False
+    ) -> bool:
         """Require the exact schema, this binding, and only reviewed duties; a complete set has every duty."""
         if set(value) != {"schema", "binding", "sources", "components", "complete"}:
             return False
         return (
             value["schema"] == "bigrae.foundation-contracts.v1"
-            and self._binding_matches(value["binding"], allow_retained_predecessor=allow_retained_predecessor)
+            and self._binding_matches(value, digest=digest, allow_retained_predecessor=allow_retained_predecessor)
             and isinstance(value["sources"], dict)
             and self._components_match_duties(value["components"], complete=value["complete"])
         )

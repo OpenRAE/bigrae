@@ -395,6 +395,20 @@
       ]
     },
     {
+      "id": "dedicated-ceph-storage",
+      "title": "Dedicated Ceph block and RGW object storage",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-storage.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-storage.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_storage*.py"
+      ]
+    },
+    {
       "id": "dedicated-openbao-services",
       "title": "Dedicated OpenBao and internal certificate services",
       "requirement": "GEN-002",

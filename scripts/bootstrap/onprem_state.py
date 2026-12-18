@@ -145,6 +145,23 @@ class FoundationState:
         self.value = next_value
 
 
+def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allowed_predecessors: set[str]) -> None:
+    """Advance a completed foundation journal to a storage-extended configuration without relearning contracts."""
+    from onprem_contract_custody import ContractCustody
+
+    if (
+        state.value["binding"] not in allowed_predecessors
+        or (state.stage != "ready" and not state.stage.startswith("openbao-"))
+        or state.value["contracts_sha256"] is None
+    ):
+        raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
+    custody = ContractCustody(state)
+    if custody.value["complete"] is not True:
+        raise DeploymentInputError("foundation bootstrap must reach readiness before storage installation")
+    new_contracts_sha = custody.authorize_binding_transition(binding)
+    state.checkpoint("storage-bound", contracts_sha256=new_contracts_sha, binding=binding)
+
+
 def _optional_hex64(candidate: object) -> bool:
     """Return True when `candidate` is None or a 64-character lowercase SHA-256 hex digest."""
     return candidate is None or (isinstance(candidate, str) and _HEX64.fullmatch(candidate) is not None)
@@ -261,14 +278,46 @@ def _transition_foundation_binding(state: FoundationState, new_binding: str) -> 
     state.checkpoint("transitioned-openbao-binding", contracts_sha256=new_contracts_sha, binding=new_binding)
 
 
+def _apply_journal_binding_transition(
+    state: FoundationState,
+    binding: str,
+    storage_predecessors: set[str],
+    openbao_predecessors: Sequence[str],
+) -> None:
+    """Rebind or transition an existing foundation journal when authorized by predecessor bindings."""
+    current = state.value["binding"]
+    if current == binding:
+        return
+    if storage_predecessors:
+        _rebind_foundation_predecessor(state, binding=binding, allowed_predecessors=storage_predecessors)
+        return
+    if current in openbao_predecessors:
+        _transition_foundation_binding(state, binding)
+        return
+    raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
+
+
+def _normalize_predecessor_bindings(
+    predecessor_binding: str | set[str] | frozenset[str] | None,
+) -> set[str]:
+    """Normalize optional single or set predecessor bindings into a mutable set."""
+    if isinstance(predecessor_binding, str):
+        return {predecessor_binding}
+    if predecessor_binding is not None:
+        return set(predecessor_binding)
+    return set()
+
+
 @contextmanager
 def foundation_state(
     root: Path,
     *,
     binding: str,
+    predecessor_binding: str | set[str] | frozenset[str] | None = None,
     allowed_predecessor_bindings: Sequence[str] = (),
 ) -> Iterator[FoundationState]:
     """Never unlink the lock inode or repair permissions on untrusted custody."""
+    allowed_predecessors = _normalize_predecessor_bindings(predecessor_binding)
     descriptor = None
     try:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -284,13 +333,11 @@ def foundation_state(
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path = root / "journal.json"
         if path.exists() or path.is_symlink():
-            value = _read(path)
-            state = FoundationState(path, value)
-            if value["binding"] != binding:
-                if value["binding"] not in allowed_predecessor_bindings:
-                    raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
-                _transition_foundation_binding(state, binding)
+            state = FoundationState(path, _read(path))
+            _apply_journal_binding_transition(state, binding, allowed_predecessors, allowed_predecessor_bindings)
         else:
+            if allowed_predecessors:
+                raise DeploymentInputError("storage installation requires an existing ready foundation journal")
             value = {
                 "schema": "bigrae.foundation-journal.v1",
                 "installation_id": uuid.uuid4().hex,

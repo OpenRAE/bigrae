@@ -13,8 +13,8 @@ Accepted.
 All Kubernetes namespaces enforce the restricted Pod Security Standard.
 Workloads must define security contexts, and each namespace must have
 NetworkPolicies.
-The dedicated on-premises foundation amendment (ADR-006-R5, #3094) is the only exception.
-It admits only exact reviewed system workloads in kube-system and bigrae-system.
+The dedicated on-premises foundation and storage amendments (ADR-006-R5, #3094; ADR-006-R6, #3095) are the only exceptions.
+They admit only exact reviewed system workloads in kube-system, bigrae-system, and rook-ceph.
 
 ## Rules
 
@@ -109,6 +109,45 @@ username, namespace, or RuntimeClass exemptions. Rook and CSI receive no
 privilege from this rule. Enforced by the real API-server admission tests and
 the bootstrap behavior tests.
 
+### ADR-006-R6
+
+Dedicated on-premises storage amendment (#3095). Only rook-ceph may use the
+privileged Pod Security level for storage services, and only for the closed
+STORAGE_DUTIES inventory in scripts/bootstrap/onprem_storage_policy.py: the Rook
+operator, the RBD CSI node plugin and provisioner, version detection Jobs, Ceph
+monitors, managers, OSD preparation Jobs, OSD daemons, and RADOS Gateways. Host
+namespace access in rook-ceph is bounded per duty: only csi-rbdplugin may use
+hostNetwork and hostPID (for kernel RBD mount propagation), only
+rook-ceph-osd-prepare and rook-ceph-osd may use hostIPC (for dm-crypt udev
+semaphore synchronization), and rook-ceph-osd-prepare may mount host `/` only
+read-only alongside each duty's reviewed hostPath prefixes. Two fail-closed
+ValidatingAdmissionPolicies with Deny bindings govern this boundary from before
+Rook starts: dedicated-storage-operator-inputs enforces Deny on CephCluster,
+CephBlockPool, CephObjectStore, CephObjectStoreUser, and Rook StorageClass
+objects (requiring digest-pinned Ceph image, explicit disks without useAllNodes
+or useAllDevices or filters, encryptedDevice, msgr2 encryption, disabled
+destructive cleanup and dashboard, three host-separated replicas with min_size 2,
+pool retention, HTTPS-only RGW, bounded single-bucket consumer users with
+maxBuckets 1 and no admin capabilities, and Retain StorageClasses with
+ms_mode=secure); dedicated-storage-system-pods enforces Deny before
+rook-ceph-operator is installed, admitting a Pod create or update, or an
+ephemeral container, in rook-ceph only when the caller is the expected
+Kubernetes controller identity and the complete Pod specification equals a
+contract derived from the verified Rook chart and signed release
+workload_templates in storage-configuration.json (instantiated only with
+validated cluster scalar identifiers and API-server dry-run defaulting, never
+promoted from live cluster Pod specifications, and dropping transient monitor
+canary profiles at completion), while permitting metadata-only
+garbage-collector finalizer updates without PodSpec changes. Storage contracts
+live in separate content-addressed custody without modifying completed
+ADR-006-R5 foundation contracts and never relearn changed live specifications.
+rook-ceph carries a default-deny NetworkPolicy plus explicit DNS, daemon,
+labeled RGW consumer, and CiliumNetworkPolicy reserved-entity rules for
+kube-apiserver and host kernel-RBD traffic. Application, jobs, plugin, and
+acquisition namespaces remain restricted. Enforced by release-schema API-server
+admission tests, storage bootstrap behavior tests, and opt-in service-backed
+acceptance tests.
+
 ## Enforcement
 
 - pre-commit
@@ -134,3 +173,9 @@ the bootstrap behavior tests.
 - `scripts/bootstrap/onprem_static.py`
 - `scripts/bootstrap/tests/test_onprem_policy_apiserver.py`
 - `docs/architecture/on-prem-platform-foundation.md`
+- `scripts/bootstrap/onprem_storage_policy.py`
+- `scripts/bootstrap/onprem_storage_kube.py`
+- `scripts/bootstrap/onprem_storage_custody.py`
+- `scripts/bootstrap/tests/test_onprem_storage_policy.py`
+- `scripts/bootstrap/tests/test_onprem_storage_cluster.py`
+- `docs/architecture/on-prem-storage.md`
