@@ -253,6 +253,9 @@ The first slice intentionally stays small:
   while keeping each validator independently reviewable and within the static
   analysis limits enforced for guardrail code. Validator helpers have concise docstrings. The documentation check stays below the enforced file-size limit so SonarCloud can analyze guardrail changes on every PR.
 
+  The [#3152 repair preflight](../../architecture/deployer-ci-repair-preflight-3152.md) records compatibility and parser-preservation constraints for static-analysis repairs.
+  Keep shape checks visible before field access and preserve malformed-input findings when helper responsibilities change.
+  Regex simplification must preserve heading and fence behavior for all record-reader consumers.
 - `installed-apps-classified`
   Fails closed when an installed first-party Django app lacks classification in the `[shifter_layers]` section of `.importlinter`.
   Each first-party Django app has one role: domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation (`mission_control`), support/contracts (`shared`), or support/composition (`config`).

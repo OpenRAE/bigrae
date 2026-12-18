@@ -61,30 +61,30 @@ def _check_rule(adr_id: str, rule: object, rule_ids: set[str]) -> list[Violation
     return violations
 
 
-def _entry_shape_error(entry: object) -> str | None:
-    """Return why an index entry cannot be read, or None."""
+def _read_entry(entry: object) -> dict[str, object] | Violation:
+    """Return an index entry with the expected keys and a valid id, or the violation."""
     if not isinstance(entry, dict) or set(entry) != ADR_KEYS:
         found = sorted(entry) if isinstance(entry, dict) else type(entry).__name__
-        return f"ADR entries must have exactly the keys {sorted(ADR_KEYS)}; found {found}"
+        return _index_violation(f"ADR entries must have exactly the keys {sorted(ADR_KEYS)}; found {found}")
     if not isinstance(entry["id"], str) or ADR_ID_PATTERN.fullmatch(entry["id"]) is None:
-        return f"Invalid ADR id: {entry['id']!r}"
-    return None
+        return _index_violation(f"Invalid ADR id: {entry['id']!r}")
+    return entry
 
 
 def _check_adr_entry(entry: object, adr_ids: set[str], rule_ids: set[str]) -> list[Violation]:
     """Validate one index entry and collect its ADR and rule identifiers."""
-    error = _entry_shape_error(entry)
-    if error is not None:
-        return [_index_violation(error)]
-    adr_id = entry["id"]
+    checked = _read_entry(entry)
+    if isinstance(checked, Violation):
+        return [checked]
+    adr_id, status, rules = str(checked["id"]), checked["status"], checked["rules"]
     violations: list[Violation] = []
     if adr_id in adr_ids:
         violations.append(_index_violation(f"Duplicate ADR id: {adr_id}"))
     adr_ids.add(adr_id)
-    if not isinstance(entry["status"], str) or not entry["status"]:
+    if not isinstance(status, str) or not status:
         violations.append(_index_violation(f"{adr_id} status must be a non-empty string"))
-    if isinstance(entry["rules"], list):
-        for rule in entry["rules"]:
+    if isinstance(rules, list):
+        for rule in rules:
             violations.extend(_check_rule(adr_id, rule, rule_ids))
     else:
         violations.append(_index_violation(f"{adr_id} rules must be a list"))

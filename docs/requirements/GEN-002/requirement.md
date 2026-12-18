@@ -156,6 +156,7 @@ The repo now has guardrail enforcement in ADR registry, adr_guard, CI, hooks, an
 - TESTS → TEST `shifter/installation/tests/test_onprem_openbao.py` (OpenBao contract validation, wildcard/audience/default denials, and published JSON Schema parity)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_openbao_kube.py` (Restricted Kubernetes manifests, LUKS host capacity/member ownership, and authorized journal binding transition)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_openbao.py` (Shamir share custody, root revocation, PKI/KV overlap hold-on-failure, and value-free error sanitization)
+- TESTS → TEST `scripts/bootstrap/tests/test_release_gate.py` (Checkout verification of each release-gated command before repository imports)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_openbao_live.py` (Live three-node OpenBao Raft sealed-start recovery, JWT denials, root revocation, and multi-issuer CRL overlap rotation)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_policy_apiserver.py` (Real API-server restricted Pod Security admission of OpenBao Pods and denial of IPC_LOCK, root UID, and hostNetwork)
 - DOCUMENTS → DOCUMENTATION `docs/architecture/on-prem-openbao-services.md` (OpenBao trust boundaries, data flows, rotation state machine, and threat controls)
