@@ -2,7 +2,6 @@
 # ADR-001-R6 (#2868): every provisioner package. Only main.py, the image entry
 # point, is a flat module; tests/test_import_contracts.py keeps this list complete.
 root_packages =
-    catalog
     cloud
     components
     config
@@ -35,7 +34,6 @@ contract_types =
 name = Provisioner packages have no runtime import cycles (ADR-001-R6)
 type = acyclic_runtime_imports
 containers =
-    catalog
     cloud
     components
     config
@@ -62,7 +60,6 @@ containers =
 name = No provisioner module imports the main.py entry point (ADR-001-R6)
 type = forbidden
 source_modules =
-    catalog
     cloud
     components
     config
