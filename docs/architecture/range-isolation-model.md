@@ -19,80 +19,82 @@ The commercial self-serve zero-egress posture preflight for issue #1171 is
 ## Topology in one paragraph
 
 All concurrent per-user ranges share **one** stable range VPC
-(`platform/terraform/modules/range/vpc/`). Each range gets its own ephemeral
-subnets carved from the VPC CIDR by the runtime provisioner module
-(`shifter/engine/provisioner/terraform/modules/range/main.tf`). Internet-bound
-traffic in the existing event posture flows **user subnet → AWS Network Firewall
-→ NAT Gateway → IGW**. The firewall runs a STRICT_ORDER stateful policy whose
-last rule drops all unmatched egress (default-deny). The optional commercial
-self-serve zero-egress posture is different: runtime range subnet route tables
-receive **no** `0.0.0.0/0` route, so there is no default-route path to Network
-Firewall, NAT, or the IGW. Two layers therefore do different jobs, and the split
-is the whole point of the design:
+(`platform/terraform/modules/range/vpc/`). The native EC2 backend
+(`shifter/engine/provisioner/realization/ec2/`) realizes each range. It carves
+the range subnets from the VPC CIDR and gives the range its own route table.
+That route table holds only the VPC local route and active VPC peering routes
+to the management and access CIDRs. It has **no** `0.0.0.0/0` route, so range
+guest traffic has no path to the Network Firewall, the NAT Gateway, or the IGW.
+
+Issue #2878 removed the legacy per-range Terraform module. That module attached
+range subnets to a route table whose `0.0.0.0/0` target was the firewall
+endpoint. The stable range VPC still has the Network Firewall, the NAT Gateway,
+and a private route table that sends `0.0.0.0/0` to the firewall endpoint. The
+NGFW and SSM-endpoint subnets use that private route table. The layers do
+different jobs:
 
 | Layer | Owns | Where |
 | --- | --- | --- |
-| Per-subnet security group | Local L4 **reachability** (ingress) | `modules/range/main.tf` `aws_security_group.subnet` |
-| Route table + Network Firewall | Internet **egress** containment | `modules/range/vpc/firewall.tf`, runtime `aws_route.firewall` |
+| Per-guest security group | Local L4 **reachability** (ingress) and range-only egress | `realization/ec2/network.py` `_group_for_node` |
+| Range route table | Internet **egress** containment: no default route | `realization/ec2/network_apply.py` |
+| Stable private route table + Network Firewall | Egress of the stable subnets that use the private route table | `modules/range/vpc/firewall.tf` |
 
 ## Egress postures
 
-| Posture | Route fact | Intended use |
-| --- | --- | --- |
-| `allowlist` | Runtime subnet route table has `0.0.0.0/0` to the Network Firewall endpoint; firewall forwards allowed traffic to NAT/IGW and drops unmatched egress. | Trusted event attendees and the existing range model. |
-| `none` | Runtime subnet route table has no `0.0.0.0/0` route and no NAT/IGW target. | Commercial self-serve ranges with untrusted users, after runtime dependencies have moved to bake time or in-range services. |
+The native EC2 backend accepts the `status-quo`, `deny-all`, and `none` modes.
+It rejects `allowlist` before a launch is persisted or dispatched
+(`shifter/shifter_platform/shared/contracts/range_instantiation_policy.py`).
 
-The `none` posture is not the same as ADR-017 `deny-all`: `deny-all` is still a
-firewall-enforced policy with a default route and exception lanes, while `none`
-removes the default-route egress path. Existing private service endpoints (SSM,
-STS, S3 gateway association, Bedrock, Route 53 Resolver) must be classified
-explicitly for the commercial shape; leaving one reachable from participant
-subnets is a design decision, not an incidental implementation detail.
+| Posture | Route fact on the native EC2 backend |
+| --- | --- |
+| `status-quo`, `deny-all`, `none` | The range route table has no `0.0.0.0/0` route and no NAT or IGW target. |
+| `allowlist` | Rejected before launch. |
 
-## Security groups gate ingress, not egress
+ADR-017 and ADR-026 define `deny-all` as a firewall-enforced policy with a
+default route and exception lanes. They define `none` as the removal of the
+default-route egress path. The native EC2 backend creates no default route in
+any accepted mode. Existing private service endpoints (SSM, STS, S3 gateway
+association, Bedrock, Route 53 Resolver) must be classified explicitly for the
+commercial shape. If one stays reachable from participant subnets, that is a
+design decision, not an incidental implementation detail.
 
-Each range subnet gets exactly one security group
-(`aws_security_group.subnet`, one per subnet). Its rules are:
+## Security groups
 
-- **Intra-subnet ingress:** allow all protocols from the subnet's own CIDR.
-- **Connected-peer ingress:** for each `connected_to` entry in the scenario
-  topology, allow all protocols from the peer subnet's CIDR
-  (`aws_security_group_rule.connected_subnet`). The comment notes the NGFW does
-  the actual filtering between connected subnets when present.
-- **Portal management ingress:** TCP 22 (SSH) and TCP 3389 (RDP) from the
-  portal VPC CIDR only (`aws_security_group_rule.portal_ssh` /
-  `portal_rdp`), reachable over VPC peering.
-- **All egress:** protocol `-1`, `0.0.0.0/0` ("Allow all outbound traffic").
+The native EC2 backend gives each guest exactly one security group. Its rules
+are:
 
-So the security group is an **ingress** allowlist: a range subnet accepts L4
-traffic only from its own range (its subnet plus declared `connected_to` peers)
-and from the portal's management ports. It deliberately does **not** restrict
-egress.
+- **Intra-subnet ingress:** all protocols from the CIDR of the guest subnet.
+- **Management ingress:** the management SSH port of the image, over TCP, from
+  the management CIDRs (`PORTAL_NETWORK_CIDRS`).
+- **Participant ingress:** TCP 22 (SSH) or TCP 3389 (RDP) from the access CIDRs
+  (`ACCESS_NETWORK_CIDRS`), only for an admitted participant channel.
+- **Service ingress:** each authored TCP or UDP service port, from the subnet
+  CIDRs of the range.
+- **Egress:** all protocols to the subnet CIDRs of the range only. The backend
+  removes the AWS default all-egress rule before a guest can attach.
 
-### Why egress is left wide open
+The backend rejects ordered node ACLs, because security groups cannot realize
+them. A guest thus accepts L4 traffic only from its own range and from the
+platform management and access networks. Its security group egress also stays
+inside the range.
+
+### Why security groups do not own internet egress
 
 Security groups are stateful L4 (protocol/port/CIDR) filters. They cannot
-express the controls the range actually needs on egress: TLS-SNI / HTTP-Host
-domain allowlists, direct-IP-as-SNI rejection, or a default-deny that also
-covers non-HTTP protocols. Encoding a partial IP-based egress allowlist in the
-security group would be **redundant with, and weaker than**, the firewall, and
-would split the egress policy across two control planes. The design therefore
-makes the AWS Network Firewall the single egress control plane and leaves the
-security group egress open. **The all-egress security group is safe only
-because** every range route table sends `0.0.0.0/0` to the firewall endpoint and
-the firewall's final rule drops everything not explicitly allowlisted.
+express TLS-SNI or HTTP-Host domain allowlists, direct-IP-as-SNI rejection, or
+a default-deny that also covers non-HTTP protocols. ADR-020-R1 does not let
+security groups count as the control for range internet egress. On the native
+EC2 backend, the absent default route contains internet egress.
 
-## The Network Firewall default-deny is the egress control plane
+## The Network Firewall default-deny in the stable VPC
 
-The stable range VPC pins user-subnet egress to the firewall and the firewall
-enforces default-deny:
+The stable range VPC pins egress from its private route table to the firewall,
+and the firewall enforces default-deny:
 
-- **Routing:** the private route table sends user-subnet `0.0.0.0/0` to the
-  firewall endpoint (`firewall.tf` `aws_route.private_to_firewall`); the runtime
-  module attaches each range subnet to a route table whose `0.0.0.0/0` target is
-  the firewall endpoint (`main.tf` `aws_route.firewall`, gated on
-  `var.firewall_endpoint_id`). The firewall subnet routes onward to NAT, and NAT
-  to the IGW.
+- **Routing:** the private route table sends `0.0.0.0/0` to the firewall
+  endpoint (`firewall.tf` `aws_route.private_to_firewall`). The firewall subnet
+  routes onward to NAT, and NAT routes to the IGW. Range route tables of the
+  native EC2 backend do not use this path.
 - **Policy (STRICT_ORDER, lower priority evaluated first):** NGFW-subnet bypass
   (priority 1, only with persistent NGFW infrastructure); victim IP allowlist on
   TCP 443 to PANW/GCP CIDRs (chunked); victim domain SNI/Host allowlist; optional
@@ -128,57 +130,57 @@ Issue #1172 tracks this posture; the preflight rationale is in
 
 ## Cross-range and participant isolation
 
-Because all ranges share one VPC, the VPC's implicit local route makes every
-range subnet CIDR reachable at the IP layer. Isolation is the composition of the
-two layers above:
+Because all ranges share one VPC, the implicit local route of the VPC makes
+every range subnet CIDR reachable at the IP layer. Isolation is the
+composition of the layers above:
 
-- **Lateral (within the shared VPC):** a range subnet's security group admits
-  ingress only from its own range (own CIDR + `connected_to` peers) and the
-  portal's management ports. Another range's subnet CIDR is **not** in that
-  ingress allowlist, so a host in range A cannot open L4 connections into range
-  B. Security-group *ingress* is what segments ranges from each other locally.
-- **Internet (egress / exfiltration / C2):** a compromised range host has open
-  security-group egress, but the route-table-to-firewall path plus the
-  default-deny means it can only reach the narrow allowlisted destinations
-  (victim XDR/XSIAM endpoints, NTP). DNS queries use the in-VPC split-horizon
-  resolver; unknown external names are blocked at the Route 53 Resolver DNS
-  Firewall layer and direct public-recursive `*:53` egress is dropped. It cannot
-  open arbitrary internet TCP or UDP connections. **This internet containment
-  relies on the Network Firewall default-deny plus the split-horizon DNS policy,
-  not on security groups.**
+- **Lateral (within the shared VPC):** a guest security group admits ingress
+  only from its own range and from the management and access networks. Its
+  egress admits only the subnet CIDRs of its own range. The subnet CIDR of
+  another range is **not** in either list. Thus a host in range A cannot open
+  L4 connections into range B. Security groups segment ranges from each other
+  locally.
+- **Internet (egress / exfiltration / C2):** the range route table has no
+  default route, so a compromised range host has no routed path to the
+  internet. DNS queries use the in-VPC split-horizon resolver, and the Route 53
+  Resolver DNS Firewall blocks unknown external names. **This internet
+  containment relies on the route table and the split-horizon DNS policy, not
+  on security groups.**
 
-That division is the finding NET-7 documents: security groups own local
-reachability; the firewall owns internet egress. Neither layer provides VPC-level
+That division is the finding NET-7 documents. Security groups own local
+reachability, and routing owns internet egress. Neither layer provides VPC-level
 isolation between ranges, and the design does not claim it does: ranges are
 co-tenant subnets in one VPC by deliberate choice (see the single-AZ placement
 decision, ADR-021 / [range-single-az-placement.md](range-single-az-placement.md)).
 
 ## Blast radius
 
-- A compromise contained to one range instance cannot reach another range's
-  hosts (target security-group ingress denies it) and cannot reach the internet
-  except through the firewall's allowlisted lanes (default-deny drops the rest).
-- The failure mode that would widen the blast radius is loss of the firewall
-  egress path, because the security groups would then impose no egress limit at
-  all. That is exactly the NAT-bypass hazard below.
+- A compromise contained to one range instance cannot reach the hosts of
+  another range, because the target security-group ingress denies it. It has
+  no routed path to the internet.
+- A default route on a range route table would widen the blast radius. Before
+  the backend converges routes, it rejects an unadmitted destination in an
+  owned range route table. After convergence, it verifies the exact route set.
 
 ## The `enable_network_firewall = false` NAT-bypass hazard
 
-When `enable_network_firewall = false`, the private route table's `0.0.0.0/0`
-target becomes the NAT Gateway directly (`firewall.tf`
-`aws_route.private_to_nat`) and the runtime module's firewall route is not
-created (it is gated on a non-empty `firewall_endpoint_id`). In that mode there
-is **no default-deny**: the all-egress security groups now allow unrestricted
-outbound internet access from every range host. This is acceptable only as an
-explicit, dev-only opt-out. Making the firewall optional in any production
-profile is a security-posture change that requires its own ADR and guardrail; it
-is out of scope for this documentation issue.
+When `enable_network_firewall = false`, the `0.0.0.0/0` target of the private
+route table becomes the NAT Gateway directly (`firewall.tf`
+`aws_route.private_to_nat`). In that mode, the stable subnets that use the
+private route table have **no** default-deny. Range route tables of the native
+EC2 backend have no default route, so this setting does not give range guests
+an internet path. This mode is acceptable only as an explicit, dev-only
+opt-out. Making the firewall optional in any production profile is a
+security-posture change that requires its own ADR and guardrail. It is out of
+scope for this documentation issue.
 
 ## Evidence
 
 | Concern | File |
 | --- | --- |
-| Per-subnet SG (all egress, ingress allowlist) | `shifter/engine/provisioner/terraform/modules/range/main.tf` |
+| Per-guest SG (range-only egress, ingress allowlist) | `shifter/engine/provisioner/realization/ec2/network.py` |
+| Range subnets and route table (no default route) | `shifter/engine/provisioner/realization/ec2/network_apply.py` |
+| Egress mode admission (`allowlist` rejected) | `shifter/shifter_platform/shared/contracts/range_instantiation_policy.py` |
 | Default SG lockdown | `platform/terraform/modules/range/vpc/main.tf` |
 | Firewall policy, default-deny, IP-SNI reject, routing | `platform/terraform/modules/range/vpc/firewall.tf` |
 | Split-horizon DNS, DHCP, resolver query logs | `platform/terraform/modules/range/vpc/dns_resolver.tf` |
@@ -189,9 +191,7 @@ is out of scope for this documentation issue.
 
 - No change to security groups, firewall policy, routing, NAT, or the
   `enable_network_firewall` default.
-- No claim that security groups enforce cross-range internet isolation, and no
-  claim that all-egress security groups are safe independent of the route-table
-  and default-deny dependency.
+- No claim that security groups enforce cross-range internet isolation.
 - No multi-VPC-per-range redesign; that is a placement question handled by
   ADR-021.
 - This document does not restate the ADR-017 egress allowlist contract; it

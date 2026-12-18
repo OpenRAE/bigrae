@@ -143,8 +143,8 @@ private services tier:
   lookup). v1 enforces SG-to-SG microsegmentation as the boundary for
   this traffic. A follow-up can split RDS / Redis into a dedicated
   data subnet tier so the firewall covers Django ↔ data as well.
-- **Portal ↔ range peering traffic**: not in scope; the range-side
-  Network Firewall already owns the range egress boundary.
+- **Portal ↔ range peering traffic**: not in scope. The range route
+  tables own the range egress boundary (see [Range VPC](#range-vpc)).
 
 ### Range VPC
 
@@ -154,9 +154,11 @@ private services tier:
 | NAT Subnet | NAT Gateway for egress |
 | User Subnets | Range instances (allocated at runtime by provisioner) |
 
-Traffic flow: `User Subnet → Network Firewall → NAT Gateway → IGW → Internet`
+Traffic flow from the stable private route table: `Private subnet → Network Firewall → NAT Gateway → IGW → Internet`
 
-Network Firewall applies domain-based egress filtering. User subnets created at runtime, not by Terraform.
+Network Firewall applies domain-based egress filtering to that path. The NGFW and SSM-endpoint subnets use the private route table.
+
+The native EC2 backend of the provisioner creates the user subnets at runtime, not Terraform. Each range gets its own route table. That table holds only the VPC local route and peering routes to the management and access CIDRs, with no default route. Range instances thus have no internet path. See [Range Network Isolation Model](../../architecture/range-isolation-model.md).
 
 Defined in `platform/terraform/modules/range/vpc/`.
 
@@ -169,9 +171,9 @@ Bidirectional peering between Portal and Range VPCs. Enables SSH/RDP from the pl
 | Location | Groups |
 |----------|--------|
 | Portal | ALB, EC2, RDS, Redis |
-| Range | Defined per instance type (see Engine docs) |
+| Range | One for each range guest, created by the native EC2 backend |
 
-Range security groups allow SSH ingress from Portal VPC CIDR for terminal access.
+A range security group admits the management SSH port from the management CIDRs (`PORTAL_NETWORK_CIDRS`). It admits participant SSH or RDP from the access CIDRs (`ACCESS_NETWORK_CIDRS`) for an admitted channel. Its egress admits only the subnet CIDRs of the range.
 
 ## GCP
 

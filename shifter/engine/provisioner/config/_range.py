@@ -29,7 +29,6 @@ class InstanceConfig:
         agent_presigned_url: Presigned URL for agent download (optional).
         dc_config: Domain controller configuration (optional).
         join_domain: Whether this instance should join a domain.
-        dc_config_param_name: SSM parameter path for DC config (optional).
     """
 
     # Required: correlation key for tagging and DB updates
@@ -49,8 +48,6 @@ class InstanceConfig:
     dc_config: dict[str, str] | None = None
     # Whether this instance should join a domain
     join_domain: bool = False
-    # SSM parameter path for DC config
-    dc_config_param_name: str | None = None
 
 
 @dataclass

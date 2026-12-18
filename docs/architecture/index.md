@@ -11,6 +11,9 @@ Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
 Original evidence and paths remain available for traceability.
 
+The [Terraform Checkov policy preflight (#2878)](terraform-checkov-policy-preflight-2878.md)
+records rule parity, scan coverage, and deployment authorization boundaries before checker retirement.
+
 The [#3050 retirement boundary](design-record-retirement-boundary-3050.md) explains the proposed cleanup of retired design records.
 It records constraints, not completed removal decisions.
 

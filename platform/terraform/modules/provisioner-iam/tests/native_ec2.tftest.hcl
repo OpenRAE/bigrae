@@ -8,7 +8,6 @@ variables {
   environment                = "test"
   role_name                  = "test-provisioner"
   role_id                    = "test-provisioner"
-  permissions_boundary_arn   = "arn:aws:iam::123456789012:policy/boundary"
   engine_state_bucket_arn    = "arn:aws:s3:::test-state"
   engine_locks_table_arn     = "arn:aws:dynamodb:us-east-2:123456789012:table/test-locks"
   engine_secrets_kms_key_arn = "arn:aws:kms:us-east-2:123456789012:key/test"
@@ -17,7 +16,6 @@ variables {
   agent_s3_kms_key_arn       = "arn:aws:kms:us-east-2:123456789012:key/test-storage"
   range_vpc_id               = "vpc-mock-range"
   range_availability_zone    = "us-east-2a"
-  range_instance_role_arn    = "arn:aws:iam::123456789012:role/range"
 }
 run "native_guest_creation_and_cleanup_remain_environment_scoped" {
   command = plan

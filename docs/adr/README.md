@@ -376,28 +376,35 @@ Current mechanisms:
   Accepted-risk waivers MUST have an entry in `docs/adr/exceptions.yaml`
   with owner, reason, expiry, affected paths, and the Checkov policy ID.
 
-- `scripts/check_tf_rds_security/check_tf_rds_security.py`: ADR-004-R12
-  RDS hardening check for the two first-party AWS RDS instances. It
-  requires literal IAM DB auth enablement and an explicit non-empty CA
-  certificate identifier, complementing Checkov's RDS policies.
+- `scripts/checkov_policies/`: the Shifter custom Checkov policies
+  (`CKV_SHIFTER_*`). The `security-iac` job loads them in the blocking scans of
+  `platform/terraform/` and `shifter/engine/provisioner/terraform/`. It runs
+  their tests in `scripts/tests/checkov_policies/` first. Since #2878, they
+  replace the repo-native `scripts/check_tf_*` Terraform checkers.
 
-- `scripts/check_tf_iam_ssm_range_scope/check_tf_iam_ssm_range_scope.py`:
-  ADR-004-R17 IAM check for SSM Parameter Store grants on the shared range guest instance role.
-  It rejects Resource wildcards across the environment or range segment.
-  Rejected examples include `parameter/shifter/*/range/*` and an unbounded `parameter/shifter/<env>/range/*`. The provisioner
-  orchestrator role's env-scoped grant is not inspected. Guards the #1178
-  cross-tenant credential-access fix.
+- `scripts/checkov_policies/shifter_rds_security.py`: ADR-004-R12 RDS
+  hardening policies CKV_SHIFTER_1 and CKV_SHIFTER_2 for the first-party AWS RDS
+  instances. They require literal IAM DB auth enablement and an explicit
+  non-empty CA certificate identifier, in addition to the Checkov RDS policies.
+
+- `scripts/checkov_policies/shifter_iam_ssm_range_scope.py`: ADR-004-R17 policy
+  CKV_SHIFTER_50 for SSM Parameter Store grants on the shared range guest
+  instance role. It rejects Resource wildcards across the environment or range
+  segment, for example `parameter/shifter/*/range/*` and an unbounded
+  `parameter/shifter/<env>/range/*`. It guards the #1178 cross-tenant
+  credential-access fix.
 
 - ADR-004-R21's legacy guest-role issuer and dedicated checker have been removed.
   Issue #2909 removed the broker (ADR-068). ADR-064 defines the keyless, predict-only guest model identity.
   The general IAM checks remain.
 
-- `scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py` and
-  `scripts/check_tf_iam_elb_scope/check_tf_iam_elb_scope.py`: ADR-004-R25
-  request-owned VPN gateway hardening. The checks pin exact gateway role and instance-profile permissions-boundary carve-outs and the tamper deny.
-  They separate GWLB and `shifter-vpn-*` NLB action/resource namespaces.
-  `CreateListener` requires parent-NLB authorization and ownership resource tags.
-  The runtime VPN listener must send `local.common_tags` at creation.
+- ADR-004-R25 is retired (#2878). The per-range VPN gateway and VPN NLB were
+  removed with the legacy AWS range module. The VPN parts of the IAM role-naming
+  and ELB scope checks were retired with them, and no rule replaces them.
+  `scripts/checkov_policies/shifter_iam_role_naming.py` policy CKV_SHIFTER_207
+  requires the CI role permissions boundary to deny IAM on every resource, with
+  no resource carve-out. The only exception is the exact reviewed
+  `iam:PassedToService` condition.
 
 - `scripts/adr_guard/adr_guard.py` `mcp-no-shell-exec` check:
   flags any file under `mcp/` (`.js`, `.mjs`, `.cjs`) that imports
@@ -850,8 +857,8 @@ The guardrails change as follows:
   maximum provenance for each pushed build, and an attestation of each built
   digest with `push-to-registry: true`.
 
-- `scripts/check_tf_gcp_wif_trust` covers the closed impersonation grant. It rejects a default on `github_repository_id`,
-  `github_owner_id`, and `purpose_contexts`. Its resolved-plan verifier requires
+- The `shifter_gcp_wif_trust` Checkov policies cover the closed impersonation grant. They reject a default on `github_repository_id`,
+  `github_owner_id`, and `purpose_contexts`. The resolved-plan verifier, `scripts/bootstrap/gcp_resolved_plan.py`, requires
   no WIF provider when no federated subject exists, and exactly one provider
   otherwise. It also requires the token-creator grants to equal the named
   principals.
@@ -897,9 +904,11 @@ The guardrails change as follows:
 - The `global-iam-drift-check` and `aws-platform-renders-deploy-tfvars` checks
   and the `check_tf_runner_network` guard are removed with the workflows and the
   runner that they protected.
-- `check_tf_iam_role_naming` reads `platform/terraform/global/iam/deploy-role.tf`.
-  It keeps the attachment cap and the `iam_scoped` policy checks. The image-role
-  checks are removed with the image role.
+- The deploy-role checks read `platform/terraform/global/iam/deploy-role.tf`.
+  They keep the attachment cap and the `iam_scoped` policy checks. The image-role
+  checks are removed with the image role. Since #2878, the Checkov policies
+  CKV_SHIFTER_203 to CKV_SHIFTER_207 in
+  `scripts/checkov_policies/shifter_iam_role_naming.py` hold these checks.
 - `platform/terraform/global/iam/tests/deploy-trust.tftest.hcl` proves that only
   named operator principals can assume the deploy role.
 - The `CKV2_AWS_57` skip is removed from `platform/terraform/.checkov.yaml`.

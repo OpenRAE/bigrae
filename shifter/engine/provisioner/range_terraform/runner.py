@@ -1,18 +1,16 @@
-"""Runner for range infrastructure operations.
+"""Runner for legacy-plan range infrastructure operations.
 
-AWS ranges still use Terraform-backed infrastructure modules. GCP routes to an
-explicit provider-native backend: the closed GCE VM range-cell request or the
-retained GDC path. Neither uses the retired Compute Engine Terraform module.
+GCP routes to an explicit provider-native backend: the closed GCE VM range-cell
+request or the retained GDC path. AWS ranges use the native ``ec2`` backend, so
+this path refuses AWS. Neither provider uses a range Terraform module.
 """
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from shared.contracts.range_cells import is_gcp_vm_range_cell_request
 from shared.contracts.range_instantiation_policy import InstantiationPurpose, evaluate_gcp_backend_admission
 
-import terraform_base
 from cloud.exceptions import CloudError, CloudProviderNotImplementedError
 from config import get_gcp_range_backend, load_gce_range_cell_config, resolve_cloud_provider
 from gcp.range_cell import backend as range_cell_backend
@@ -20,27 +18,10 @@ from gdc import networks as gdc_networks
 from gdc import scenario_pods
 from gdc.vm_runtime import assets as vm_runtime_assets
 
-AWS_RANGE_MODULE_PATH = Path(__file__).parents[1] / "terraform" / "modules" / "range"
-
-_LABEL = "Range"
-
 
 def _get_provider() -> str:
     """Return the resolved cloud provider identifier (e.g. ``aws`` or ``gcp``)."""
     return resolve_cloud_provider()
-
-
-def get_range_module_path() -> Path:
-    """Return the provider-specific range Terraform module path."""
-    provider = _get_provider()
-    if provider == "gcp":
-        raise RuntimeError(
-            "Active GCP range provisioning targets a provider-native runner and does not expose a "
-            "Terraform module path. Call apply_range()/destroy_range() for the provider-routed path."
-        )
-    if provider == "aws":
-        return AWS_RANGE_MODULE_PATH
-    raise CloudProviderNotImplementedError(provider)
 
 
 def _resolve_backend(backend: str | None) -> str:
@@ -73,35 +54,15 @@ def _validate_range_cell_route(variables: dict[str, Any] | None, backend: str | 
         raise RuntimeError("The GCP/GCE VM range-cell backend requires an admitted range-cell contract request")
 
 
-def get_range_state_key_prefix(backend: str | None = None) -> str:
-    """Return the provider-specific Terraform state key prefix."""
-    if _uses_active_gdc_range_plane(backend):
-        return "gcp/gdc-ranges"
-    if _uses_gce_range_cells(backend):
-        return "gcp/gce-range-cells"
-    provider = _get_provider()
-    if provider == "aws":
-        return "ranges"
-    raise CloudProviderNotImplementedError(provider)
-
-
-def has_terraform_state(request_uuid: str, backend: str | None = None) -> bool:
-    """Check if Terraform state exists for the given Range request."""
-    if _uses_active_gdc_range_plane(backend) or _uses_gce_range_cells(backend):
-        return False
-    return terraform_base.has_terraform_state(get_range_state_key_prefix(backend), request_uuid)
-
-
 def apply_range(
     request_uuid: str,
     variables: dict[str, Any],
-    working_dir: Path | None = None,
     *,
     purpose: InstantiationPurpose = InstantiationPurpose.LIVE_FIRE,
     gce_apply_range_cell: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
     backend: str | None = None,
 ) -> dict[str, Any]:
-    """Run terraform apply for Range and return outputs.
+    """Realize a legacy-plan range on its GCP backend and return outputs.
 
     ``purpose`` defaults to live-fire, the only purpose any current caller uses.
     A live-fire provision reaching the GDC route is denied as defense in depth
@@ -143,20 +104,17 @@ def apply_range(
             "instances": [*vm_output, *pod_output],
         }
 
-    if working_dir is None:
-        working_dir = get_range_module_path()
-    return terraform_base.apply(get_range_state_key_prefix(), request_uuid, variables, working_dir, _LABEL)
+    raise CloudProviderNotImplementedError(_get_provider())
 
 
 def destroy_range(
     request_uuid: str,
-    working_dir: Path | None = None,
     variables: dict[str, Any] | None = None,
     *,
     gce_destroy_range_cell: Callable[[str, dict[str, Any] | None], None] | None = None,
     backend: str | None = None,
 ) -> None:
-    """Run terraform destroy for Range.
+    """Tear down a legacy-plan range on its GCP backend.
 
     ``backend`` is the per-operation ownership binding resolved at operation start
     from the persisted Range (#1666). When supplied, teardown routes from it -- so
@@ -178,13 +136,4 @@ def destroy_range(
         gdc_networks.destroy_range_networks(request_uuid, variables)
         return
 
-    if working_dir is None:
-        working_dir = get_range_module_path()
-    terraform_base.destroy(get_range_state_key_prefix(backend), request_uuid, working_dir, _LABEL, variables=variables)
-
-
-def cleanup_range_state(request_uuid: str, backend: str | None = None) -> None:
-    """Delete range Terraform state after destroy."""
-    if _uses_active_gdc_range_plane(backend) or _uses_gce_range_cells(backend):
-        return
-    terraform_base.cleanup_state(get_range_state_key_prefix(backend), request_uuid, _LABEL)
+    raise CloudProviderNotImplementedError(_get_provider())

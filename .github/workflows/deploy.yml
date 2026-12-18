@@ -131,16 +131,11 @@ jobs:
               - 'scripts/stack-smoke/**'
               - 'shifter/environment-packs/preparation-http-smoke/**'
               - 'shifter/environment-packs/shifter-raes-validation/**'
-              # Guardrail scripts that the Quality workflow invokes
-              # directly (their CI steps live in _quality.yml's
-              # terraform-lint job). A change to these scripts or their
-              # tests must re-run Quality so the guardrail's enforcement
-              # is verified, but it shouldn't trigger any deploy.
-              - 'scripts/check_tf_iam_ec2_scope/**'
-              - 'scripts/check_tf_iam_elb_scope/**'
-              - 'scripts/check_tf_sg_cidrs/**'
-              - 'scripts/check_tf_kms_secrets_grant/**'
-              - 'scripts/check_tf_rds_security/**'
+              # Checkov custom policies and their tests. The Quality
+              # workflow runs them in the security-iac job. A change to
+              # them must re-run Quality, but it does not trigger a deploy.
+              - 'scripts/checkov_policies/**'
+              - 'scripts/tests/checkov_policies/**'
               # Guardrail / ADR-registry surfaces. A change to any of
               # these must re-run Quality so adr_guard catches a broken
               # registry, malformed exception entry, or pre-commit hook

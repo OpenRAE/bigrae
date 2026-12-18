@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -929,10 +928,6 @@ class TestGdcProvisioning:
             )
             mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
             mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-central1-a"))
-            mp.setattr("range_terraform.variables._get_kali_instance_type", MagicMock(return_value="n2-standard-2"))
-            mp.setattr("range_terraform.variables._get_victim_instance_type", MagicMock(return_value="n2-standard-2"))
-            mp.setattr("range_terraform.variables._get_windows_instance_type", MagicMock(return_value="n2-standard-4"))
-            mp.setattr("range_terraform.variables._get_dc_instance_type", MagicMock(return_value="n2-standard-4"))
 
             variables = _build_range_terraform_variables(
                 request_id="req-123",
@@ -963,54 +958,16 @@ class TestGdcProvisioning:
         assert variables["ngfw_attachment"]["route_next_hop_ip"] == "10.200.0.2"
         # GCP path must NOT include the AWS-only Secrets Manager CMK ARN (#213).
         assert "secrets_kms_key_arn" not in variables
+        # GCP sizes VMs from profiles, so no role or OS instance-type default applies.
+        assert variables["subnets"][0]["instances"][0]["instance_type"] == ""
 
-    def test_build_range_terraform_variables_aws_includes_secrets_kms_key_arn(self):
-        """AWS range tfvars include the Secrets Manager CMK ARN (#213).
-
-        Mirrors the NGFW positive coverage in test_terraform_runner.py: the
-        runtime range Terraform module's `aws_secretsmanager_secret.ssh_key`
-        resource depends on this variable.
-        """
+    def test_build_range_terraform_variables_range_egress_mode_from_env(self):
+        """Range variables carry range_egress_mode from the deployment baseline (#1171)."""
         from range_terraform.variables import _build_range_terraform_variables
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setenv("CLOUD_PROVIDER", "aws")
+            mp.setenv("CLOUD_PROVIDER", "gcp")
             mp.setenv("ENVIRONMENT", "dev")
-            mp.setenv("SECRETS_KMS_KEY_ARN", "arn:aws:kms:us-east-2:123456789012:key/abcd-1234")
-            mp.setenv("RANGE_INSTANCE_PROFILE_NAME", "shifter-dev-range-profile")
-            mp.setattr(
-                "range_terraform.variables.load_range_network_config",
-                MagicMock(
-                    return_value=SimpleNamespace(
-                        network_id="vpc-test",
-                        network_cidr="10.1.0.0/16",
-                        primary_portal_cidr="10.0.0.0/16",
-                    )
-                ),
-            )
-            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-            mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
-
-            variables = _build_range_terraform_variables(
-                request_id="req-aws-1",
-                range_id=1,
-                user_id=2,
-                range_spec={"ngfw": False, "subnets": []},
-            )
-
-        assert variables["secrets_kms_key_arn"] == "arn:aws:kms:us-east-2:123456789012:key/abcd-1234"
-        assert variables["kali_ami_id"] == "ami-deadbeef"
-
-    def test_build_range_terraform_variables_aws_range_egress_mode_from_env(self):
-        """AWS range tfvars carry range_egress_mode for the runtime module (#1171)."""
-        from range_terraform.variables import _build_range_terraform_variables
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setenv("CLOUD_PROVIDER", "aws")
-            mp.setenv("ENVIRONMENT", "dev")
-            mp.setenv("SECRETS_KMS_KEY_ARN", "arn:aws:kms:us-east-2:123456789012:key/abcd-1234")
-            mp.setenv("RANGE_INSTANCE_PROFILE_NAME", "shifter-dev-range-profile")
             mp.setenv("RANGE_EGRESS_MODE", "none")
             mp.setenv("S3_ENDPOINT_ID", "vpce-s3-test")
             mp.setattr(
@@ -1023,15 +980,14 @@ class TestGdcProvisioning:
                     )
                 ),
             )
-            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
+            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-central1-a"))
             mp.setattr(
                 "range_terraform.variables.generate_presigned_url",
                 MagicMock(return_value="https://signed.example/agent"),
             )
 
             variables = _build_range_terraform_variables(
-                request_id="req-aws-none",
+                request_id="req-none",
                 range_id=1,
                 user_id=2,
                 range_spec={
@@ -1058,75 +1014,6 @@ class TestGdcProvisioning:
         assert variables["range_egress_mode"] == "none"
         assert variables["s3_endpoint_id"] == ""
         assert variables["subnets"][0]["instances"][0]["agent_presigned_url"] == ""
-
-    def test_build_range_terraform_variables_aws_raises_when_secrets_kms_key_arn_missing(self):
-        """Fail-fast on missing SECRETS_KMS_KEY_ARN for AWS range path (#213)."""
-        from range_terraform.variables import _build_range_terraform_variables
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setenv("CLOUD_PROVIDER", "aws")
-            mp.setenv("ENVIRONMENT", "dev")
-            mp.setenv("RANGE_INSTANCE_PROFILE_NAME", "shifter-dev-range-profile")
-            mp.delenv("SECRETS_KMS_KEY_ARN", raising=False)
-            mp.setattr(
-                "range_terraform.variables.load_range_network_config",
-                MagicMock(
-                    return_value=SimpleNamespace(
-                        network_id="vpc-test",
-                        network_cidr="10.1.0.0/16",
-                        primary_portal_cidr="10.0.0.0/16",
-                    )
-                ),
-            )
-            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-            mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
-
-            with pytest.raises(KeyError, match="SECRETS_KMS_KEY_ARN"):
-                _build_range_terraform_variables(
-                    request_id="req-aws-2",
-                    range_id=1,
-                    user_id=2,
-                    range_spec={"ngfw": False, "subnets": []},
-                )
-
-    @staticmethod
-    def _example_vm_range_spec() -> dict[str, Any]:
-        return {
-            "ngfw": False,
-            "subnets": [
-                {
-                    "name": "attack",
-                    "uuid": "u1",
-                    "instances": [
-                        {
-                            "uuid": "i1",
-                            "name": "kali",
-                            "role": "attacker",
-                            "os_type": "kali",
-                            "ami_key": "example-vm",
-                        }
-                    ],
-                }
-            ],
-        }
-
-    @staticmethod
-    def _patch_aws_range_terraform_helpers(mp: pytest.MonkeyPatch) -> None:
-        """Common AWS-path mocks shared by the Example agent range_terraform.variables tests (#1377)."""
-        mp.setattr(
-            "range_terraform.variables.load_range_network_config",
-            MagicMock(
-                return_value=SimpleNamespace(
-                    network_id="vpc-test",
-                    network_cidr="10.1.0.0/16",
-                    primary_portal_cidr="10.0.0.0/16",
-                )
-            ),
-        )
-        mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-        mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-        mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
 
     def test_build_range_variables_gce_preserves_scenario_intent(self):
         """GCE carries scenario intent only inside the digest-bound artifact."""
@@ -1193,14 +1080,14 @@ class TestGdcProvisioning:
         assert variables["network_bindings"] == [{"subnet_ref": "s1", "cidr": "10.50.2.0/28"}]
         assert variables["access_declarations"] == scenario_payload["participant_access"]
 
-    def test_build_range_variables_aws_routes_to_terraform_vars(self):
-        """Without the GCE backend, the dispatcher returns AWS Terraform variables."""
+    def test_build_range_variables_refuses_aws(self):
+        """Without the GCE backend, the dispatcher refuses AWS (native ec2 owns AWS ranges)."""
+        from cloud.exceptions import CloudProviderNotImplementedError
         from range_terraform.variables import build_range_variables
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("CLOUD_PROVIDER", "aws")
             mp.setenv("ENVIRONMENT", "dev")
-            mp.setenv("SECRETS_KMS_KEY_ARN", "arn:aws:kms:us-east-2:123456789012:key/abcd-1234")
             mp.setattr(
                 "range_terraform.variables.load_range_network_config",
                 MagicMock(
@@ -1212,18 +1099,9 @@ class TestGdcProvisioning:
                 ),
             )
             mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
 
-            variables = build_range_variables(
-                "req-aws",
-                1,
-                2,
-                {"ngfw": False, "subnets": []},
-            )
-
-        # AWS-only variables are present; the GCE shape omits these.
-        assert "secrets_kms_key_arn" in variables
-        assert variables["kali_ami_id"] == "ami-deadbeef"
+            with pytest.raises(CloudProviderNotImplementedError, match="aws"):
+                build_range_variables("req-aws", 1, 2, {"ngfw": False, "subnets": []})
 
     def test_run_range_terraform_rejects_non_ready_gcp_ngfw(self, monkeypatch):
         from range_terraform.ops import run_range_terraform
@@ -1369,13 +1247,33 @@ class TestDcSetupRouting:
             assert _should_promote_dc_at_runtime("aws") is False
             assert _should_promote_dc_at_runtime("gcp") is False
 
-    def test_run_dc_setup_keeps_prebaked_mode_for_aws(self, monkeypatch):
+    @pytest.mark.parametrize("provider", ["aws", "azure"])
+    def test_run_dc_setup_refuses_non_gcp_provider(self, monkeypatch, provider):
+        """AWS ranges use the native ec2 backend, so legacy DC setup refuses AWS."""
+        from cloud.exceptions import CloudProviderNotImplementedError
+        from instances.dc_setup import _run_dc_setup
+
+        build_execution = MagicMock()
+        monkeypatch.setenv("CLOUD_PROVIDER", provider)
+        monkeypatch.setattr("instances.dc_setup.build_guest_execution_context", build_execution)
+
+        with pytest.raises(CloudProviderNotImplementedError, match=provider):
+            _run_dc_setup(
+                instance_data={"hostname": "dc-01", "name": "dc-01"},
+                instance_id="range-42-dc-01",
+                dc_config={"domain_name": "range.local", "netbios_name": "RANGE"},
+                agent_presigned_url="",
+            )
+
+        build_execution.assert_not_called()
+
+    def test_run_dc_setup_keeps_prebaked_mode_for_gcp(self, monkeypatch):
         from instances.dc_setup import _run_dc_setup
 
         mock_execution = MagicMock()
-        mock_execution.target = "i-1234567890"
+        mock_execution.target = "10.200.0.20"
         mock_execution.document_name = "AWS-RunPowerShellScript"
-        mock_execution.transport_name = "ssm"
+        mock_execution.transport_name = "range-pod-ssh"
         mock_execution.executor = MagicMock()
         mock_execution.executor.run_command.return_value = MagicMock(success=True, stderr="")
 
@@ -1395,11 +1293,12 @@ class TestDcSetupRouting:
         monkeypatch.setattr("instances.dc_setup.SetupOrchestrator", MagicMock(return_value=mock_orchestrator))
         monkeypatch.setattr("instances.dc_setup.DCSetupPlan", dc_plan_cls)
         monkeypatch.setattr("instances.dc_setup._should_promote_dc_at_runtime", MagicMock(return_value=False))
+        monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         monkeypatch.setenv("DC_DOMAIN_PASSWORD", "Secret123!")
 
         _run_dc_setup(
             instance_data={"hostname": "dc-01", "name": "dc-01", "public_key": "ssh-rsa AAAA"},
-            instance_id="i-1234567890",
+            instance_id="range-42-dc-01",
             dc_config={"domain_name": "range.local", "netbios_name": "RANGE"},
             agent_presigned_url="",
             public_key="ssh-rsa AAAA",

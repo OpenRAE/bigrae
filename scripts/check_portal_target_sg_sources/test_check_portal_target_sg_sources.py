@@ -203,8 +203,7 @@ class CheckPortalTargetSgSourcesTest(unittest.TestCase):
             self.assertEqual(check_file(tf), [])
 
     def test_non_target_sg_ingress_ignored(self) -> None:
-        # A broad CIDR on a non-portal-target SG is out of this guard's
-        # scope (check_tf_sg_cidrs owns range/provisioner SGs).
+        # A broad CIDR on a non-portal-target SG is out of this guard's scope.
         with tempfile.TemporaryDirectory() as tmp:
             tf = _write(
                 Path(tmp),

@@ -161,10 +161,8 @@ def test_gce_variable_builder_rejects_missing_scenario_artifact():
 )
 def test_contract_request_cannot_fall_back_to_an_unsafe_backend(monkeypatch, environment):
     gdc_network_apply = MagicMock()
-    terraform_apply = MagicMock()
     request = _contract_request()
     monkeypatch.setattr("range_terraform.runner.gdc_networks.apply_range_networks", gdc_network_apply)
-    monkeypatch.setattr("range_terraform.runner.terraform_base.apply", terraform_apply)
 
     with (
         patch.dict("os.environ", environment, clear=True),
@@ -173,7 +171,6 @@ def test_contract_request_cannot_fall_back_to_an_unsafe_backend(monkeypatch, env
         apply_range("request-a", request)
 
     gdc_network_apply.assert_not_called()
-    terraform_apply.assert_not_called()
 
 
 def test_contract_request_routes_to_gce_without_reclassification():
@@ -279,7 +276,6 @@ def test_reloaded_gce_range_can_destroy_without_scenario_cidrs(monkeypatch):
     monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", MagicMock(return_value=range_data))
     monkeypatch.setattr("components.network.subnet_allocation.read_range_subnets", MagicMock(return_value=()))
     monkeypatch.setattr("range_terraform.ops.runner.destroy_range", destroy)
-    monkeypatch.setattr("range_terraform.ops.runner.cleanup_range_state", MagicMock())
     monkeypatch.setattr("range_terraform.ops._remove_ngfw_attachments_for_destroy", MagicMock())
     monkeypatch.setattr("range_terraform.ops._post_destroy_cleanup", MagicMock())
     monkeypatch.setattr("range_terraform.ops._maybe_pause_user_ngfw", MagicMock())

@@ -171,10 +171,13 @@ resource "google_project_iam_custom_role" "packer_image_export_bucket_discovery"
   ]
 }
 
+# The constructed role name is known at plan time, so the saved-plan verifier
+# can check the role (#2878). It equals the custom role's id attribute.
 resource "google_project_iam_member" "packer_image_export_bucket_discovery" {
-  project = var.project_id
-  role    = google_project_iam_custom_role.packer_image_export_bucket_discovery.id
-  member  = "serviceAccount:${var.packer_service_account_email}"
+  project    = var.project_id
+  role       = "projects/${var.project_id}/roles/packerImageExportBucketDiscovery"
+  member     = "serviceAccount:${var.packer_service_account_email}"
+  depends_on = [google_project_iam_custom_role.packer_image_export_bucket_discovery]
 }
 
 output "staging_bucket_name" {

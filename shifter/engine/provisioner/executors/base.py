@@ -4,8 +4,8 @@ Defines the two structural executor ports plus the shared ``CommandResult``
 dataclass and exception classes used across all executors:
 
 - ``CommandExecutor`` — the guest command-execution port (``run_command`` /
-  ``wait_for_ready`` / ``reboot_and_wait``) implemented by SSM/SSH/NGFW/guest
-  transports and consumed by ``SetupOrchestrator``.
+  ``wait_for_ready`` / ``reboot_and_wait``) implemented by the SSH, NGFW,
+  and guest transports and consumed by ``SetupOrchestrator``.
 - ``ActionExecutor`` — the provider action-dispatch port
   (``execute_action(action, context)``) implemented by ``AWSExecutor`` and
   consumed by ``OpsOrchestrator``.
@@ -80,8 +80,8 @@ class CommandExecutor(Protocol):
     """Guest command-execution port.
 
     Implemented by the transports that run scripts/commands against a guest
-    target (SSMExecutor, SSHExecutor, NGFWExecutor, GuestSSHExecutor,
-    RangePodSSHExecutor) and consumed by ``SetupOrchestrator``.
+    target (SSHExecutor, NGFWExecutor, GuestSSHExecutor, RangePodSSHExecutor)
+    and consumed by ``SetupOrchestrator``.
 
     The protocol defines the minimal interface required:
     - run_command: Execute a command on a target

@@ -114,8 +114,8 @@ def _teardown_owned_range_resources(operation: RangeOperation) -> None:
     Shared by explicit destroy and provision-failure compensation so the two do
     not drift into divergent lifecycle algorithms (ADR-039-R1/R3): NGFW detach,
     realized-CIDR reconstruction (never authored intent), provider-routed destroy,
-    Terraform-state cleanup, and ownership release via ``_post_destroy_cleanup``
-    ONLY after destroy confirms absence. A partial/failed destroy propagates with
+    and ownership release via ``_post_destroy_cleanup`` ONLY after destroy
+    confirms absence. A partial/failed destroy propagates with
     ownership retained, so the operation stays retryable (ADR-043-R7).
     """
     request_id = operation.request_id
@@ -137,8 +137,6 @@ def _teardown_owned_range_resources(operation: RangeOperation) -> None:
         )
         runner.destroy_range(request_id, variables=destroy_variables, backend=operation.backend)
         terraform_succeeded = True
-        logger.info("Cleaning up Terraform state...")
-        runner.cleanup_range_state(request_id, operation.backend)
     finally:
         # Ownership (reservations, child projections) is released only behind the
         # confirmed-destroy postcondition; a failed destroy keeps it so a CIDR is

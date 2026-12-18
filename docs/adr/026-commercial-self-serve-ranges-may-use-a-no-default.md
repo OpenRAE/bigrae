@@ -100,7 +100,6 @@ switch to `vpc-per-range` mode is prohibited.
 - `platform/terraform/modules/range/vpc/nat.tf`
 - `platform/terraform/modules/range/vpc/s3-endpoint.tf`
 - `platform/terraform/modules/range/vpc/ssm-endpoints.tf`
-- `shifter/engine/provisioner/terraform/modules/range/main.tf`
-- `shifter/engine/provisioner/terraform/modules/range/variables.tf`
-- `shifter/engine/provisioner/range_terraform/variables.py`
+- `shifter/engine/provisioner/realization/ec2/network.py`
+- `shifter/engine/provisioner/realization/ec2/network_apply.py`
 - `shifter/packer/README.md`

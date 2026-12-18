@@ -1,7 +1,7 @@
 """Setup orchestrator for running setup plans.
 
-SetupOrchestrator takes a SetupPlan and an executor (SSM or SSH), and runs
-the plan step by step, handling reboots and verification.
+SetupOrchestrator takes a SetupPlan and a guest command executor. It runs
+the plan step by step and handles reboots and verification.
 
 The class uses three sibling modules:
 
@@ -57,7 +57,7 @@ __all__ = [
 class SetupOrchestrator(_SetupOrchestratorPanOSMixin, _SetupOrchestratorLoggingMixin):
     """Orchestrates setup plan execution.
 
-    Runs setup plans using an SSMExecutor, handling:
+    Runs setup plans through a CommandExecutor and handles:
     - Step sequencing
     - Template rendering
     - Reboot handling
@@ -72,8 +72,8 @@ class SetupOrchestrator(_SetupOrchestratorPanOSMixin, _SetupOrchestratorLoggingM
         """Initialize orchestrator with a command executor.
 
         Args:
-            executor: CommandExecutor (SSMExecutor, SSHExecutor, etc.) used to
-                run guest commands
+            executor: CommandExecutor that runs guest commands, for example
+                GuestSSHExecutor, RangePodSSHExecutor, or NGFWExecutor
         """
         logger.debug("__init__: executor=%s", type(executor).__name__)
         self.executor = executor
@@ -88,16 +88,13 @@ class SetupOrchestrator(_SetupOrchestratorPanOSMixin, _SetupOrchestratorLoggingM
         """Execute a setup plan on an instance.
 
         Args:
-            instance_id: Target for command execution. The semantic meaning varies
-                by executor type:
-                - SSMExecutor: AWS EC2 Instance ID (e.g., "i-099ee928142d5f092")
-                - SSHExecutor: IP address or hostname (e.g., "10.0.1.5")
-                This parameter is named generically; callers must provide the
-                appropriate value for their executor.
+            instance_id: Target for command execution. For the SSH executors,
+                this is an IP address or hostname (e.g., "10.0.1.5"). Callers
+                must give the value that their executor expects.
             plan: SetupPlan defining steps to execute
             context: Template variables for rendering scripts
-            document_name: SSM document to use (AWS-RunShellScript for Linux,
-                AWS-RunPowerShellScript for Windows)
+            document_name: Shell family name. AWS-RunShellScript selects a
+                POSIX shell and AWS-RunPowerShellScript selects PowerShell.
 
         Returns:
             SetupResult with success status and step outputs

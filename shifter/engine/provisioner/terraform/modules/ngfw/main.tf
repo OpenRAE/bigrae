@@ -58,6 +58,7 @@ resource "aws_key_pair" "ngfw" {
 
 # Secrets Manager secret for SSH private key
 resource "aws_secretsmanager_secret" "ssh_key" {
+  # checkov:skip=CKV2_AWS_57:Accepted risk. The maintainer accepts the unrotated NGFW admin key while #1772 waits on #2645. See the ADR-004-R11 exception (#2878).
   name                    = "shifter/${var.environment}/ngfw/${var.instance_uuid}/ssh-key"
   description             = "SSH private key for NGFW instance ${var.instance_uuid}"
   recovery_window_in_days = 0 # Immediate delete for cleanup
@@ -119,6 +120,11 @@ resource "aws_instance" "ngfw" {
   instance_type        = var.instance_type
   key_name             = aws_key_pair.ngfw.key_name
   iam_instance_profile = var.instance_profile_name
+
+  # EBS-optimized storage and 1-minute CloudWatch metrics (CKV_AWS_135,
+  # CKV_AWS_126). An instance type without EBS optimization fails the apply.
+  ebs_optimized = true
+  monitoring    = true
 
   # User data for VM-Series bootstrap
   user_data = "vmseries-bootstrap-aws-s3bucket=${var.bootstrap_bucket}/${local.bootstrap_prefix}"

@@ -1,6 +1,6 @@
 """Tests for SetupOrchestrator.
 
-SetupOrchestrator runs SetupPlans using an SSMExecutor.
+SetupOrchestrator runs SetupPlans through a CommandExecutor.
 It handles step sequencing, reboots, and verification.
 """
 
@@ -11,14 +11,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from executors.base import (
+    CommandExecutor,
     CommandResult,
+    ExecutorCommandError,
     ExecutorConnectionError,
     ExecutorTimeoutError,
-)
-from executors.ssm_executor import (
-    CommandError,
-    SSMExecutor,
-    TimeoutError,
 )
 from orchestrators.setup.orchestrator import SetupError, SetupOrchestrator, SetupResult
 from plans.base import SetupStep
@@ -40,7 +37,7 @@ class TestOrchestrateHappyPath:
 
     def test_orchestrate_all_steps_succeed(self):
         """All steps pass, verification passes, returns success."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
 
         plan = MockSetupPlan(
@@ -65,7 +62,7 @@ class TestOrchestrateHappyPath:
 
     def test_orchestrate_with_reboot_step(self):
         """Step requires reboot, reboot succeeds, continues to next step."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
         mock_executor.reboot_and_wait.return_value = True
 
@@ -100,7 +97,7 @@ class TestOrchestrateHappyPath:
 
     def test_orchestrate_multiple_reboot_steps(self):
         """Multiple steps require reboots, all handled correctly."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
         mock_executor.reboot_and_wait.return_value = True
 
@@ -133,8 +130,8 @@ class TestOrchestrateExpectedFailures:
 
     def test_orchestrate_first_step_fails_stops(self):
         """First step fails, raises SetupError, no further steps run."""
-        mock_executor = MagicMock(spec=SSMExecutor)
-        mock_executor.run_command.side_effect = CommandError("Step failed", exit_code=1, stderr="error")
+        mock_executor = MagicMock(spec=CommandExecutor)
+        mock_executor.run_command.side_effect = ExecutorCommandError("Step failed", exit_code=1, stderr="error")
 
         plan = MockSetupPlan(
             steps=[
@@ -155,12 +152,12 @@ class TestOrchestrateExpectedFailures:
 
     def test_orchestrate_middle_step_fails_stops(self):
         """Middle step fails, raises SetupError, later steps not run."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
 
         # First step succeeds, second fails
         mock_executor.run_command.side_effect = [
             CommandResult(success=True, exit_code=0, stdout="ok", stderr=""),
-            CommandError("Step 2 failed", exit_code=1, stderr="error"),
+            ExecutorCommandError("Step 2 failed", exit_code=1, stderr="error"),
         ]
 
         plan = MockSetupPlan(
@@ -183,9 +180,9 @@ class TestOrchestrateExpectedFailures:
 
     def test_orchestrate_reboot_fails_stops(self):
         """Step passes but reboot fails, raises SetupError."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
-        mock_executor.reboot_and_wait.side_effect = TimeoutError("Reboot timed out")
+        mock_executor.reboot_and_wait.side_effect = ExecutorTimeoutError("Reboot timed out")
 
         plan = MockSetupPlan(
             steps=[
@@ -209,13 +206,13 @@ class TestOrchestrateExpectedFailures:
 
     def test_orchestrate_verification_fails_raises(self):
         """All steps pass but verification fails, raises SetupError."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
 
         # All steps succeed, verification fails
         mock_executor.run_command.side_effect = [
             CommandResult(success=True, exit_code=0, stdout="ok", stderr=""),
             CommandResult(success=True, exit_code=0, stdout="ok", stderr=""),
-            CommandError("Verification failed", exit_code=1, stderr="AD not running"),
+            ExecutorCommandError("Verification failed", exit_code=1, stderr="AD not running"),
         ]
 
         plan = MockSetupPlan(
@@ -241,7 +238,7 @@ class TestOrchestrateExpectedFailures:
         just as it does for normal steps.
         """
         monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.side_effect = [
             CommandResult(success=True, exit_code=0, stdout="ok", stderr=""),
             *[CommandResult(success=False, exit_code=1, stdout="", stderr="still broken") for _ in range(5)],
@@ -267,7 +264,7 @@ class TestOrchestrateEdgeCases:
 
     def test_orchestrate_empty_plan_runs_verify(self):
         """No steps in plan, just runs verification."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
 
         plan = MockSetupPlan(
@@ -284,7 +281,7 @@ class TestOrchestrateEdgeCases:
 
     def test_orchestrate_missing_context_var_raises(self):
         """Template variable missing from context raises clear error."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
 
         plan = MockSetupPlan(
             steps=[
@@ -307,7 +304,7 @@ class TestOrchestrateEdgeCases:
 
     def test_orchestrate_script_special_chars_render(self):
         """Script with special chars ($, {, etc) renders correctly."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
 
         # PowerShell script with special characters
@@ -347,7 +344,7 @@ class TestStepExecution:
 
     def test_steps_executed_in_order(self):
         """Steps are executed in the order defined in the plan."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
 
         plan = MockSetupPlan(
@@ -377,7 +374,7 @@ class TestSensitiveOutputMasking:
         """DC_DOMAIN_PASSWORD is redacted from stdout/stderr log lines."""
         secret = "DomainPass123!"
         monkeypatch.setenv("DC_DOMAIN_PASSWORD", secret)
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(
             success=True,
             exit_code=0,
@@ -399,7 +396,7 @@ class TestSensitiveOutputMasking:
     def test_masks_context_password_key_from_success_logs(self, caplog):
         """Context keys containing 'password' are redacted from success-path stdout/stderr logs."""
         secret = "DsrmPass789!"
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(
             success=True,
             exit_code=0,
@@ -425,7 +422,7 @@ class TestSensitiveOutputMasking:
     def test_masks_sensitive_context_value_from_failed_output_logs(self, caplog):
         """Sensitive context values are redacted from failed stdout/stderr logs."""
         secret = "DomainPass456!"
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(
             success=False,
             exit_code=1,
@@ -450,7 +447,7 @@ class TestSensitiveOutputMasking:
 
     def test_setup_failure_logs_on_the_stable_setup_channel(self, caplog):
         """A failed step logs on ``orchestrators.setup_orchestrator``, the channel callers pin handlers to."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(
             success=False,
             exit_code=1,
@@ -492,7 +489,7 @@ class TestExecuteStepRetryAsymmetry:
     def test_transport_error_retries_then_succeeds(self, monkeypatch):
         """Transport error on first attempt + success on second -> success."""
         monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)
-        executor = MagicMock(spec=SSMExecutor)
+        executor = MagicMock(spec=CommandExecutor)
         executor.run_command.side_effect = [
             ExecutorConnectionError("conn reset"),
             CommandResult(success=True, exit_code=0, stdout="ok", stderr=""),
@@ -507,7 +504,7 @@ class TestExecuteStepRetryAsymmetry:
     def test_transport_error_exhausted_raises_setup_error(self, monkeypatch):
         """All attempts hit transport errors -> SetupError raised (not returned)."""
         monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)
-        executor = MagicMock(spec=SSMExecutor)
+        executor = MagicMock(spec=CommandExecutor)
         executor.run_command.side_effect = ExecutorTimeoutError("timeout")
         orch = SetupOrchestrator(executor=executor)
         step = self._step()
@@ -529,7 +526,7 @@ class TestExecuteStepRetryAsymmetry:
         the error and could change exception types observed downstream.
         """
         monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)
-        executor = MagicMock(spec=SSMExecutor)
+        executor = MagicMock(spec=CommandExecutor)
         executor.run_command.return_value = CommandResult(success=False, exit_code=2, stdout="boom", stderr="err")
         orch = SetupOrchestrator(executor=executor)
 
@@ -543,7 +540,7 @@ class TestExecuteStepRetryAsymmetry:
     def test_panos_poll_failure_exhausted_raises(self, monkeypatch):
         """`poll_for_job` with persistent poll failure -> SetupError raised."""
         monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)
-        executor = MagicMock(spec=SSMExecutor)
+        executor = MagicMock(spec=CommandExecutor)
         executor.run_command.return_value = CommandResult(
             success=True, exit_code=0, stdout="job enqueued with jobid 42", stderr=""
         )
@@ -567,7 +564,7 @@ class TestExecuteStepRetryAsymmetry:
         exit-nonzero is intentional: a "silent failure" SHOULD raise.
         """
         monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)
-        executor = MagicMock(spec=SSMExecutor)
+        executor = MagicMock(spec=CommandExecutor)
         executor.run_command.return_value = CommandResult(
             success=True,
             exit_code=0,
@@ -589,7 +586,7 @@ class TestRebootTimeout:
 
     def test_reboot_uses_step_timeout(self):
         """Reboot timeout matches or exceeds step timeout."""
-        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor = MagicMock(spec=CommandExecutor)
         mock_executor.run_command.return_value = CommandResult(success=True, exit_code=0, stdout="ok", stderr="")
         mock_executor.reboot_and_wait.return_value = True
 
@@ -672,7 +669,7 @@ class TestStreamedStepInput:
         assert executor.run_command.call_args.kwargs["script"] == "check /opt/x"  # verify is not streamed
 
     def test_streamed_step_fails_closed_on_an_executor_that_cannot_stream(self, tmp_path):
-        executor = MagicMock(spec=SSMExecutor)
+        executor = MagicMock(spec=CommandExecutor)
         plan = MockSetupPlan(
             steps=[SetupStep(name="deliver", script="install", stdin_path=str(tmp_path / "payload"))],
             verify_step=None,

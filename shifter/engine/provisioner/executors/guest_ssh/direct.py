@@ -1,7 +1,7 @@
 """SSH executor for guest OS setup over private networking.
 
-This executor is used for GCP guest setup where we do not have an SSM-style
-command plane. It talks directly to Linux and Windows guests over OpenSSH.
+This executor runs guest setup for GCE and native EC2 guests. It connects
+directly to Linux and Windows guests over OpenSSH.
 """
 
 from __future__ import annotations
@@ -203,9 +203,8 @@ class GuestSSHExecutor:
         # PowerShell scripts never reach here: run_command always delivers them via
         # -EncodedCommand (the `-Command -` stdin form silently returns empty
         # stdout for multi-line scripts over SSH). This path is the Linux shell.
-        # Run guest shell setup as root, matching the AWS SSM RunShellScript
-        # execution context (SSM runs as root; this SSH path logs in as an
-        # unprivileged host user). Range setup needs root: writing under
+        # Run guest shell setup as root. This SSH path logs in as an
+        # unprivileged host user. Range setup needs root: writing under
         # root-owned image directories, installing systemd units, and configuring
         # guest firewall rules. The
         # guest images ship passwordless sudo for the login user (the reboot path

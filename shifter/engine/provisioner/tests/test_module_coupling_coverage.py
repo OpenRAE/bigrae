@@ -161,7 +161,7 @@ def test_attacker_container_password_uses_guest_execution_context(
     execution = SimpleNamespace(
         executor=object(),
         target="i-example",
-        transport_name="SSM",
+        transport_name="ssh",
         document_name="AWS-RunShellScript",
         wait_for_ready=MagicMock(),
         close=MagicMock(),
@@ -224,7 +224,7 @@ def test_run_single_instance_setup_builds_orchestrator_from_execution(monkeypatc
     execution = SimpleNamespace(
         executor=object(),
         target="i-victim",
-        transport_name="SSM",
+        transport_name="ssh",
         wait_for_ready=MagicMock(),
         close=MagicMock(),
     )
@@ -249,7 +249,7 @@ def test_run_single_instance_setup_builds_orchestrator_from_execution(monkeypatc
     )
 
     assert result is True
-    execution.wait_for_ready.assert_called_once_with(timeout_seconds=300)
+    execution.wait_for_ready.assert_called_once_with(timeout_seconds=900)
     execution.close.assert_called_once_with()
     assert dispatch.call_args.args[1] is execution
 
@@ -641,16 +641,8 @@ def test_range_ngfw_helpers_use_direct_runtime_and_db_modules(monkeypatch: pytes
     assert run_ngfw_operation.call_args_list[-1] == call("stop", "ngfw-req")
 
 
-def test_terraform_vars_resolve_defaults_and_agent_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    from range_terraform.variables import _resolve_agent_presigned_url, _resolve_instance_type
-
-    monkeypatch.setattr("range_terraform.variables._get_dc_instance_type", MagicMock(return_value="m6i.large"))
-    monkeypatch.setattr("range_terraform.variables._get_windows_instance_type", MagicMock(return_value="m6i.xlarge"))
-    monkeypatch.setattr("range_terraform.variables._get_victim_instance_type", MagicMock(return_value="t3.medium"))
-
-    assert _resolve_instance_type("dc", "windows", None) == "m6i.large"
-    assert _resolve_instance_type("victim", "windows", None) == "m6i.xlarge"
-    assert _resolve_instance_type("victim", "ubuntu", None) == "t3.medium"
+def test_terraform_vars_resolve_agent_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    from range_terraform.variables import _resolve_agent_presigned_url
 
     generate_url = MagicMock(return_value="https://signed.example/agent.deb")
     monkeypatch.setattr("range_terraform.variables.generate_presigned_url", generate_url)
@@ -663,21 +655,3 @@ def test_terraform_vars_resolve_defaults_and_agent_url(monkeypatch: pytest.Monke
         == "https://signed.example/agent.deb"
     )
     generate_url.assert_called_once_with(bucket="agent-assets", key="agents/xdr.deb", object_version="version-1")
-
-
-def test_resolve_instance_type_not_required_on_gcp(monkeypatch: pytest.MonkeyPatch) -> None:
-    """On GCP the EC2 instance type is unused (GDC sizes VMs by vCPU/memory), so
-    resolution must not require the AWS ``*_INSTANCE_TYPE`` env vars (D24)."""
-    from range_terraform.variables import _resolve_instance_type
-
-    monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
-    # Make the AWS getters explode to prove they are never consulted on GCP.
-    boom = MagicMock(side_effect=ValueError("KALI_INSTANCE_TYPE environment variable is required"))
-    monkeypatch.setattr("range_terraform.variables._get_kali_instance_type", boom)
-    monkeypatch.setattr("range_terraform.variables._get_victim_instance_type", boom)
-
-    assert _resolve_instance_type("attacker", "kali", None) == ""
-    assert _resolve_instance_type("victim", "ubuntu", None) == ""
-    # An explicit per-instance override still wins on GCP.
-    assert _resolve_instance_type("victim", "ubuntu", "custom-shape") == "custom-shape"
-    boom.assert_not_called()

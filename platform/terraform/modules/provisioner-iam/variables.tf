@@ -18,11 +18,6 @@ variable "role_id" {
   type        = string
 }
 
-variable "permissions_boundary_arn" {
-  description = "Installation permissions boundary required on every provisioner-created role."
-  type        = string
-}
-
 variable "engine_state_bucket_arn" {
   description = "ARN of the Pulumi/Terraform engine state S3 bucket."
   type        = string
@@ -65,11 +60,6 @@ variable "range_vpc_id" {
 
 variable "range_availability_zone" {
   description = "Range availability zone used to scope RunInstances root-volume creation."
-  type        = string
-}
-
-variable "range_instance_role_arn" {
-  description = "Shared range-host instance role ARN the provisioner may PassRole to EC2."
   type        = string
 }
 

@@ -169,12 +169,11 @@ COPY shifter/shifter_platform/shared/contracts /opt/shifter-libs/shared/contract
 # with application code at runtime (issue #1103, follow-up to #950).
 COPY shifter/engine/provisioner/ .
 
-# Bake the Terraform provider packages needed by the runtime range/NGFW
-# modules. Provisioner tasks run in private subnets without public Terraform
+# Bake the Terraform provider packages needed by the runtime NGFW and
+# registered-GCP-project modules. Provisioner tasks run in private subnets without public Terraform
 # Registry egress, so terraform init must use this filesystem mirror instead
 # of resolving providers at runtime.
 RUN mkdir -p /opt/terraform-providers && \
-    terraform -chdir=terraform/modules/range providers mirror /opt/terraform-providers && \
     terraform -chdir=terraform/modules/ngfw providers mirror /opt/terraform-providers && \
     terraform -chdir=terraform/modules/registered-gcp-project providers mirror /opt/terraform-providers && \
     chown -R root:root /opt/terraform-providers

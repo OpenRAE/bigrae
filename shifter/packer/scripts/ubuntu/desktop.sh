@@ -67,15 +67,14 @@ chmod +x /etc/xrdp/startwm.sh
 usermod -aG ssl-cert ubuntu
 
 # Issue #762: do not bake a shared static password into the AMI.
-# Keep ssh_pwauth on and chpasswd's expire:false so the per-range
-# user_data (Terraform random_password.guest) can apply a per-instance
-# password on first boot without cloud-init re-expiring or re-locking
-# the ubuntu account.
+# Keep ssh_pwauth on and chpasswd's expire:false. The provisioner then sets
+# a per-instance password, and cloud-init does not expire or lock the
+# ubuntu account again.
 cat > /etc/cloud/cloud.cfg.d/99-enable-password.cfg << 'EOF'
 # Enable password authentication for RDP and SSH access in ranges.
-# Per-instance value is set by user_data on first boot (see
-# shifter/engine/provisioner/terraform/modules/range/templates/
-# victim_linux.sh.tpl and kali.sh.tpl).
+# The provisioner sets the per-range account password over its management
+# SSH channel (see
+# shifter/engine/provisioner/realization/guest/account_credentials.py).
 chpasswd:
   expire: false
 ssh_pwauth: true

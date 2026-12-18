@@ -155,4 +155,4 @@ metered or limited.
 - `shifter/engine/provisioner/realization/gcp/plan.py`
 - `shifter/engine/provisioner/gcp/range_cell/scenario.py`
 - `shifter/engine/provisioner/tests/test_raes_gcp_plan.py`
-- `scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py`
+- `scripts/checkov_policies/shifter_gcp_iam_resource_scope.py`

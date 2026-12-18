@@ -440,7 +440,7 @@ class TestChangeFilterCoverage(unittest.TestCase):
 
     def test_guardrail_scripts_route_to_quality_only(self):
         for path in (
-            "scripts/check_tf_iam_ec2_scope/check_tf_iam_ec2_scope.py",
+            "scripts/checkov_policies/shifter_iam_ec2_scope.py",
             "scripts/adr_guard/adr_guard.py",
             "docs/adr/index.yaml",
             ".pre-commit-config.yaml",

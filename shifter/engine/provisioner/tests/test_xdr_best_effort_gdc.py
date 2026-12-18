@@ -3,7 +3,7 @@
 GDC range guests sit on an isolated L2 segment with no egress, so the Cortex
 agent installer (fetched from GCS) and the agent's phone-home are unreachable.
 The XDR install must not fail the provision on the GDC ``range-pod-ssh``
-transport (log + continue), while the AWS SSM path stays strict and raises.
+transport (log + continue). Every other transport stays strict and raises.
 """
 
 import pytest
@@ -75,9 +75,9 @@ def test_gdc_transport_defers_xdr_failure_without_raising():
     _call(_GDC_RANGE_TRANSPORT, success=False, error="curl: could not resolve host")
 
 
-def test_aws_transport_raises_on_xdr_failure():
+def test_non_gdc_transport_raises_on_xdr_failure():
     with pytest.raises(SetupError, match="Linux XDR install failed"):
-        _call("ssm", success=False, error="installer exited non-zero")
+        _call("ssh", success=False, error="installer exited non-zero")
 
 
 def test_gdc_transport_defers_raised_setup_error():
@@ -86,11 +86,11 @@ def test_gdc_transport_defers_raised_setup_error():
     _call_raising(_GDC_RANGE_TRANSPORT, "Step 'download_xdr_agent' failed after all retry attempts")
 
 
-def test_aws_transport_propagates_raised_setup_error():
+def test_non_gdc_transport_propagates_raised_setup_error():
     with pytest.raises(SetupError, match="download_xdr_agent"):
-        _call_raising("ssm", "Step 'download_xdr_agent' failed after all retry attempts")
+        _call_raising("ssh", "Step 'download_xdr_agent' failed after all retry attempts")
 
 
 def test_successful_install_never_raises():
     _call(_GDC_RANGE_TRANSPORT, success=True)
-    _call("ssm", success=True)
+    _call("ssh", success=True)

@@ -61,8 +61,9 @@ out-of-band IAP path.
 - The ADR-003-R5 exposure checker and ADR-037-R1 SHA-pinning checker evaluate
   every workflow in `.github/workflows/`. Any non-GitHub-hosted or computed
   `runs-on` selector fails closed as self-hosted-class.
-- Network isolation is pinned by `check-tf-gcp-runner-network` (ADR-008-R8):
-  a dedicated custom VPC (never the default network) with IAP-only SSH.
+- The Checkov policies CKV_SHIFTER_10 to CKV_SHIFTER_12 (ADR-008-R8) pin the
+  network isolation: a dedicated custom VPC, never the default network, with
+  IAP-only SSH.
 
 ### Custom actionlint label
 

@@ -139,4 +139,4 @@ workloads into the range plane.
 - `shifter/shifter_platform/shared/range_escape.py`
 - `platform/terraform/gcp/modules/range/vpc`
 - `platform/terraform/gcp/modules/portal/iam`
-- `scripts/check_tf_gcp_iam_resource_scope`
+- `scripts/checkov_policies/shifter_gcp_iam_resource_scope.py`

@@ -54,17 +54,18 @@ commands.
    default repository identity, with one narrow exception: the GCP Workload
    Identity trust module (`platform/terraform/gcp/modules/cicd-oidc-identity`
    and its `gcp/global/cicd-oidc` root) keeps a `github_org`/`github_repo`
-   default. A mandatory, un-skippable static check (CKV_GCP_125, enforced by
-   `scripts/check_tf_gcp_wif_trust`) must resolve the repository name to
-   validate the trust grammar, and checkov scans without deployment variables.
+   default. A mandatory static check, CKV_GCP_125, must resolve the repository
+   name to validate the trust grammar. Checkov scans without deployment
+   variables. The check cannot be skipped: the Shifter Checkov policy
+   CKV_SHIFTER_400 rejects a waiver of CKV_GCP_125.
    The immutable `github_repository_id`/`github_owner_id` still have no default
    and are the binding anchor, so a fork or rename cannot federate. Real
    deployments set the name through per-environment tfvars; the default is read
    only by the scanner. `purpose_contexts` also has no default. A GCP deployment
    without GitHub federation ([ADR-070](070-github-less-gcp-deployment.md))
    sets `purpose_contexts` to `{}` and both IDs to empty strings explicitly.
-   The module accepts empty IDs only without federation, and
-   `scripts/check_tf_gcp_wif_trust` rejects a default on these variables. The
+   The module accepts empty IDs only without federation, and the Checkov
+   policy CKV_SHIFTER_420 rejects a default on these variables. The
    provenance trust anchor of a GCP deployment is `settings.release_trust` in
    its root config: the immutable repository and owner IDs that sign its
    releases. CI passes the IDs of the running repository instead.
@@ -138,7 +139,7 @@ anchor. purpose_contexts also has no default and admits only the guest-image
 `build` and `validate` purposes (#2672, ADR-070). A GCP tenant deployment runs
 without GitHub federation (ADR-070), setting purpose_contexts to {} and both IDs
 to empty strings explicitly. Module validation admits empty IDs only without
-federation, and scripts/check_tf_gcp_wif_trust rejects a default on these
+federation, and the Checkov policy CKV_SHIFTER_420 rejects a default on these
 variables. The provenance trust anchor of an AWS or GCP deployment is
 settings.release_trust in its root config: the immutable repository and owner
 IDs that sign its releases.

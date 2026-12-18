@@ -218,7 +218,7 @@ bindings remain on the `deploy`, `scan`, and `destroy` service accounts.
 - A release with unchanged guest images carries the same guest digests, and an
   import reuses the images that it created before.
 - The `release-workflow-provenance` and `workflow-action-sha-pinning` ADR guard
-  checks and `scripts/check_tf_gcp_wif_trust` enforce the decision. The deploy
+  checks and the `shifter_gcp_wif_trust` Checkov policies enforce the decision. The deploy
   workflow guard tests, the bootstrap unit tests, and the native Terraform tests
   of the identity root also enforce it.
 
@@ -304,8 +304,9 @@ WIF pools and zero `roles/iam.workloadIdentityUser` bindings remain on lifecycle
 service accounts. The release-scan identity may hold only
 roles/serviceusage.serviceUsageConsumer at project scope on its configured
 deployment project for quota-billed API calls (#2789); repository, bucket, and
-object-prefix grants still bound all data access. scripts/check_tf_gcp_wif_trust
-and the native Terraform tests enforce the identity contract.
+object-prefix grants still bound all data access. The Checkov policies in
+scripts/checkov_policies/shifter_gcp_wif_trust.py and the native Terraform tests
+enforce the identity contract.
 
 ### ADR-070-R5
 
@@ -436,7 +437,7 @@ settings that disable either fail before any change.
 - `shifter/installation/settings_gcp_deploy.py`
 - `platform/terraform/gcp/modules/cicd-oidc-identity/main.tf`
 - `platform/terraform/gcp/global/cicd-oidc/github_less.tftest.hcl`
-- `scripts/check_tf_gcp_wif_trust/check_tf_gcp_wif_trust.py`
+- `scripts/checkov_policies/shifter_gcp_wif_trust.py`
 - `scripts/adr_guard/_guard/checks/release_workflow.py`
 - `scripts/adr_guard/tests/test_release_workflow.py`
 - `scripts/adr_guard/tests/test_deploy_workflow.py`
