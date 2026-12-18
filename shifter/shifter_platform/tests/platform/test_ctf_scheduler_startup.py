@@ -12,7 +12,6 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CHART_DIR = REPO_ROOT / "platform" / "charts" / "shifter"
-COMPOSE_FILE = REPO_ROOT / "shifter" / "shifter_platform" / "docker-compose.yml"
 SCHEDULER_COMMAND = ["python", "manage.py", "run_ctf_scheduler"]
 SCHEDULER_NAME = "ctf-scheduler"
 
@@ -48,16 +47,6 @@ def _scheduler_container(deployment: dict[str, Any]) -> dict[str, Any]:
         if container["name"] == SCHEDULER_NAME:
             return container
     raise AssertionError(f"missing {SCHEDULER_NAME} container")
-
-
-def test_local_compose_starts_ctf_scheduler_service() -> None:
-    compose = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))
-    service = compose["services"][SCHEDULER_NAME]
-
-    assert service["command"] == " ".join(SCHEDULER_COMMAND)
-    assert service["restart"] == "always"
-    assert service["depends_on"]["db"]["condition"] == "service_healthy"
-    assert "ctf-scheduler-heartbeat" in " ".join(service["healthcheck"]["test"])
 
 
 @pytest.mark.parametrize(

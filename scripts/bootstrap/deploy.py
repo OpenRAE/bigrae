@@ -1,41 +1,159 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P
 """Compatibility facade and executable entrypoint for the Shifter deployment CLI."""
 
 from __future__ import annotations
 
-import argparse
-import functools
-import getpass
-import importlib.util
-import inspect
-import ipaddress
-import json
-import os
-import re
-import shutil
-import subprocess  # nosec B404
 import sys
-import tempfile
-import time
-import uuid
-from collections.abc import Callable
-from contextlib import contextmanager
-from dataclasses import dataclass
-from pathlib import Path
-from textwrap import dedent
-from types import ModuleType
-from typing import Any as TypingAny
-from typing import cast
-from urllib import error as urllib_error
-from urllib import parse as urllib_parse
-from urllib import request as urllib_request
 
-import aws_rollout as _aws_rollout
-import bootstrap_core as _bootstrap_core
-import cli as _cli
-import gcp_control_plane as _gcp_control_plane
-import gdc_cluster as _gdc_cluster
-import preflight as _preflight
+# Strip CWD and the checkout script directory before importing any standard-library module so an
+# untracked file under scripts/bootstrap (such as json.py) cannot shadow stdlib even without -P.
+_RAW_SCRIPT_DIR = __file__.rsplit("/", 1)[0] if "/" in __file__ else "."
+sys.path[:] = [entry for entry in sys.path if entry not in ("", ".", _RAW_SCRIPT_DIR)]
+
+import argparse  # noqa: E402
+import functools  # noqa: E402
+import getpass  # noqa: E402
+import importlib.util  # noqa: E402
+import inspect  # noqa: E402
+import ipaddress  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402  # nosec B404
+import tempfile  # noqa: E402
+import time  # noqa: E402
+import uuid  # noqa: E402
+from collections.abc import Callable  # noqa: E402
+from contextlib import contextmanager  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
+from pathlib import Path  # noqa: E402
+from textwrap import dedent  # noqa: E402
+from types import ModuleType  # noqa: E402
+from typing import Any as TypingAny  # noqa: E402
+from typing import cast  # noqa: E402
+from urllib import error as urllib_error  # noqa: E402
+from urllib import parse as urllib_parse  # noqa: E402
+from urllib import request as urllib_request  # noqa: E402
+
+_RELEASE_GATED_COMMANDS = frozenset({"gcp-deploy", "gcp-destroy", "onprem-foundation", "onprem-openbao"})
+_PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
+_PREIMPORT_UNSAFE_SUFFIXES = (
+    ".py",
+    ".pth",
+    ".so",
+    ".dll",
+    ".dylib",
+    ".tf",
+    ".tfvars",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".sh",
+    ".j2",
+    ".tpl",
+)
+
+
+def _preimport_unsafe_ignored(lines: list[str]) -> bool:
+    """Return True when gitignored checkout paths contain importable code or deployment templates."""
+    for entry in (raw.strip() for raw in lines if raw.strip()):
+        parts = Path(entry).parts
+        if any(part in _PREIMPORT_CACHE_DIRS for part in parts):
+            continue
+        if (entry.endswith(".pyc") and "__pycache__" not in parts) or entry.endswith(_PREIMPORT_UNSAFE_SUFFIXES):
+            return True
+    return False
+
+
+def _preimport_immutable_root(repo_root: Path, manifest_path: Path) -> bool:
+    """Return True when `repo_root` has no `.git` marker and both `repo_root` and `manifest_path` are read-only."""
+    git_marker = repo_root / ".git"
+    if git_marker.exists() or git_marker.is_symlink() or os.access(repo_root, os.W_OK):
+        return False
+    return manifest_path.is_file() and not manifest_path.is_symlink() and not os.access(manifest_path, os.W_OK)
+
+
+def _preimport_sealed_revision(repo_root: Path, embedded: str) -> bool:
+    """Verify a read-only non-Git sealed deployer root before importing repository modules."""
+    manifest_path = repo_root / "release.json"
+    payload: object = None
+    if re.fullmatch(r"[0-9a-f]{40}", embedded) is not None and _preimport_immutable_root(repo_root, manifest_path):
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+    return isinstance(payload, dict) and payload.get("source_revision") == embedded
+
+
+def _fail_preimport(message: str) -> None:
+    """Write a pre-import refusal message and terminate before importing repository modules."""
+    sys.stderr.write(message + "\n")
+    raise SystemExit(1)
+
+
+def _run_git_check(git: str, repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run one fixed read-only git inspection command against `repo_root`."""
+    return subprocess.run(  # nosec B603
+        [git, "-C", str(repo_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _verify_clean_git_tree(repo_root: Path) -> None:
+    """Require an unmodified Git worktree with zero untracked or unsafe ignored files."""
+    git = shutil.which("git")
+    if git is None:
+        _fail_preimport("Release-gated checkout execution requires git to verify an unmodified tree")
+        raise AssertionError
+    head = _run_git_check(git, repo_root, "rev-parse", "--verify", "HEAD")
+    status = _run_git_check(git, repo_root, "status", "--porcelain", "--untracked-files=all")
+    ignored = _run_git_check(
+        git,
+        repo_root,
+        "ls-files",
+        "--others",
+        "-i",
+        "--exclude-standard",
+        "--",
+        "scripts",
+        "platform",
+        "shifter",
+    )
+    commands_ok = head.returncode == 0 and status.returncode == 0 and ignored.returncode == 0
+    if not commands_ok or status.stdout.strip() or _preimport_unsafe_ignored(ignored.stdout.splitlines()):
+        _fail_preimport("the deploy tooling has local changes or untracked files; run unmodified release tooling")
+
+
+def _verify_checkout_before_repo_imports(argv: list[str], repo_root: Path) -> None:
+    """Fail closed before importing checkout Python modules for privileged release-gated subcommands."""
+    command = next((token for token in argv if not token.startswith("-")), "")
+    if command not in _RELEASE_GATED_COMMANDS or "-h" in argv or "--help" in argv:
+        return
+    if os.environ.get("PYTHONPATH", "").strip():
+        _fail_preimport("Refusing release-gated deployment with caller-supplied PYTHONPATH")
+    embedded = os.environ.get("BIGRAE_SOURCE_REVISION", "").strip()
+    if embedded:
+        if not _preimport_sealed_revision(repo_root, embedded):
+            _fail_preimport("Refusing BIGRAE_SOURCE_REVISION outside a read-only sealed deployer image")
+        return
+    _verify_clean_git_tree(repo_root)
+
+
+_RESOLVED_BOOTSTRAP_DIR = str(Path(__file__).resolve().parent)
+if __name__ == "__main__":
+    _verify_checkout_before_repo_imports(sys.argv[1:], Path(__file__).resolve().parents[2])
+if _RESOLVED_BOOTSTRAP_DIR not in sys.path:
+    sys.path.append(_RESOLVED_BOOTSTRAP_DIR)
+
+import aws_rollout as _aws_rollout  # noqa: E402
+import bootstrap_core as _bootstrap_core  # noqa: E402
+import cli as _cli  # noqa: E402
+import gcp_control_plane as _gcp_control_plane  # noqa: E402
+import gdc_cluster as _gdc_cluster  # noqa: E402
+import preflight as _preflight  # noqa: E402
 
 _OWNING_MODULES: tuple[ModuleType, ...] = (
     _aws_rollout,

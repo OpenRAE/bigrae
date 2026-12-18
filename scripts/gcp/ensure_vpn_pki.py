@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import subprocess  # nosec B404 - only the fixed gcloud CLI is invoked, with argv and no shell.
 import sys
 from collections.abc import Callable
@@ -116,9 +117,7 @@ def _pem_certificate(certificate: x509.Certificate) -> str:
 
 
 def _tls_crypt_key() -> str:
-    import secrets as random
-
-    body = random.token_hex(256)
+    body = secrets.token_hex(256)
     lines = "\n".join(body[index : index + 32] for index in range(0, len(body), 32))
     return f"-----BEGIN OpenVPN Static key V1-----\n{lines}\n-----END OpenVPN Static key V1-----\n"
 

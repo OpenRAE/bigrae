@@ -121,7 +121,7 @@ record a gap.
 Repeated Python package jobs call one reusable workflow for each job type:
 `_python-lint.yml`, `_python-sast.yml`, and `_python-tests.yml`.
 Each caller job keeps its job ID, path condition, and dependencies.
-Typed inputs select the package directory and the named package-specific checks.
+Typed inputs select the package directory and the named package-specific checks, including pinned Helm, Packer, and OpenBao test binaries.
 Each package keeps its Bandit skips and exclusions in the `[tool.bandit]` table of its `pyproject.toml`.
 
 The blocking repository-wide owners include:

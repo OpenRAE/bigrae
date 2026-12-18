@@ -26,6 +26,7 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | --- | --- |
 | How does the current system work? | [Current architecture](../technical/architecture.md): maintained explanation with source and qualification limits |
 | Which design boundary applies? | [External runtime design](external-scenario-runtime-design.md): durable explanation; runtime support still needs evidence |
+| Where should infrastructure rules run? | [Infrastructure policy preflight (#2877)](infrastructure-policy-preflight-2877.md): tool ownership, preserved behavior tests, and migration boundaries |
 | Which decision is accepted? | [ADR-070](../adr/070-github-less-gcp-deployment.md): release-based GCP deployment decision |
 | Which decision was superseded? | [ADR-067](../adr/067-model-access-enforcement-optional.md) links its replacement, [ADR-068](../adr/068-model-access-broker-parked.md) |
 | What is required? | [Requirement reference](../requirements/README.md): normative statements and traceability; `ACTIVE` does not mean delivered |
@@ -48,7 +49,17 @@ records P01 schema, capability, release, and security boundaries before implemen
 The [platform foundation preflight (#3094)](on-prem-platform-foundation-preflight-3094.md)
 records host ownership, encryption, system privileges, and network enforcement boundaries for P02.
 
+The [OpenBao preflight (#3096)](on-prem-openbao-preflight-3096.md)
+records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting validation boundaries for P04.
+The [OpenBao and certificate explanation](on-prem-openbao-services.md)
+defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
+
 ## Find implementation history
+
+The [performance budget preflight (#717)](performance-budget-preflight-717.md)
+records measurement semantics, bundle accounting, existing browser infrastructure, and security boundaries for ADR-077.
+The [performance budget design (#717)](performance-budget-design-717.md)
+records the measurement architecture, data flows, and security analysis for ADR-077.
 
 The [usage metering preflight (#325)](usage-metering-preflight-325.md) records measurement meanings, attribution, evidence ownership, and report security boundaries before implementation.
 

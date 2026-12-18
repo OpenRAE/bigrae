@@ -17,3 +17,9 @@ The platform shall maintain a single repo-wide design system as the only legitim
 ## Rationale
 
 Today the frontend has five separate Django apps with independent base templates and an explicit XDR/Cortex theme stylesheet. Visual decisions are scattered across templates and CSS files with no shared vocabulary, which produces drift between surfaces and makes a coherent OSS rebrand impossible without a unified system to migrate to. A design system is the foundation every other UX requirement depends on.
+
+## Traceability
+
+- DOCUMENTS → DOCUMENTATION `docs/architecture/design-system-single-source-preflight-ux-001.md` (UX-001 design system single source preflight)
+- DOCUMENTS → DOCUMENTATION `docs/design/brand/guidelines.md` (BigRAE brand guidelines: colour and typography values for the future token catalog)
+- DOCUMENTS → GITHUB_ISSUE `714` (BigRAE visual identity design)

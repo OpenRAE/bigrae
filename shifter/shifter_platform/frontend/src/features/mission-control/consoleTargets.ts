@@ -15,6 +15,18 @@
  */
 import type { InstancePresentation, RangePresentation } from "@/api/types";
 
+/** Display text for each instance role. The `Record` type fails the build when the API adds a role. */
+const INSTANCE_ROLE_LABELS: Record<InstancePresentation["role"], string> = {
+  attacker: "Attacker",
+  victim: "Victim",
+  dc: "DC",
+  ngfw: "NGFW",
+};
+
+export function instanceRoleLabel(role: InstancePresentation["role"]): string {
+  return INSTANCE_ROLE_LABELS[role];
+}
+
 /** A range instance that can host a terminal or Guacamole session. */
 export type ConsoleTarget = InstancePresentation & { uuid: string };
 

@@ -8,6 +8,7 @@ REQUIRED_INTERFACE_CONTRACTS = {
     "ADR-051": "ctf-communications/v1",
     "ADR-054": "dedicated-customer-authority/v1",
     "ADR-055": "accessibility-enforcement/v1",
+    "ADR-077": "performance-budget-enforcement/v1",
 }
 RANGE_SUBSTRATE_OPERATIONS = frozenset({"provision", "destroy", "pause", "resume"})
 RANGE_SUBSTRATE_RESOURCES = frozenset({"network", "instance", "ngfw", "remote-access"})

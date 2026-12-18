@@ -237,9 +237,9 @@ The first slice intentionally stays small:
   index, the exceptions, the repository identity, the dev ruleset, the
   coverage manifest, and the interface contracts. A record outside `docs/adr`, an unreadable record, and a record
   without an index entry fail the check. It also validates the closed
-  typed interface contracts required by ADR-032, ADR-039, ADR-051, ADR-054, and
-  ADR-055. Each contract is the `json` code block under the
-  `## Interface contract` heading of its ADR record. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. This is structural enforcement
+  typed interface contracts required by ADR-032, ADR-039, ADR-051, ADR-054,
+  ADR-055, and ADR-077. Each contract is the `json` code block under the
+  `## Interface contract` heading of its ADR record. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. The `performance-budget-enforcement/v1` contract pins ADR-077's Core Web Vitals targets, `mobile-slow-4g` profile, sampling, and tolerances. It also pins bundle accounting, budget changes, cadence, evidence, and the security boundary. Its exact values live in `PERFORMANCE_FIXED_SECTIONS`. This is structural enforcement
   of accepted decisions, not a substitute for their runtime, migration, IAM,
   network, browser, or manual-audit tests.
 
@@ -391,7 +391,10 @@ The first slice intentionally stays small:
 - `actionlint`
   Lints GitHub Actions workflows beyond plain YAML validation.
 
-- Django i18n/static artifact tests enforce ADR-016-R3. The owners are `tests/config/test_i18n_configuration.py` and `tests/platform/test_portal_dockerfile.py` under `shifter/shifter_platform/`. They require image builds to run `compilemessages` before `collectstatic`. They also prohibit runtime static-artifact rebuilding in `entrypoint.sh`.
+- Two checks enforce ADR-016-R3.
+  The Trivy check `SHIFTER-DS-002` in `scripts/trivy-checks/dockerfile/` requires `compilemessages` before `collectstatic` in the same image stage.
+  `shifter/shifter_platform/tests/test_entrypoint_native_sql.py` runs `entrypoint.sh` against command doubles.
+  It requires that the web start runs no `compilemessages` or `collectstatic`.
 
 - `deploy-workflow-plan-scope`
   Enforces ADR-003-R2. The `shifter_platform` change filter in
@@ -940,6 +943,26 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Guardrail maintenance log
 
+- **Infrastructure rules at their tool owners (#2877)**: the platform (Django) suite no longer asserts on the text of infrastructure files.
+  `quality-path-ownership` now also rejects a responsibility job that has a step with `continue-on-error`.
+  Such a step lets the job pass when its check fails.
+  `test_deploy_workflow.py` evaluates the `run_stack_smoke` input for each change signal.
+  It also requires that no `_quality.yml` job requests an OIDC token.
+  It requires that the OpenFGA conformance and browser gate steps always run the OpenFGA harness, and that conformance coverage reaches Sonar.
+  `container-images-lint-security` runs the repository Trivy checks `SHIFTER-DS-001` and `SHIFTER-DS-002` on each Dockerfile, and it tests those checks.
+  The `portal_image_context` unit now owns the portal Dockerfile, and the new `container_policy` unit owns `scripts/trivy-checks/**`.
+  Both checks classify a command by the program that it runs, not by the words in its arguments.
+  A prerequisite counts only in the same RUN as its consumer, joined only by `&&`.
+  `stack-smoke-lint-security` runs the syntax-tree harness rules in `scripts/stack-smoke/lint_harness.py`.
+  One rule requires `stack_smoke.sh` to run each security operation under strict mode as a command that can fail the run.
+  The lane also runs each required harness helper and the worker loop against a docker double.
+  The stack smoke and `gcp-deployer-image` check that each distribution in the built image is in the production export.
+  The stack smoke also checks the compiled message catalogs.
+  The new `local_compose` unit routes the Compose file to the Compose contract in `container-images-lint-security`.
+  The `gcp_scripts` unit now owns `scripts/smoke-test-gcp.sh`, and its tests run the wrapper against a kubectl double.
+  `admission-apiserver` also runs the rendered admission policy cases, so a policy-only change runs them.
+  `test_deploy_workflow.py` finds these smoke and check steps by their command.
+  Each such step must run only that one command, with no shell control flow, and with no condition.
 - **MCP npm workspace (#3062)**: the MCP packages are one npm workspace with one lock and one ESLint configuration.
   The quality contract has one `mcp` unit. `mcp-lint` and `mcp-tests` each install once and do not use a matrix.
   The contract rejects the retired `mcp` unit key and the `matrix` job selector.

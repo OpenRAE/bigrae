@@ -546,6 +546,58 @@ Examples:
     onprem.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
     onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
     onprem.add_argument("--state", required=True, help="Retained private operator custody directory")
+    openbao = subparsers.add_parser(
+        "onprem-openbao",
+        help="Install, unseal, activate PKI, or rotate secrets for dedicated OpenBao services",
+    )
+    openbao.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
+    openbao.add_argument("--release", required=True, help="Approved complete OpenBao release directory")
+    openbao.add_argument("--state", required=True, help="Retained private operator custody directory")
+    openbao.add_argument(
+        "--mode",
+        choices=("bootstrap", "unseal", "activate-pki", "refresh-jwt-keys", "renew-listener-tls", "rotate-secret"),
+        default="bootstrap",
+        help="OpenBao foundation operation mode",
+    )
+    openbao.add_argument(
+        "--share-custody",
+        action="append",
+        default=[],
+        help="Distinct private 0700 directory for initial Shamir share custody (repeat 3 times)",
+    )
+    openbao.add_argument(
+        "--unseal-share",
+        action="append",
+        default=[],
+        help="Private 0600 Shamir share file for sealed recovery or emergency root recovery (repeat at least 2 times)",
+    )
+    openbao.add_argument(
+        "--signed-intermediate",
+        default="",
+        help="Private 0600 PEM file holding the offline-root-signed intermediate certificate chain",
+    )
+    openbao.add_argument(
+        "--previous-release-digest",
+        default="",
+        help="Previous P02 release_manifest_digest when extending an existing foundation journal binding",
+    )
+    openbao.add_argument("--secret-duty", default="", help="Declared KV v2 duty slug for rotate-secret")
+    openbao.add_argument("--secret-name", default="", help="Secret key path below the duty for rotate-secret")
+    openbao.add_argument(
+        "--secret-value-file",
+        default="",
+        help="Private 0600 JSON file containing the new KV v2 secret key-value mapping",
+    )
+    openbao.add_argument(
+        "--consumer-namespace",
+        default="",
+        help="Kubernetes namespace of the consumer workload adopting a rotated KV v2 secret",
+    )
+    openbao.add_argument(
+        "--consumer-pod-selector",
+        default="",
+        help="Kubernetes label selector for Ready consumer Pods reporting bigrae.io/adopted-kv-<duty>-<name>",
+    )
     foundation = subparsers.add_parser(
         "gcp-foundation",
         help="Bootstrap GCP state, purpose identities, the deployment config bucket, and the image network",
@@ -698,21 +750,16 @@ _COMMAND_HANDLERS = {
 }
 
 
-def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
-    """Run the dedicated foundation bootstrap and report a value-free reason on refusal."""
+def _onprem_failure_reasons() -> tuple[tuple[type[BaseException], str | None], ...]:
+    """Return the closed value-free error mapping shared by dedicated on-prem commands."""
     from installation.errors import InstallationConfigError
     from pydantic import ValidationError
 
     from gcp_inputs import DeploymentInputError
     from gcp_process import GcpCommandError
     from gcp_provenance import ProvenanceError
-    from onprem_access import confined_path, operator_root
-    from onprem_bootstrap import run_bootstrap
-    from onprem_state import recorded_stage
 
-    # Foundation refusals and installation contract errors are value-free by design.
-    # Other reasons are fixed categories; they never echo input values or child output.
-    reasons = (
+    return (
         (DeploymentInputError, None),
         (InstallationConfigError, None),
         (GcpCommandError, "a host or cluster command failed"),
@@ -721,6 +768,15 @@ def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
         (OSError, "a local file operation failed"),
         (ValueError, "an input value is invalid"),
     )
+
+
+def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
+    """Run the dedicated foundation bootstrap and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_bootstrap import run_bootstrap
+    from onprem_state import recorded_stage
+
+    reasons = _onprem_failure_reasons()
     state = None
     try:
         root = operator_root()
@@ -737,6 +793,49 @@ def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
     success("Dedicated platform foundation checks passed; application support remains unavailable.")
 
 
+def _handle_onprem_openbao(args: argparse.Namespace) -> None:
+    """Run the dedicated OpenBao operation and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_openbao import OpenbaoRunOptions, run_openbao
+    from onprem_state import recorded_stage
+
+    reasons = _onprem_failure_reasons()
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        share_dirs = tuple(confined_path(value, root) for value in args.share_custody)
+        share_files = tuple(confined_path(value, root) for value in args.unseal_share)
+        signed_int = confined_path(args.signed_intermediate, root) if args.signed_intermediate else None
+        secret_file = confined_path(args.secret_value_file, root) if args.secret_value_file else None
+        run_openbao(
+            OpenbaoRunOptions(
+                inputs=inputs,
+                release=release,
+                state_root=state,
+                mode=args.mode,
+                share_custody_dirs=share_dirs,
+                unseal_share_files=share_files,
+                signed_intermediate=signed_int,
+                previous_release_digest=args.previous_release_digest or None,
+                secret_duty=args.secret_duty,
+                secret_name=args.secret_name,
+                secret_value_file=secret_file,
+                consumer_namespace=args.consumer_namespace,
+                consumer_pod_selector=args.consumer_pod_selector,
+            )
+        )
+    except tuple(kind for kind, _ in reasons) as exc:
+        reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
+        error("Dedicated OpenBao operation failed; readiness remains closed.")
+        error("Reason: " + reason)
+        stage = None if state is None else recorded_stage(state)
+        if stage is not None:
+            error("Last recorded stage: " + stage)
+        raise SystemExit(1) from None
+    success("Dedicated OpenBao checks passed; application support remains unavailable.")
+
+
 def main(
     *,
     dependency_checker: Callable[..., None] | None = None,
@@ -746,6 +845,9 @@ def main(
     args = _build_parser().parse_args()
     if args.command == "onprem-bootstrap":
         _handle_onprem_bootstrap(args)
+        return
+    if args.command == "onprem-openbao":
+        _handle_onprem_openbao(args)
         return
     if args.command in LIFECYCLE_COMMANDS:
         # GitHub-less lifecycle commands check their own tools and never need gh or git.
