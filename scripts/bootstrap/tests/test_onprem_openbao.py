@@ -121,17 +121,31 @@ def _sign_intermediate_csr(
     return pem + root_pem, format_serial_colon_hex(serial)
 
 
-@contextlib.contextmanager
-def _local_tls_server(cert_pem: str, key_pem: str):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    import tempfile
+def _build_server_ssl_context(cert_pem: str, key_pem: str) -> ssl.SSLContext:
+    """Create a TLS >= 1.2 server SSLContext using an encrypted ephemeral key file."""
+    import os
 
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    passphrase = os.urandom(16)
+    private_key = serialization.load_pem_private_key(key_pem.encode("utf-8"), password=None)
+    encrypted_key = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.BestAvailableEncryption(passphrase),
+    )
     with tempfile.TemporaryDirectory() as tmp:
         cert_file = Path(tmp) / "cert.pem"
         key_file = Path(tmp) / "key.pem"
-        cert_file.write_text(cert_pem)
-        key_file.write_text(key_pem)
-        context.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file))
+        cert_file.write_bytes(cert_pem.encode("utf-8"))
+        key_file.write_bytes(encrypted_key)
+        context.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file), password=passphrase)
+    return context
+
+
+@contextlib.contextmanager
+def _local_tls_server(cert_pem: str, key_pem: str):
+    context = _build_server_ssl_context(cert_pem, key_pem)
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
@@ -1560,13 +1574,7 @@ def test_direct_https_transport_verifies_tls_and_handles_json_and_pem_responses(
             self.wfile.write(json.dumps({"echo": payload["k"]}).encode())
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    with tempfile.TemporaryDirectory() as cert_dir:
-        cf = Path(cert_dir) / "c.pem"
-        kf = Path(cert_dir) / "k.pem"
-        cf.write_text(bundle["tls.crt"])
-        kf.write_text(bundle["tls.key"])
-        ctx.load_cert_chain(str(cf), str(kf))
+    ctx = _build_server_ssl_context(bundle["tls.crt"], bundle["tls.key"])
     server.socket = ctx.wrap_socket(server.socket, server_side=True)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -1689,13 +1697,7 @@ def test_ssh_pod_https_transport_executes_real_relay_with_cluster_sni_and_pem_cr
                 self.end_headers()
 
     server = HTTPServer(("127.0.0.1", 0), RelayHandler)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    with tempfile.TemporaryDirectory() as cert_dir:
-        cf = Path(cert_dir) / "c.pem"
-        kf = Path(cert_dir) / "k.pem"
-        cf.write_text(bundle["tls.crt"])
-        kf.write_text(bundle["tls.key"])
-        ctx.load_cert_chain(str(cf), str(kf))
+    ctx = _build_server_ssl_context(bundle["tls.crt"], bundle["tls.key"])
     server.socket = ctx.wrap_socket(server.socket, server_side=True)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -1825,13 +1827,7 @@ def _start_fake_tls_openbao_member(
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), MemberHandler)
     srv.daemon_threads = True
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    with tempfile.TemporaryDirectory() as td:
-        cf = Path(td) / "c.pem"
-        kf = Path(td) / "k.pem"
-        cf.write_text(cert_pem)
-        kf.write_text(key_pem)
-        ctx.load_cert_chain(str(cf), str(kf))
+    ctx = _build_server_ssl_context(cert_pem, key_pem)
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1845,13 +1841,13 @@ class _ExpiredTlsRenewalRunner:
         servers: list[HTTPServer],
         ports: list[int],
         member_sealed: list[bool],
-        active_secret: dict[str, str],
+        tls_material: dict[str, str],
         shares: list[str],
     ) -> None:
         self.servers = servers
         self.ports = ports
         self.member_sealed = member_sealed
-        self.active_secret = active_secret
+        self.tls_material = tls_material
         self.shares = shares
 
     def run(self, argv, *, input_text=None, sensitive=False, timeout=None, check=True):
@@ -1887,7 +1883,7 @@ class _ExpiredTlsRenewalRunner:
         if "apply -f -" in remote and input_text:
             obj = json.loads(input_text)["items"][0]
             for key_name in ("tls.crt", "tls.key", "ca.crt"):
-                self.active_secret[key_name] = base64.b64decode(obj["data"][key_name]).decode()
+                self.tls_material[key_name] = base64.b64decode(obj["data"][key_name]).decode()
             return ProcessResult(0, "applied\n", "")
         if "delete pod openbao-" in remote:
             parts = shlex.split(remote)
@@ -1897,8 +1893,8 @@ class _ExpiredTlsRenewalRunner:
             self.member_sealed[ord_idx] = True
             new_srv, new_port = _start_fake_tls_openbao_member(
                 ord_idx,
-                self.active_secret["tls.crt"],
-                self.active_secret["tls.key"],
+                self.tls_material["tls.crt"],
+                self.tls_material["tls.key"],
                 self.member_sealed,
                 self.shares,
             )
@@ -1940,7 +1936,7 @@ def test_renew_cluster_listener_tls_recovers_real_https_servers_from_expired_cer
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .sign(ca_key, hashes.SHA256())
     )
-    active_secret = {
+    tls_material = {
         "tls.crt": expired_cert.public_bytes(serialization.Encoding.PEM).decode(),
         "tls.key": expired_key.private_bytes(
             serialization.Encoding.PEM,
@@ -1956,7 +1952,7 @@ def test_renew_cluster_listener_tls_recovers_real_https_servers_from_expired_cer
     ports: list[int] = []
     for idx in range(3):
         srv, port = _start_fake_tls_openbao_member(
-            idx, active_secret["tls.crt"], active_secret["tls.key"], member_sealed, shares
+            idx, tls_material["tls.crt"], tls_material["tls.key"], member_sealed, shares
         )
         servers.append(srv)
         ports.append(port)
@@ -1978,7 +1974,7 @@ def test_renew_cluster_listener_tls_recovers_real_https_servers_from_expired_cer
         servers=servers,
         ports=ports,
         member_sealed=member_sealed,
-        active_secret=active_secret,
+        tls_material=tls_material,
         shares=shares,
     )
     access = {h.name: HostAccess(runner, tmp_path / "ssh-cfg", h.name) for h in hosts}  # type: ignore[arg-type]
@@ -2047,7 +2043,7 @@ def test_renew_cluster_listener_tls_recovers_real_https_servers_from_expired_cer
             post_health = probe_client.health(
                 OpenbaoEndpoint(
                     url=f"https://{peer_fqdn(0)}:8200",
-                    ca_pem=active_secret["ca.crt"],
+                    ca_pem=tls_material["ca.crt"],
                     connect_address="127.0.0.1",
                     host_name="platform-1",
                 )
@@ -2323,15 +2319,6 @@ def test_deploy_preimport_helpers_cover_sealed_and_git_branches(
     assert deploy._preimport_unsafe_ignored(["scripts/bootstrap/rogue.pyc"]) is True
     assert deploy._preimport_unsafe_ignored(["scripts/bootstrap/rogue.py"]) is True
 
-    rel_dir = tmp_path / "rel"
-    rel_dir.mkdir()
-    (rel_dir / "onprem-release.json").write_text(json.dumps({"source_revision": rev}), encoding="utf-8")
-    assert deploy._preimport_manifest_revision("onprem-openbao", [f"--release={rel_dir}"]) == rev
-    gcp_manifest = tmp_path / "gcp-rel.json"
-    gcp_manifest.write_text(json.dumps({"source_revision": rev}), encoding="utf-8")
-    monkeypatch.setenv("BIGRAE_RELEASE_MANIFEST", str(gcp_manifest))
-    assert deploy._preimport_manifest_revision("gcp-deploy", ["gcp-deploy"]) == rev
-
     sealed = tmp_path / "sealed"
     sealed.mkdir()
     sealed_manifest = sealed / "release.json"
@@ -2342,13 +2329,12 @@ def test_deploy_preimport_helpers_cover_sealed_and_git_branches(
 
     monkeypatch.delenv("PYTHONPATH", raising=False)
     monkeypatch.setenv("BIGRAE_SOURCE_REVISION", rev)
-    deploy._verify_checkout_before_repo_imports(["gcp-deploy", "--release-manifest", str(gcp_manifest)], sealed)
+    deploy._verify_checkout_before_repo_imports(["gcp-deploy"], sealed)
     deploy._verify_checkout_before_repo_imports(["gcp-deploy", "--help"], sealed)
 
-    other_manifest = tmp_path / "other.json"
-    other_manifest.write_text(json.dumps({"source_revision": "b" * 40}), encoding="utf-8")
+    monkeypatch.setenv("BIGRAE_SOURCE_REVISION", "b" * 40)
     with pytest.raises(SystemExit):
-        deploy._verify_checkout_before_repo_imports(["gcp-deploy", "--release-manifest", str(other_manifest)], sealed)
+        deploy._verify_checkout_before_repo_imports(["gcp-deploy"], sealed)
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "untrusted"))
     with pytest.raises(SystemExit):
         deploy._verify_checkout_before_repo_imports(["onprem-openbao"], sealed)

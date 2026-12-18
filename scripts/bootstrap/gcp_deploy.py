@@ -168,22 +168,20 @@ def _has_unsafe_ignored_files(paths: list[str]) -> bool:
     return False
 
 
+def _is_immutable_file_and_root(repo_root: Path, manifest_path: Path) -> bool:
+    """Return True when `repo_root` has no `.git` marker and both `repo_root` and `manifest_path` are read-only."""
+    git_marker = repo_root / ".git"
+    if git_marker.exists() or git_marker.is_symlink() or os.access(repo_root, os.W_OK):
+        return False
+    return manifest_path.is_file() and not manifest_path.is_symlink() and not os.access(manifest_path, os.W_OK)
+
+
 def _is_sealed_deployer_root(repo_root: Path, embedded: str) -> bool:
     """Accept BIGRAE_SOURCE_REVISION only inside a read-only non-Git deployer image matching release.json."""
-    git_marker = repo_root / ".git"
     manifest_path = repo_root / "release.json"
-    is_immutable = (
-        len(embedded) == 40
-        and all(ch in "0123456789abcdef" for ch in embedded)
-        and not git_marker.exists()
-        and not git_marker.is_symlink()
-        and not os.access(repo_root, os.W_OK)
-        and manifest_path.is_file()
-        and not manifest_path.is_symlink()
-        and not os.access(manifest_path, os.W_OK)
-    )
+    valid_sha = len(embedded) == 40 and all(ch in "0123456789abcdef" for ch in embedded)
     payload: object = None
-    if is_immutable:
+    if valid_sha and _is_immutable_file_and_root(repo_root, manifest_path):
         try:
             payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -195,9 +193,7 @@ def tooling_revision(repo_root: Path) -> tuple[str, bool]:
     """Return the tooling source revision and whether the tooling tree is completely unmodified."""
     embedded = os.environ.get(SOURCE_REVISION_ENV, "").strip()
     if embedded:
-        if _is_sealed_deployer_root(repo_root, embedded):
-            return embedded, True
-        return "", False
+        return (embedded, True) if _is_sealed_deployer_root(repo_root, embedded) else ("", False)
     git = shutil.which("git")
     if git is None:
         return "", False

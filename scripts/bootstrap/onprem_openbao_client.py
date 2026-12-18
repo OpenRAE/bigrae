@@ -196,7 +196,7 @@ class DirectHttpsTransport:
             resp = conn.getresponse()
             raw = resp.read(MAX_RESPONSE_BYTES + 1)
             status = resp.status
-        except (OSError, ssl.SSLError, http.client.HTTPException, ValueError):
+        except (OSError, http.client.HTTPException, ValueError):
             raise DeploymentInputError("OpenBao HTTPS transport connection or TLS verification failed") from None
         finally:
             conn.close()
@@ -304,6 +304,61 @@ def _workload_policy_json(
             "allowed_parameters": allowed_params,
         }
     return json.dumps({"path": paths}, sort_keys=True)
+
+
+_GENERATE_ROOT_ATTEMPT_PATH = "/v1/sys/generate-root/attempt"
+
+
+def _select_imported_issuer_ref(imported_data: object) -> str:
+    """Choose the keyed intermediate issuer UUID from OpenBao `set-signed` response data."""
+    if not isinstance(imported_data, dict):
+        return "default"
+    mapping = imported_data.get("mapping")
+    keyed_issuers = (
+        [str(issuer_id) for issuer_id, key_id in mapping.items() if issuer_id and key_id]
+        if isinstance(mapping, dict)
+        else []
+    )
+    imported_issuers = keyed_issuers or imported_data.get("imported_issuers") or []
+    return str(imported_issuers[0]) if isinstance(imported_issuers, list) and imported_issuers else "default"
+
+
+def _decode_otp_root_token(encoded_token: str, otp: str) -> str:
+    """Decode an OTP-XORed base64 root token returned by OpenBao `generate-root/update`."""
+    padded = encoded_token + "=" * (-len(encoded_token) % 4)
+    try:
+        xored = base64.b64decode(padded.encode("ascii"))
+        otp_bytes = otp.encode("ascii")
+        if len(xored) != len(otp_bytes):
+            raise ValueError
+        token_bytes = bytes(left ^ right for left, right in zip(xored, otp_bytes, strict=True))
+        return token_bytes.decode("ascii")
+    except ValueError:
+        raise DeploymentInputError("OpenBao encoded recovery root token could not be decoded") from None
+
+
+def _nonempty_str_fields(data: Mapping[str, object], names: Sequence[str]) -> bool:
+    """Return True when every key in `names` maps to a non-empty string."""
+    return all(isinstance(data.get(name), str) and bool(data.get(name)) for name in names)
+
+
+def _parse_issued_leaf_bundle(data: object) -> dict[str, str]:
+    """Validate and normalize the certificate, key, CA chain, and serial returned by `pki_int/issue`."""
+    if not isinstance(data, dict) or not _nonempty_str_fields(
+        data, ("certificate", "private_key", "issuing_ca", "serial_number")
+    ):
+        raise DeploymentInputError("OpenBao PKI issuance returned an incomplete certificate bundle")
+    issuing_ca = str(data["issuing_ca"])
+    chain = data.get("ca_chain") or [issuing_ca]
+    if not isinstance(chain, list) or not all(isinstance(item, str) for item in chain):
+        raise DeploymentInputError("OpenBao PKI issuance returned an incomplete certificate bundle")
+    return {
+        "certificate": str(data["certificate"]).strip() + "\n",
+        "private_key": str(data["private_key"]).strip() + "\n",
+        "issuing_ca": issuing_ca.strip() + "\n",
+        "ca_chain": "\n".join(item.strip() for item in chain) + "\n",
+        "serial_number": str(data["serial_number"]).lower(),
+    }
 
 
 class OpenbaoClient:
@@ -747,10 +802,8 @@ class OpenbaoClient:
             error=DeploymentInputError("OpenBao self-token revocation failed"),
         )
 
-    def revoke_all_root_tokens(self, endpoint: OpenbaoEndpoint, root_token: str) -> None:
-        """Sweep and revoke every surviving root-policy token accessor before revoking the caller root token."""
-        self_meta = self.lookup_self(endpoint, root_token)
-        self_accessor = str(self_meta.get("accessor") or "")
+    def _list_token_accessors(self, endpoint: OpenbaoEndpoint, root_token: str) -> list[object]:
+        """List all active OpenBao token accessors via GET list or LIST fallback."""
         listed = self.transport.request(endpoint, "GET", "/v1/auth/token/accessors?list=true", token=root_token)
         if listed.status != 200:
             listed = self.transport.request(endpoint, "LIST", "/v1/auth/token/accessors", token=root_token)
@@ -759,67 +812,54 @@ class OpenbaoClient:
         accessors = listed.data.get("data", {}).get("keys")
         if not isinstance(accessors, list):
             raise DeploymentInputError("OpenBao token accessor inventory lacked keys")
-        for item in accessors:
-            accessor = str(item)
-            if not accessor or accessor == self_accessor:
-                continue
-            looked_up = self.transport.request(
+        return accessors
+
+    def _revoke_accessor_if_root(self, endpoint: OpenbaoEndpoint, root_token: str, accessor: str) -> None:
+        """Inspect one token accessor and revoke it if it carries the `root` policy."""
+        looked_up = self.transport.request(
+            endpoint,
+            "POST",
+            "/v1/auth/token/lookup-accessor",
+            token=root_token,
+            payload={"accessor": accessor},
+        )
+        if looked_up.status in (400, 404):
+            return
+        if looked_up.status != 200:
+            raise DeploymentInputError("OpenBao token accessor inspection failed")
+        policies = looked_up.data.get("data", {}).get("policies")
+        if isinstance(policies, list) and "root" in policies:
+            self._expect(
                 endpoint,
                 "POST",
-                "/v1/auth/token/lookup-accessor",
+                "/v1/auth/token/revoke-accessor",
                 token=root_token,
                 payload={"accessor": accessor},
+                allowed_statuses=(200, 204),
+                error=DeploymentInputError("OpenBao orphaned root token revocation failed"),
             )
-            if looked_up.status in (400, 404):
-                continue
-            if looked_up.status != 200:
-                raise DeploymentInputError("OpenBao token accessor inspection failed")
-            policies = looked_up.data.get("data", {}).get("policies")
-            if isinstance(policies, list) and "root" in policies:
-                self._expect(
-                    endpoint,
-                    "POST",
-                    "/v1/auth/token/revoke-accessor",
-                    token=root_token,
-                    payload={"accessor": accessor},
-                    allowed_statuses=(200, 204),
-                    error=DeploymentInputError("OpenBao orphaned root token revocation failed"),
-                )
+
+    def revoke_all_root_tokens(self, endpoint: OpenbaoEndpoint, root_token: str) -> None:
+        """Sweep and revoke every surviving root-policy token accessor before revoking the caller root token."""
+        self_meta = self.lookup_self(endpoint, root_token)
+        self_accessor = str(self_meta.get("accessor") or "")
+        for item in self._list_token_accessors(endpoint, root_token):
+            accessor = str(item)
+            if accessor and accessor != self_accessor:
+                self._revoke_accessor_if_root(endpoint, root_token, accessor)
         self.revoke_self(endpoint, root_token)
         revoked_check = self.transport.request(endpoint, "GET", "/v1/auth/token/lookup-self", token=root_token)
         if revoked_check.status != 403:
             raise DeploymentInputError("bootstrap root token remained valid after revoke-self")
 
-    def generate_emergency_root_token(self, endpoint: OpenbaoEndpoint, shares: Sequence[str]) -> str:
-        """Run an in-memory OTP root-generation ceremony for interrupted-bootstrap recovery only."""
-        if len(shares) < 2:
-            raise DeploymentInputError("emergency root recovery requires threshold unseal shares")
-        # Cancel any stale partial attempt before starting a fresh OTP ceremony.
-        self.transport.request(endpoint, "DELETE", "/v1/sys/generate-root/attempt")
-        status_resp = self._expect(
-            endpoint,
-            "GET",
-            "/v1/sys/generate-root/attempt",
-            allowed_statuses=(200,),
-            error=DeploymentInputError("OpenBao root generation status query failed"),
-        )
-        otp_length = status_resp.data.get("otp_length", 28)
-        if type(otp_length) is not int or not 16 <= otp_length <= 64:
-            otp_length = 28
-        alphabet = string.ascii_letters + string.digits
-        otp = "".join(secrets.choice(alphabet) for _ in range(otp_length))
-        started = self._expect(
-            endpoint,
-            "PUT",
-            "/v1/sys/generate-root/attempt",
-            payload={"otp": otp},
-            allowed_statuses=(200,),
-            error=DeploymentInputError("OpenBao root generation attempt start failed"),
-        )
-        nonce = started.data.get("nonce")
-        if not isinstance(nonce, str) or not nonce:
-            raise DeploymentInputError("OpenBao root generation returned no ceremony nonce")
-        encoded_token = None
+    def _submit_root_recovery_shares(
+        self,
+        endpoint: OpenbaoEndpoint,
+        shares: Sequence[str],
+        nonce: str,
+    ) -> str:
+        """Submit Shamir unseal shares until the root-generation ceremony returns an encoded token."""
+        encoded_token: object = None
         for share in shares:
             updated = self._expect(
                 endpoint,
@@ -834,16 +874,36 @@ class OpenbaoClient:
                 break
         if not isinstance(encoded_token, str) or not encoded_token:
             raise DeploymentInputError("OpenBao root generation did not complete with supplied shares")
-        padded = encoded_token + "=" * (-len(encoded_token) % 4)
-        try:
-            xored = base64.b64decode(padded.encode("ascii"))
-            otp_bytes = otp.encode("ascii")
-            if len(xored) != len(otp_bytes):
-                raise ValueError
-            token_bytes = bytes(left ^ right for left, right in zip(xored, otp_bytes, strict=True))
-            return token_bytes.decode("ascii")
-        except (UnicodeError, ValueError):
-            raise DeploymentInputError("OpenBao encoded recovery root token could not be decoded") from None
+        return encoded_token
+
+    def generate_emergency_root_token(self, endpoint: OpenbaoEndpoint, shares: Sequence[str]) -> str:
+        """Run an in-memory OTP root-generation ceremony for interrupted-bootstrap recovery only."""
+        if len(shares) < 2:
+            raise DeploymentInputError("emergency root recovery requires threshold unseal shares")
+        self.transport.request(endpoint, "DELETE", _GENERATE_ROOT_ATTEMPT_PATH)
+        status_resp = self._expect(
+            endpoint,
+            "GET",
+            _GENERATE_ROOT_ATTEMPT_PATH,
+            allowed_statuses=(200,),
+            error=DeploymentInputError("OpenBao root generation status query failed"),
+        )
+        raw_len = status_resp.data.get("otp_length", 28)
+        otp_length = raw_len if type(raw_len) is int and 16 <= raw_len <= 64 else 28
+        otp = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(otp_length))
+        started = self._expect(
+            endpoint,
+            "PUT",
+            _GENERATE_ROOT_ATTEMPT_PATH,
+            payload={"otp": otp},
+            allowed_statuses=(200,),
+            error=DeploymentInputError("OpenBao root generation attempt start failed"),
+        )
+        nonce = started.data.get("nonce")
+        if not isinstance(nonce, str) or not nonce:
+            raise DeploymentInputError("OpenBao root generation returned no ceremony nonce")
+        encoded_token = self._submit_root_recovery_shares(endpoint, shares, nonce)
+        return _decode_otp_root_token(encoded_token, otp)
 
     def generate_intermediate_csr(
         self,
@@ -893,18 +953,8 @@ class OpenbaoClient:
             allowed_statuses=(200,),
             error=DeploymentInputError("OpenBao signed intermediate import failed"),
         )
-        imported_data = imported.data.get("data", {})
-        mapping = imported_data.get("mapping") if isinstance(imported_data, dict) else None
-        keyed_issuers = (
-            [str(issuer_id) for issuer_id, key_id in mapping.items() if issuer_id and key_id]
-            if isinstance(mapping, dict)
-            else []
-        )
-        imported_issuers = (
-            keyed_issuers or (imported_data.get("imported_issuers") if isinstance(imported_data, dict) else []) or []
-        )
-        issuer_ref = str(imported_issuers[0]) if imported_issuers else "default"
-        if imported_issuers:
+        issuer_ref = _select_imported_issuer_ref(imported.data.get("data"))
+        if issuer_ref != "default":
             self._expect(
                 endpoint,
                 "POST",
@@ -991,27 +1041,7 @@ class OpenbaoClient:
             allowed_statuses=(200,),
             error=DeploymentInputError("OpenBao PKI leaf certificate issuance failed"),
         )
-        data = resp.data.get("data", {})
-        cert = data.get("certificate")
-        key = data.get("private_key")
-        issuing_ca = data.get("issuing_ca")
-        serial = data.get("serial_number")
-        chain = data.get("ca_chain") or ([issuing_ca] if isinstance(issuing_ca, str) else [])
-        if (
-            not isinstance(cert, str)
-            or not isinstance(key, str)
-            or not isinstance(issuing_ca, str)
-            or not isinstance(serial, str)
-            or not all(isinstance(item, str) for item in chain)
-        ):
-            raise DeploymentInputError("OpenBao PKI issuance returned an incomplete certificate bundle")
-        return {
-            "certificate": cert.strip() + "\n",
-            "private_key": key.strip() + "\n",
-            "issuing_ca": issuing_ca.strip() + "\n",
-            "ca_chain": "\n".join(item.strip() for item in chain) + "\n",
-            "serial_number": serial.lower(),
-        }
+        return _parse_issued_leaf_bundle(resp.data.get("data"))
 
     def default_pki_issuer_ref(self, endpoint: OpenbaoEndpoint, token: str) -> str:
         """Read the active default PKI issuer UUID from /v1/pki_int/config/issuers."""

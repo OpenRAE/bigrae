@@ -99,6 +99,35 @@ def _check_private_directory(path: Path) -> Path:
     return resolved
 
 
+_REVOKE_SELF_PATH = "/v1/auth/token/revoke-self"
+_CA_CERT_KEY = "ca.crt"
+
+
+def _write_and_verify_shamir_share(share: str, directory: Path, index: int, installation_id: str) -> str:
+    """Write one Shamir share file to its isolated custody directory, verify readback, and return its SHA-256."""
+    if not share:
+        raise DeploymentInputError("OpenBao returned an empty Shamir share")
+    target = directory / SHARE_FILENAME
+    if target.exists() or target.is_symlink():
+        raise DeploymentInputError("refusing to overwrite an existing Shamir share custody file")
+    record = {
+        "schema": "bigrae.openbao-unseal-share.v1",
+        "installation_id": installation_id,
+        "share_index": index,
+        "share": share,
+    }
+    write_private_bytes(target, (json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
+    readback = json.loads(read_private_bytes(target, limit=16384))
+    if readback.get("share") != share or readback.get("installation_id") != installation_id:
+        raise DeploymentInputError("Shamir share custody readback verification failed")
+    return hashlib.sha256(share.encode("utf-8")).hexdigest()
+
+
+def _directory_overlaps_forbidden(directory: Path, forbidden: Sequence[Path]) -> bool:
+    """Return True when `directory` coincides with or nests inside/around any forbidden path."""
+    return any(_same_or_nested(directory, blocked) or _same_or_nested(blocked, directory) for blocked in forbidden)
+
+
 def capture_shamir_shares(
     shares: Sequence[str],
     custody_dirs: Sequence[Path],
@@ -112,32 +141,50 @@ def capture_shamir_shares(
     resolved_dirs = [_check_private_directory(directory) for directory in custody_dirs]
     if len(set(resolved_dirs)) != 3:
         raise DeploymentInputError("OpenBao Shamir share custody directories must be distinct")
-    for directory in resolved_dirs:
-        if any(_same_or_nested(directory, blocked) or _same_or_nested(blocked, directory) for blocked in forbidden):
-            raise DeploymentInputError(
-                "OpenBao Shamir share custody must stay outside inputs, release, and state directories"
-            )
-    digests: list[str] = []
-    for index, (share, directory) in enumerate(zip(shares, resolved_dirs, strict=True), start=1):
-        if not share:
-            raise DeploymentInputError("OpenBao returned an empty Shamir share")
-        target = directory / SHARE_FILENAME
-        if target.exists() or target.is_symlink():
-            raise DeploymentInputError("refusing to overwrite an existing Shamir share custody file")
-        record = {
-            "schema": "bigrae.openbao-unseal-share.v1",
-            "installation_id": installation_id,
-            "share_index": index,
-            "share": share,
-        }
-        write_private_bytes(target, (json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
-        readback = json.loads(read_private_bytes(target, limit=16384))
-        if readback.get("share") != share or readback.get("installation_id") != installation_id:
-            raise DeploymentInputError("Shamir share custody readback verification failed")
-        digests.append(hashlib.sha256(share.encode("utf-8")).hexdigest())
+    if any(_directory_overlaps_forbidden(directory, forbidden) for directory in resolved_dirs):
+        raise DeploymentInputError(
+            "OpenBao Shamir share custody must stay outside inputs, release, and state directories"
+        )
+    digests = [
+        _write_and_verify_shamir_share(share, directory, index, installation_id)
+        for index, (share, directory) in enumerate(zip(shares, resolved_dirs, strict=True), start=1)
+    ]
     if len(set(digests)) != 3:
         raise DeploymentInputError("OpenBao Shamir share digests were not distinct")
     return digests
+
+
+def _resolve_distinct_share_paths(share_files: Sequence[Path]) -> list[Path]:
+    """Reject symbolic links and duplicate resolved Shamir share file paths."""
+    if len(share_files) < 2:
+        raise DeploymentInputError("OpenBao unseal requires at least two private Shamir share files")
+    resolved_paths: list[Path] = []
+    for path in share_files:
+        if os.path.islink(path):
+            raise DeploymentInputError("Shamir share file must not be a symbolic link")
+        resolved_paths.append(Path(os.path.realpath(path)))
+    if len(set(resolved_paths)) != len(resolved_paths):
+        raise DeploymentInputError("supplied Shamir share files must be distinct")
+    return resolved_paths
+
+
+def _read_and_validate_share_file(path: Path, installation_id: str) -> str:
+    """Read one private Shamir share record and verify its schema and installation binding."""
+    try:
+        parsed = json.loads(read_private_bytes(path, limit=16384))
+    except (OSError, ValueError):
+        raise DeploymentInputError("Shamir share file is unavailable, unsafe, or malformed") from None
+    share = parsed.get("share") if isinstance(parsed, dict) else None
+    valid = (
+        isinstance(parsed, dict)
+        and parsed.get("schema") == "bigrae.openbao-unseal-share.v1"
+        and parsed.get("installation_id") == installation_id
+        and isinstance(share, str)
+        and bool(share)
+    )
+    if not valid or not isinstance(share, str):
+        raise DeploymentInputError("Shamir share file does not belong to this OpenBao installation")
+    return share
 
 
 def load_unseal_shares(
@@ -147,33 +194,12 @@ def load_unseal_shares(
     installation_id: str,
 ) -> list[str]:
     """Read at least two distinct private Shamir share files matching this installation."""
-    if len(share_files) < 2:
-        raise DeploymentInputError("OpenBao unseal requires at least two private Shamir share files")
-    resolved_paths = []
-    for path in share_files:
-        if os.path.islink(path):
-            raise DeploymentInputError("Shamir share file must not be a symbolic link")
-        resolved_paths.append(Path(os.path.realpath(path)))
-    if len(set(resolved_paths)) != len(resolved_paths):
-        raise DeploymentInputError("supplied Shamir share files must be distinct")
+    resolved_paths = _resolve_distinct_share_paths(share_files)
     shares: list[str] = []
     seen_digests: set[str] = set()
     allowed = set(expected_share_sha256s)
     for path in resolved_paths:
-        try:
-            raw = read_private_bytes(path, limit=16384)
-            parsed = json.loads(raw)
-        except (OSError, ValueError):
-            raise DeploymentInputError("Shamir share file is unavailable, unsafe, or malformed") from None
-        share = parsed.get("share") if isinstance(parsed, dict) else None
-        if (
-            not isinstance(parsed, dict)
-            or parsed.get("schema") != "bigrae.openbao-unseal-share.v1"
-            or parsed.get("installation_id") != installation_id
-            or not isinstance(share, str)
-            or not share
-        ):
-            raise DeploymentInputError("Shamir share file does not belong to this OpenBao installation")
+        share = _read_and_validate_share_file(path, installation_id)
         digest = hashlib.sha256(share.encode("utf-8")).hexdigest()
         if (allowed and digest not in allowed) or digest in seen_digests:
             raise DeploymentInputError("Shamir share digest does not match retained installation custody")
@@ -202,6 +228,36 @@ def load_openbao_release_configuration(path: Path, expected_image: str) -> JsonO
         raise DeploymentInputError("OpenBao release configuration is incomplete, unsafe, or mismatched") from None
 
 
+def _assert_wrong_role_and_audience_denied(
+    client: OpenbaoClient,
+    endpoint: OpenbaoEndpoint,
+    *,
+    primary_role_name: str,
+    mint_jwt: Callable[[str, str, str], str],
+    probe_jwt: str,
+) -> None:
+    """Confirm valid ServiceAccount JWTs are denied wrong roles and Kubernetes API audiences."""
+    for denied_role in (FOUNDATION_OPERATOR_ROLE, primary_role_name):
+        wrong_role_resp = client.transport.request(
+            endpoint,
+            "POST",
+            "/v1/auth/jwt/login",
+            payload={"role": denied_role, "jwt": probe_jwt},
+        )
+        if wrong_role_resp.status < 400:
+            raise DeploymentInputError("OpenBao admitted a ServiceAccount JWT into an unauthorized JWT role")
+
+    wrong_aud_jwt = mint_jwt(OPENBAO_NAMESPACE, OPENBAO_AUTH_PROBE_SA, "https://kubernetes.default.svc")
+    wrong_aud_resp = client.transport.request(
+        endpoint,
+        "POST",
+        "/v1/auth/jwt/login",
+        payload={"role": FOUNDATION_PROBE_ROLE, "jwt": wrong_aud_jwt},
+    )
+    if wrong_aud_resp.status < 400:
+        raise DeploymentInputError("OpenBao admitted a Kubernetes API audience JWT")
+
+
 def _verify_workload_denials_and_renewal(
     client: OpenbaoClient,
     endpoint: OpenbaoEndpoint,
@@ -214,28 +270,13 @@ def _verify_workload_denials_and_renewal(
     assert settings.openbao is not None
     primary_role = settings.openbao.jwt_roles[0]
     probe_jwt = mint_jwt(OPENBAO_NAMESPACE, OPENBAO_AUTH_PROBE_SA, settings.openbao.jwt_audience)
-
-    # Wrong-role requests with a valid RKE2 JWT must be denied by both operator and declared workload roles.
-    for denied_role in (FOUNDATION_OPERATOR_ROLE, primary_role.name):
-        wrong_role_resp = client.transport.request(
-            endpoint,
-            "POST",
-            "/v1/auth/jwt/login",
-            payload={"role": denied_role, "jwt": probe_jwt},
-        )
-        if wrong_role_resp.status < 400:
-            raise DeploymentInputError("OpenBao admitted a ServiceAccount JWT into an unauthorized JWT role")
-
-    # Kubernetes API audience token must be denied.
-    wrong_aud_jwt = mint_jwt(OPENBAO_NAMESPACE, OPENBAO_AUTH_PROBE_SA, "https://kubernetes.default.svc")
-    wrong_aud_resp = client.transport.request(
+    _assert_wrong_role_and_audience_denied(
+        client,
         endpoint,
-        "POST",
-        "/v1/auth/jwt/login",
-        payload={"role": FOUNDATION_PROBE_ROLE, "jwt": wrong_aud_jwt},
+        primary_role_name=primary_role.name,
+        mint_jwt=mint_jwt,
+        probe_jwt=probe_jwt,
     )
-    if wrong_aud_resp.status < 400:
-        raise DeploymentInputError("OpenBao admitted a Kubernetes API audience JWT")
 
     probe_token, lease_duration, renewable = client.login_jwt(endpoint, role=FOUNDATION_PROBE_ROLE, jwt=probe_jwt)
     try:
@@ -245,7 +286,6 @@ def _verify_workload_denials_and_renewal(
         if renewed <= 0 or renewed > settings.openbao.token_max_ttl_seconds:
             raise DeploymentInputError("OpenBao workload token renewal exceeded configured token_max_ttl_seconds")
 
-        # Non-operator JWT token must be denied policy administration and KV secret paths.
         policy_attempt = client.transport.request(
             endpoint,
             "PUT",
@@ -266,13 +306,42 @@ def _verify_workload_denials_and_renewal(
         if sibling_attempt.status != 403:
             raise DeploymentInputError("OpenBao workload token was not denied undeclared sibling secret access")
     finally:
-        client.transport.request(
-            endpoint,
-            "POST",
-            "/v1/auth/token/revoke-self",
-            token=probe_token,
-            payload={},
-        )
+        client.transport.request(endpoint, "POST", _REVOKE_SELF_PATH, token=probe_token, payload={})
+
+
+def _initialize_fresh_leader(
+    leader: OpenbaoEndpoint,
+    client: OpenbaoClient,
+    bao_state: OpenbaoCustodyState,
+    state_root: Path,
+    share_custody_dirs: Sequence[Path],
+    forbidden_share_dirs: Sequence[Path],
+) -> tuple[str, list[str]]:
+    """Initialize a brand-new Raft leader, capture Shamir shares, and unseal the leader."""
+    if bao_state.value["share_sha256s"]:
+        raise DeploymentInputError("retained OpenBao state expects an initialized cluster; recovery is required")
+    shares, root_token = client.initialize(leader, secret_shares=3, secret_threshold=2)
+    digests = capture_shamir_shares(
+        shares,
+        share_custody_dirs,
+        forbidden=(*forbidden_share_dirs, state_root),
+        installation_id=bao_state.state.installation_id,
+    )
+    active_shares = shares[:2]
+    unsealed_health = client.unseal_member(leader, active_shares)
+    bao_state.record_initialized(
+        share_sha256s=digests,
+        cluster_id=str(unsealed_health.get("cluster_id") or ""),
+    )
+    return root_token, active_shares
+
+
+def _verify_retained_cluster_id(bao_state: OpenbaoCustodyState, leader_health: Mapping[str, object]) -> None:
+    """Refuse an existing OpenBao cluster whose reported `cluster_id` differs from retained custody."""
+    expected_cluster = bao_state.value["cluster_id"]
+    observed_cluster = leader_health.get("cluster_id")
+    if expected_cluster and observed_cluster and observed_cluster != expected_cluster:
+        raise DeploymentInputError("observed OpenBao cluster identity does not match retained state")
 
 
 def _initialize_or_resume_leader(
@@ -289,22 +358,14 @@ def _initialize_or_resume_leader(
     leader = endpoints[0]
     leader_health = client.health(leader)
     if not leader_health["initialized"]:
-        if bao_state.value["share_sha256s"]:
-            raise DeploymentInputError("retained OpenBao state expects an initialized cluster; recovery is required")
-        shares, root_token = client.initialize(leader, secret_shares=3, secret_threshold=2)
-        digests = capture_shamir_shares(
-            shares,
+        return _initialize_fresh_leader(
+            leader,
+            client,
+            bao_state,
+            state_root,
             share_custody_dirs,
-            forbidden=(*forbidden_share_dirs, state_root),
-            installation_id=bao_state.state.installation_id,
+            forbidden_share_dirs,
         )
-        active_shares = shares[:2]
-        unsealed_health = client.unseal_member(leader, active_shares)
-        bao_state.record_initialized(
-            share_sha256s=digests,
-            cluster_id=str(unsealed_health.get("cluster_id") or ""),
-        )
-        return root_token, active_shares
 
     if not bao_state.value["share_sha256s"]:
         raise DeploymentInputError(
@@ -324,10 +385,33 @@ def _initialize_or_resume_leader(
     )
     if leader_health["sealed"]:
         leader_health = client.unseal_member(leader, active_shares)
-    expected_cluster = bao_state.value["cluster_id"]
-    if expected_cluster and leader_health.get("cluster_id") and leader_health.get("cluster_id") != expected_cluster:
-        raise DeploymentInputError("observed OpenBao cluster identity does not match retained state")
+    _verify_retained_cluster_id(bao_state, leader_health)
     return None, active_shares
+
+
+def _ensure_shares_loaded(
+    shares: list[str],
+    unseal_share_files: Sequence[Path],
+    bao_state: OpenbaoCustodyState,
+) -> list[str]:
+    """Load Shamir unseal shares on demand when none are cached in memory."""
+    if shares:
+        return shares
+    return load_unseal_shares(
+        unseal_share_files,
+        expected_share_sha256s=bao_state.value["share_sha256s"],
+        installation_id=bao_state.state.installation_id,
+    )
+
+
+def _await_follower_initialized(client: OpenbaoClient, follower: OpenbaoEndpoint) -> JsonObject:
+    """Poll a Raft follower until it reflects initialized status after `raft/join`."""
+    for _ in range(40):
+        health = client.health(follower)
+        if health["initialized"]:
+            return health
+        time.sleep(0.25)
+    raise DeploymentInputError("OpenBao Raft follower did not initialize after join")
 
 
 def _join_and_unseal_followers(
@@ -344,27 +428,11 @@ def _join_and_unseal_followers(
     for follower in endpoints[1:]:
         follower_health = client.health(follower)
         if not follower_health["initialized"]:
-            if not shares:
-                shares = load_unseal_shares(
-                    unseal_share_files,
-                    expected_share_sha256s=bao_state.value["share_sha256s"],
-                    installation_id=bao_state.state.installation_id,
-                )
+            shares = _ensure_shares_loaded(shares, unseal_share_files, bao_state)
             client.join_raft(follower, leader_api_addr=leader.url, leader_ca_pem=leader.ca_pem)
-            for _ in range(40):
-                follower_health = client.health(follower)
-                if follower_health["initialized"]:
-                    break
-                time.sleep(0.25)
-            else:
-                raise DeploymentInputError("OpenBao Raft follower did not initialize after join")
+            follower_health = _await_follower_initialized(client, follower)
         if follower_health["sealed"]:
-            if not shares:
-                shares = load_unseal_shares(
-                    unseal_share_files,
-                    expected_share_sha256s=bao_state.value["share_sha256s"],
-                    installation_id=bao_state.state.installation_id,
-                )
+            shares = _ensure_shares_loaded(shares, unseal_share_files, bao_state)
             client.unseal_member(follower, shares)
     return shares
 
@@ -447,7 +515,7 @@ def _provision_with_bootstrap_root(
             pem_pubkeys=ctx.pem_pubkeys,
             supported_algs=ctx.supported_algs,
         )
-        operator_jwt = ctx.mint_jwt("bigrae-openbao", OPENBAO_FOUNDATION_ADMIN_SA, ctx.settings.openbao.jwt_audience)
+        operator_jwt = ctx.mint_jwt(OPENBAO_NAMESPACE, OPENBAO_FOUNDATION_ADMIN_SA, ctx.settings.openbao.jwt_audience)
         operator_token, _, _ = ctx.client.login_jwt(
             ctx.active_endpoint,
             role=FOUNDATION_OPERATOR_ROLE,
@@ -475,13 +543,7 @@ def _provision_with_bootstrap_root(
         return operator_token
     finally:
         if root_token is not None:
-            ctx.client.transport.request(
-                ctx.active_endpoint,
-                "POST",
-                "/v1/auth/token/revoke-self",
-                token=root_token,
-                payload={},
-            )
+            ctx.client.transport.request(ctx.active_endpoint, "POST", _REVOKE_SELF_PATH, token=root_token, payload={})
 
 
 def _reconcile_jwt_with_recovery_root(ctx: _JwtAuthContext) -> None:
@@ -514,13 +576,7 @@ def _reconcile_jwt_with_recovery_root(ctx: _JwtAuthContext) -> None:
         temp_root = None
     finally:
         if temp_root is not None:
-            ctx.client.transport.request(
-                ctx.active_endpoint,
-                "POST",
-                "/v1/auth/token/revoke-self",
-                token=temp_root,
-                payload={},
-            )
+            ctx.client.transport.request(ctx.active_endpoint, "POST", _REVOKE_SELF_PATH, token=temp_root, payload={})
 
 
 def _refresh_with_operator_token(ctx: _JwtAuthContext, *, reconcile_jwt: bool) -> str:
@@ -529,7 +585,7 @@ def _refresh_with_operator_token(ctx: _JwtAuthContext, *, reconcile_jwt: bool) -
     kids_changed = ctx.bao_state.value["jwks_kids"] != list(ctx.kids)
     if reconcile_jwt or kids_changed:
         _reconcile_jwt_with_recovery_root(ctx)
-    operator_jwt = ctx.mint_jwt("bigrae-openbao", OPENBAO_FOUNDATION_ADMIN_SA, ctx.settings.openbao.jwt_audience)
+    operator_jwt = ctx.mint_jwt(OPENBAO_NAMESPACE, OPENBAO_FOUNDATION_ADMIN_SA, ctx.settings.openbao.jwt_audience)
     try:
         operator_token, _, _ = ctx.client.login_jwt(
             ctx.active_endpoint, role=FOUNDATION_OPERATOR_ROLE, jwt=operator_jwt
@@ -538,7 +594,7 @@ def _refresh_with_operator_token(ctx: _JwtAuthContext, *, reconcile_jwt: bool) -
         if not ctx.unseal_share_files or reconcile_jwt or kids_changed:
             raise
         _reconcile_jwt_with_recovery_root(ctx)
-        operator_jwt = ctx.mint_jwt("bigrae-openbao", OPENBAO_FOUNDATION_ADMIN_SA, ctx.settings.openbao.jwt_audience)
+        operator_jwt = ctx.mint_jwt(OPENBAO_NAMESPACE, OPENBAO_FOUNDATION_ADMIN_SA, ctx.settings.openbao.jwt_audience)
         operator_token, _, _ = ctx.client.login_jwt(
             ctx.active_endpoint, role=FOUNDATION_OPERATOR_ROLE, jwt=operator_jwt
         )
@@ -834,6 +890,32 @@ class RotateCertificateKwargs(TypedDict):
     verify_consumer_adoption: Callable[[str, str], str]
 
 
+def _load_cached_cert_candidate(pending_path: Path | None, expected_serial: object) -> dict[str, str] | None:
+    """Return a cached uncommitted leaf certificate bundle when its serial matches `expected_serial`."""
+    if pending_path is None or not pending_path.exists():
+        return None
+    cached = json.loads(read_private_bytes(pending_path, limit=131072).decode("utf-8"))
+    if isinstance(cached, dict) and cached.get("serial_number") == expected_serial:
+        return {str(k): str(v) for k, v in cached.items()}
+    return None
+
+
+def _extract_in_progress_cert_state(
+    existing: object,
+    previous_serial: str | None,
+) -> tuple[bool, str | None, list[str], str | None]:
+    """Read in-progress certificate rotation metadata (`effective_previous`, `superseded`, `prior_candidate`)."""
+    if not isinstance(existing, dict) or existing.get("phase") not in ("Published", "Held"):
+        return False, previous_serial, [], None
+    prior_prev = existing.get("previous_id")
+    effective_previous = str(prior_prev) if isinstance(prior_prev, str) and prior_prev else previous_serial
+    raw_superseded = existing.get("superseded_ids")
+    superseded = [str(item) for item in raw_superseded] if isinstance(raw_superseded, list) else []
+    raw_cand = existing.get("candidate_id")
+    prior_cand = str(raw_cand) if isinstance(raw_cand, str) and raw_cand else None
+    return True, effective_previous, superseded, prior_cand
+
+
 def _resolve_certificate_candidate(
     spec: _CertCandidateSpec,
     *,
@@ -842,17 +924,11 @@ def _resolve_certificate_candidate(
     pending_path: Path | None,
 ) -> tuple[dict[str, str], str | None, list[str]]:
     """Resume a pending Published/Held certificate candidate or issue a fresh leaf while preserving previous_id."""
-    in_progress = isinstance(existing, dict) and existing.get("phase") in ("Published", "Held")
-    effective_previous = (
-        str(existing["previous_id"])
-        if in_progress and isinstance(existing.get("previous_id"), str) and existing["previous_id"]
-        else previous_serial
-    )
-    superseded = [str(item) for item in existing.get("superseded_ids", [])] if in_progress else []
-    if in_progress and pending_path is not None and pending_path.exists():
-        cached = json.loads(read_private_bytes(pending_path, limit=131072).decode("utf-8"))
-        if isinstance(cached, dict) and cached.get("serial_number") == existing.get("candidate_id"):
-            return {str(k): str(v) for k, v in cached.items()}, effective_previous, superseded
+    in_progress, effective_previous, superseded, prior_cand = _extract_in_progress_cert_state(existing, previous_serial)
+    if in_progress:
+        cached = _load_cached_cert_candidate(pending_path, prior_cand)
+        if cached is not None:
+            return cached, effective_previous, superseded
     issued = spec.client.issue_leaf_certificate(
         spec.endpoint,
         spec.operator_token,
@@ -861,18 +937,40 @@ def _resolve_certificate_candidate(
         alt_names=spec.alt_names,
         ip_sans=spec.ip_sans,
     )
-    if in_progress:
-        prior_cand = existing.get("candidate_id")
-        if (
-            isinstance(prior_cand, str)
-            and prior_cand
-            and prior_cand != issued["serial_number"]
-            and prior_cand not in superseded
-        ):
-            superseded.append(prior_cand)
+    if prior_cand and prior_cand != issued["serial_number"] and prior_cand not in superseded:
+        superseded.append(prior_cand)
     if pending_path is not None:
         write_private_bytes(pending_path, json.dumps(issued, sort_keys=True).encode("utf-8"))
     return issued, effective_previous, superseded
+
+
+def _retire_superseded_certificates(
+    spec: _CertCandidateSpec,
+    *,
+    candidate_serial: str,
+    effective_previous: str | None,
+    previous_issuer_ref: str,
+    verification_ca_pem: str,
+    superseded: Sequence[str],
+    pending_path: Path | None,
+) -> str | None:
+    """Revoke previous and superseded leaf serials, verify CRL publication, and clean up pending cache."""
+    crl_pem = None
+    if effective_previous and effective_previous != candidate_serial:
+        crl_pem = spec.client.revoke_certificate_and_read_crl(
+            spec.endpoint,
+            spec.operator_token,
+            serial_number=effective_previous,
+            issuer_ref=previous_issuer_ref,
+        )
+        if not crl_contains_serial(crl_pem, effective_previous, verification_ca_pem):
+            raise DeploymentInputError("revoked certificate serial was absent from the rotated CRL")
+    for stale_serial in superseded:
+        if stale_serial not in (candidate_serial, effective_previous):
+            spec.client.revoke_certificate_and_read_crl(spec.endpoint, spec.operator_token, serial_number=stale_serial)
+    if pending_path is not None and pending_path.exists():
+        pending_path.unlink()
+    return crl_pem
 
 
 def rotate_certificate_with_overlap(**kwargs: Unpack[RotateCertificateKwargs]) -> CertificateRotationOutcome:
@@ -901,17 +999,17 @@ def rotate_certificate_with_overlap(**kwargs: Unpack[RotateCertificateKwargs]) -
     rotations = deepcopy(bao_state.value["rotations"])
     cache_digest = hashlib.sha256(rotation_key.encode("utf-8")).hexdigest()[:24]
     pending_path = state_root / f"openbao-pending-cert-{cache_digest}.json" if state_root is not None else None
-
+    spec = _CertCandidateSpec(
+        endpoint=endpoint,
+        client=client,
+        operator_token=operator_token,
+        role=role,
+        common_name=common_name,
+        alt_names=alt_names,
+        ip_sans=ip_sans,
+    )
     issued, effective_previous, superseded = _resolve_certificate_candidate(
-        _CertCandidateSpec(
-            endpoint=endpoint,
-            client=client,
-            operator_token=operator_token,
-            role=role,
-            common_name=common_name,
-            alt_names=alt_names,
-            ip_sans=ip_sans,
-        ),
+        spec,
         existing=rotations.get(rotation_key),
         previous_serial=previous_serial,
         pending_path=pending_path,
@@ -942,21 +1040,15 @@ def rotate_certificate_with_overlap(**kwargs: Unpack[RotateCertificateKwargs]) -
         bao_state.update("openbao-cert-held", rotations=rotations)
         raise
 
-    crl_pem = None
-    if effective_previous and effective_previous != candidate_serial:
-        crl_pem = client.revoke_certificate_and_read_crl(
-            endpoint,
-            operator_token,
-            serial_number=effective_previous,
-            issuer_ref=previous_issuer_ref,
-        )
-        if not crl_contains_serial(crl_pem, effective_previous, previous_issuing_ca_pem or issued["issuing_ca"]):
-            raise DeploymentInputError("revoked certificate serial was absent from the rotated CRL")
-    for stale_serial in superseded:
-        if stale_serial != candidate_serial and stale_serial != effective_previous:
-            client.revoke_certificate_and_read_crl(endpoint, operator_token, serial_number=stale_serial)
-    if pending_path is not None and pending_path.exists():
-        pending_path.unlink()
+    crl_pem = _retire_superseded_certificates(
+        spec,
+        candidate_serial=candidate_serial,
+        effective_previous=effective_previous,
+        previous_issuer_ref=previous_issuer_ref,
+        verification_ca_pem=previous_issuing_ca_pem or issued["issuing_ca"],
+        superseded=superseded,
+        pending_path=pending_path,
+    )
 
     rotations[rotation_key] = {
         "kind": "certificate",
@@ -1088,6 +1180,29 @@ def _resolve_kv_candidate(
     return current_version, candidate, []
 
 
+def _destroy_and_verify_retired_kv_versions(target: _KvTarget, retire_versions: Sequence[int]) -> None:
+    """Destroy retired KV v2 secret versions and verify OpenBao no longer returns their payloads."""
+    if not retire_versions:
+        return
+    target.client.destroy_kv_versions(
+        target.endpoint,
+        target.operator_token,
+        deployment_name=target.deployment_name,
+        duty=target.duty,
+        name=target.name,
+        versions=retire_versions,
+    )
+    for retired_ver in retire_versions:
+        destroyed_check = target.client.transport.request(
+            target.endpoint,
+            "GET",
+            f"/v1/secret/data/{target.deployment_name}/{target.duty}/{target.name}?version={retired_ver}",
+            token=target.operator_token,
+        )
+        if destroyed_check.status == 200 and isinstance(destroyed_check.data.get("data", {}).get("data"), dict):
+            raise DeploymentInputError("retired KV v2 secret version remained readable after destruction")
+
+
 def rotate_kv_secret_with_overlap(**kwargs: Unpack[RotateKvKwargs]) -> int:
     """Write or resume a CAS-protected KV v2 version, verify consumer adoption, then destroy retired versions."""
     endpoint = kwargs["endpoint"]
@@ -1136,25 +1251,7 @@ def rotate_kv_secret_with_overlap(**kwargs: Unpack[RotateKvKwargs]) -> int:
         raise
 
     retire_versions = sorted({ver for ver in (effective_previous, *superseded) if 0 < ver < candidate_version})
-    if retire_versions:
-        client.destroy_kv_versions(
-            endpoint,
-            operator_token,
-            deployment_name=deployment_name,
-            duty=duty,
-            name=name,
-            versions=retire_versions,
-        )
-        for retired_ver in retire_versions:
-            destroyed_check = client.transport.request(
-                endpoint,
-                "GET",
-                f"/v1/secret/data/{deployment_name}/{duty}/{name}?version={retired_ver}",
-                token=operator_token,
-            )
-            if destroyed_check.status == 200 and isinstance(destroyed_check.data.get("data", {}).get("data"), dict):
-                raise DeploymentInputError("retired KV v2 secret version remained readable after destruction")
-
+    _destroy_and_verify_retired_kv_versions(target, retire_versions)
     rotations[rotation_key] = {
         "kind": "kv",
         "previous_id": effective_previous,
@@ -1273,6 +1370,41 @@ def _mint_cluster_jwt(primary: HostAccess, ns: str, service_account: str, audien
     return token
 
 
+def _endpoint_for_running_pod(
+    pod: object,
+    ordinal: int,
+    default_host: str,
+    ca_pem: str,
+) -> OpenbaoEndpoint | None:
+    """Build one host-routed `OpenbaoEndpoint` when a StatefulSet Pod is Running with an IPv4 Pod IP."""
+    if not isinstance(pod, dict):
+        return None
+    status = pod.get("status")
+    spec = pod.get("spec")
+    pod_ip = status.get("podIP") if isinstance(status, dict) else None
+    phase = status.get("phase") if isinstance(status, dict) else None
+    if phase != "Running" or not isinstance(pod_ip, str) or not pod_ip:
+        return None
+    node_name = spec.get("nodeName") if isinstance(spec, dict) else None
+    resolved_host = str(node_name) if isinstance(node_name, str) and node_name else default_host
+    return OpenbaoEndpoint(
+        url=f"https://{peer_fqdn(ordinal)}:8200",
+        ca_pem=ca_pem,
+        connect_address=pod_ip,
+        host_name=resolved_host,
+    )
+
+
+def _pods_by_name(payload: object) -> dict[str, dict[str, object]]:
+    """Index Kubernetes Pod JSON list items by `metadata.name`."""
+    items = payload.get("items", []) if isinstance(payload, dict) else []
+    return {
+        str(item["metadata"]["name"]): item
+        for item in items
+        if isinstance(item, dict) and isinstance(item.get("metadata"), dict) and "name" in item["metadata"]
+    }
+
+
 def _discover_running_openbao_endpoints(
     primary: HostAccess,
     hosts: Sequence[PlatformHost],
@@ -1281,29 +1413,17 @@ def _discover_running_openbao_endpoints(
     """Wait for all three OpenBao Pods to be Running with Pod IPs, binding each endpoint to its local host."""
     for _ in range(120):
         payload = json.loads(primary.kubectl("get", "pods", "-n", OPENBAO_NAMESPACE, "-o", "json").stdout)
-        items = payload.get("items", [])
-        by_name = {item["metadata"]["name"]: item for item in items if isinstance(item, dict)}
-        endpoints: list[OpenbaoEndpoint] = []
-        for ordinal in range(3):
-            pod = by_name.get(f"{OPENBAO_STATEFULSET}-{ordinal}")
-            if not isinstance(pod, dict):
-                break
-            status = pod.get("status", {})
-            spec = pod.get("spec", {})
-            pod_ip = status.get("podIP") if isinstance(status, dict) else None
-            phase = status.get("phase") if isinstance(status, dict) else None
-            if phase != "Running" or not isinstance(pod_ip, str) or not pod_ip:
-                break
-            node_name = spec.get("nodeName") if isinstance(spec, dict) else None
-            resolved_host = str(node_name) if isinstance(node_name, str) and node_name else hosts[ordinal].name
-            endpoints.append(
-                OpenbaoEndpoint(
-                    url=f"https://{peer_fqdn(ordinal)}:8200",
-                    ca_pem=ca_pem,
-                    connect_address=pod_ip,
-                    host_name=resolved_host,
+        by_name = _pods_by_name(payload)
+        endpoints = [
+            ep
+            for ordinal in range(3)
+            if (
+                ep := _endpoint_for_running_pod(
+                    by_name.get(f"{OPENBAO_STATEFULSET}-{ordinal}"), ordinal, hosts[ordinal].name, ca_pem
                 )
             )
+            is not None
+        ]
         if len(endpoints) == 3:
             return endpoints
         time.sleep(2)
@@ -1384,6 +1504,62 @@ def _unseal_all_cluster_members(
     bao_state.update("openbao-unsealed")
 
 
+def _prepare_hosts_and_listener_ca(
+    prep: _HostPrepEnv,
+    *,
+    mode: str,
+    state_root: Path,
+    hosts: Sequence[PlatformHost],
+    access: Mapping[str, HostAccess],
+    manifest: object,
+    bao_state: OpenbaoCustodyState,
+) -> str:
+    """Configure hosts and apply OpenBao manifests in bootstrap mode, or load the retained listener CA."""
+    primary = access[hosts[0].name]
+    if mode != "bootstrap":
+        _, _, listener_ca_pem, _ = _existing_listener_ca(state_root)
+        return listener_ca_pem
+    for ordinal, host in enumerate(hosts):
+        _configure_openbao_host(prep, host=host, ordinal=ordinal, access=access[host.name])
+    tls_bundle, ca_sha, not_after = issue_bootstrap_listener_bundle(state_root, dns_names=listener_dns_names())
+    bao_state.update("openbao-listener-issued", listener_ca_sha256=ca_sha, listener_cert_not_after=not_after)
+    apply(
+        primary,
+        render_openbao_manifests(
+            prep.settings,
+            manifest,  # type: ignore[arg-type]
+            tls_bundle=tls_bundle,
+            include_client_ingress=bool(bao_state.value["root_token_revoked"]),
+        ),
+    )
+    return tls_bundle[_CA_CERT_KEY]
+
+
+def _publish_post_bootstrap_ingress_and_trust(
+    primary: HostAccess,
+    settings: OnpremSettings,
+    public_trust_pem: str,
+) -> None:
+    """Await StatefulSet readiness, open declared workload ingress, and publish public CA ConfigMaps."""
+    assert settings.openbao is not None
+    primary.kubectl(
+        "rollout",
+        "status",
+        f"statefulset/{OPENBAO_STATEFULSET}",
+        "-n",
+        OPENBAO_NAMESPACE,
+        ROLLOUT_TIMEOUT,
+    )
+    trust_targets = sorted({OPENBAO_NAMESPACE, *(role.namespace for role in settings.openbao.jwt_roles)})
+    apply(
+        primary,
+        [
+            openbao_client_ingress_policy(settings),
+            *(public_ca_configmap(PUBLIC_TRUST_CONFIGMAP, ns, public_trust_pem) for ns in trust_targets),
+        ],
+    )
+
+
 def run_openbao(options: OpenbaoRunOptions, *, runner: ProcessRunner | None = None) -> None:
     """Execute one dedicated OpenBao lifecycle command under the exclusive foundation lock."""
     runner = runner or ProcessRunner()
@@ -1425,36 +1601,24 @@ def run_openbao(options: OpenbaoRunOptions, *, runner: ProcessRunner | None = No
             _renew_cluster_listener_tls(primary, access, hosts, options, bao_state, root_ca_pem)
             return
 
-        if options.mode == "bootstrap":
-            prep = _HostPrepEnv(
-                settings=settings,
-                state=state,
-                workdir=workdir,
-                image_archive=staged["openbao-images.tar.zst"],
-                expected_image=image,
-                runner=runner,
-            )
-            for ordinal, host in enumerate(hosts):
-                _configure_openbao_host(prep, host=host, ordinal=ordinal, access=access[host.name])
-            tls_bundle, ca_sha, not_after = issue_bootstrap_listener_bundle(
-                options.state_root,
-                dns_names=listener_dns_names(),
-            )
-            bao_state.update("openbao-listener-issued", listener_ca_sha256=ca_sha, listener_cert_not_after=not_after)
-            apply(
-                primary,
-                render_openbao_manifests(
-                    settings,
-                    manifest,  # type: ignore[arg-type]
-                    tls_bundle=tls_bundle,
-                    include_client_ingress=bool(bao_state.value["root_token_revoked"]),
-                ),
-            )
-        else:
-            _, _, listener_ca_pem, _ = _existing_listener_ca(options.state_root)
-            tls_bundle = {"ca.crt": listener_ca_pem}
-
-        endpoints = _discover_running_openbao_endpoints(primary, hosts, tls_bundle["ca.crt"])
+        prep = _HostPrepEnv(
+            settings=settings,
+            state=state,
+            workdir=workdir,
+            image_archive=staged["openbao-images.tar.zst"],
+            expected_image=image,
+            runner=runner,
+        )
+        listener_ca_pem = _prepare_hosts_and_listener_ca(
+            prep,
+            mode=options.mode,
+            state_root=options.state_root,
+            hosts=hosts,
+            access=access,
+            manifest=manifest,
+            bao_state=bao_state,
+        )
+        endpoints = _discover_running_openbao_endpoints(primary, hosts, listener_ca_pem)
         client = OpenbaoClient(SshPodHttpsTransport(primary, host_access=access))
 
         if options.mode == "unseal":
@@ -1479,26 +1643,7 @@ def run_openbao(options: OpenbaoRunOptions, *, runner: ProcessRunner | None = No
             signed_intermediate_pem=signed_intermediate_pem,
             reconcile_jwt=(options.mode == "refresh-jwt-keys"),
         )
-        primary.kubectl(
-            "rollout",
-            "status",
-            f"statefulset/{OPENBAO_STATEFULSET}",
-            "-n",
-            OPENBAO_NAMESPACE,
-            ROLLOUT_TIMEOUT,
-        )
-        trust_targets = sorted({OPENBAO_NAMESPACE, *(role.namespace for role in settings.openbao.jwt_roles)})
-        apply(
-            primary,
-            [
-                openbao_client_ingress_policy(settings),
-                *(
-                    public_ca_configmap(PUBLIC_TRUST_CONFIGMAP, ns, str(outcome["public_trust_pem"]))
-                    for ns in trust_targets
-                ),
-            ],
-        )
-
+        _publish_post_bootstrap_ingress_and_trust(primary, settings, str(outcome["public_trust_pem"]))
         if options.mode == "rotate-secret":
             _run_cli_kv_rotation(primary, client, endpoints, bao_state, config, settings, options)
 
@@ -1535,6 +1680,63 @@ def _probe_current_listener_seal_state(
     return True, any(not item["sealed"] for item in healths), healths
 
 
+def _prepare_shares_for_listener_renewal(
+    client: OpenbaoClient,
+    current_endpoints: Sequence[OpenbaoEndpoint],
+    initial_healths: Sequence[JsonObject],
+    *,
+    old_tls_valid: bool,
+    any_unsealed: bool,
+    share_files: Sequence[Path],
+    bao_state: OpenbaoCustodyState,
+) -> list[str]:
+    """Load Shamir shares and pre-unseal live peers before rolling listener TLS Pods."""
+    if not any_unsealed and not share_files:
+        return []
+    if not share_files:
+        raise DeploymentInputError("live OpenBao listener TLS renewal requires threshold Shamir unseal shares")
+    shares = load_unseal_shares(
+        share_files,
+        expected_share_sha256s=bao_state.value["share_sha256s"],
+        installation_id=bao_state.state.installation_id,
+    )
+    if old_tls_valid:
+        for ep, health in zip(current_endpoints, initial_healths, strict=True):
+            if health["sealed"]:
+                client.unseal_member(ep, shares)
+        _wait_for_active_leader(client, current_endpoints)
+    return shares
+
+
+def _roll_and_unseal_listener_members(
+    primary: HostAccess,
+    hosts: Sequence[PlatformHost],
+    client: OpenbaoClient,
+    current_endpoints: Sequence[OpenbaoEndpoint],
+    *,
+    new_ca_pem: str,
+    shares: Sequence[str],
+    old_tls_valid: bool,
+) -> None:
+    """Restart StatefulSet Pods in reverse ordinal order and unseal each member when live."""
+    rolling_endpoints = list(current_endpoints)
+    renewed_count = 0
+    for ordinal in (2, 1, 0):
+        pod_name = f"{OPENBAO_STATEFULSET}-{ordinal}"
+        primary.kubectl("delete", "pod", pod_name, "-n", OPENBAO_NAMESPACE, "--wait=true", "--timeout=120s")
+        refreshed = _discover_running_openbao_endpoints(primary, hosts, new_ca_pem)
+        rolling_endpoints[ordinal] = refreshed[ordinal]
+        renewed_count += 1
+        client.health(rolling_endpoints[ordinal])
+        if not shares:
+            continue
+        unsealed = client.unseal_member(rolling_endpoints[ordinal], shares)
+        if unsealed["sealed"]:
+            raise DeploymentInputError("restarted OpenBao member remained sealed during live listener renewal")
+        if old_tls_valid or renewed_count == 3:
+            _wait_for_active_leader(client, rolling_endpoints)
+
+
 def _renew_cluster_listener_tls(
     primary: HostAccess,
     access: Mapping[str, HostAccess],
@@ -1553,58 +1755,52 @@ def _renew_cluster_listener_tls(
         client,
         current_endpoints,
     )
-
-    shares: list[str] = []
-    if any_unsealed or options.unseal_share_files:
-        if not options.unseal_share_files:
-            raise DeploymentInputError("live OpenBao listener TLS renewal requires threshold Shamir unseal shares")
-        shares = load_unseal_shares(
-            options.unseal_share_files,
-            expected_share_sha256s=bao_state.value["share_sha256s"],
-            installation_id=bao_state.state.installation_id,
-        )
-        if old_tls_valid:
-            for ep, health in zip(current_endpoints, initial_healths, strict=True):
-                if health["sealed"]:
-                    client.unseal_member(ep, shares)
-            _wait_for_active_leader(client, current_endpoints)
-
+    shares = _prepare_shares_for_listener_renewal(
+        client,
+        current_endpoints,
+        initial_healths,
+        old_tls_valid=old_tls_valid,
+        any_unsealed=any_unsealed,
+        share_files=options.unseal_share_files,
+        bao_state=bao_state,
+    )
     tls_bundle, ca_sha, not_after = issue_bootstrap_listener_bundle(
         options.state_root,
         dns_names=listener_dns_names(),
     )
     apply(primary, [listener_tls_secret(tls_bundle)])
-    rolling_endpoints = list(current_endpoints)
-    renewed_endpoints: list[OpenbaoEndpoint] = []
-    for ordinal in (2, 1, 0):
-        pod_name = f"{OPENBAO_STATEFULSET}-{ordinal}"
-        primary.kubectl("delete", "pod", pod_name, "-n", OPENBAO_NAMESPACE, "--wait=true", "--timeout=120s")
-        refreshed = _discover_running_openbao_endpoints(primary, hosts, tls_bundle["ca.crt"])
-        rolling_endpoints[ordinal] = refreshed[ordinal]
-        renewed_endpoints.append(refreshed[ordinal])
-        client.health(rolling_endpoints[ordinal])
-        if shares:
-            unsealed = client.unseal_member(rolling_endpoints[ordinal], shares)
-            if unsealed["sealed"]:
-                raise DeploymentInputError("restarted OpenBao member remained sealed during live listener renewal")
-            if old_tls_valid or len(renewed_endpoints) == 3:
-                _wait_for_active_leader(client, rolling_endpoints)
+    _roll_and_unseal_listener_members(
+        primary,
+        hosts,
+        client,
+        current_endpoints,
+        new_ca_pem=tls_bundle[_CA_CERT_KEY],
+        shares=shares,
+        old_tls_valid=old_tls_valid,
+    )
     bao_state.update("openbao-listener-renewed", listener_ca_sha256=ca_sha, listener_cert_not_after=not_after)
+
+
+def _pod_has_ready_condition(status: Mapping[str, object]) -> bool:
+    """Return True when a Pod status mapping reports `phase == Running` and `Ready == True`."""
+    if status.get("phase") != "Running":
+        return False
+    conditions = status.get("conditions")
+    if not isinstance(conditions, list):
+        return False
+    return any(isinstance(c, dict) and c.get("type") == "Ready" and c.get("status") == "True" for c in conditions)
 
 
 def _pod_reports_kv_version(pod: object, annotation_key: str, expected_version: int) -> bool:
     """Return True when one Pod dict is Running, Ready, and annotated with `expected_version`."""
     if not isinstance(pod, dict):
         return False
-    annotations = pod.get("metadata", {}).get("annotations") or {}
-    status = pod.get("status") or {}
-    conditions = status.get("conditions") or []
-    ready = any(
-        isinstance(cond, dict) and cond.get("type") == "Ready" and cond.get("status") == "True" for cond in conditions
-    )
+    status = pod.get("status")
+    metadata = pod.get("metadata")
+    annotations = metadata.get("annotations") if isinstance(metadata, dict) else None
     return (
-        status.get("phase") == "Running"
-        and ready
+        isinstance(status, dict)
+        and _pod_has_ready_condition(status)
         and isinstance(annotations, dict)
         and annotations.get(annotation_key) == str(expected_version)
     )
@@ -1665,6 +1861,7 @@ def _run_cli_kv_rotation(
     consumer_ns = options.consumer_namespace or reader_role.namespace
 
     def _verify_access_and_consumer_adoption(expected_version: int) -> bool:
+        """Confirm the reader workload role can fetch `expected_version` and all consumer Pods report it."""
         wl_jwt = _mint_cluster_jwt(
             primary, reader_role.namespace, reader_role.service_account, settings.openbao.jwt_audience
         )

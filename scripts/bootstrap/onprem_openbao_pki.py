@@ -401,7 +401,7 @@ def probe_tls_handshake(
             context.wrap_socket(raw_sock, server_hostname=server_hostname) as tls_sock,
         ):
             der_cert = tls_sock.getpeercert(binary_form=True)
-    except (OSError, ssl.SSLError, ValueError):
+    except (OSError, ValueError):
         raise DeploymentInputError("consumer TLS handshake verification failed") from None
     if not der_cert:
         raise DeploymentInputError("consumer TLS handshake returned no peer certificate")

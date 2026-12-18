@@ -145,29 +145,50 @@ class FoundationState:
         self.value = next_value
 
 
+def _optional_hex64(candidate: object) -> bool:
+    """Return True when `candidate` is None or a 64-character lowercase SHA-256 hex digest."""
+    return candidate is None or (isinstance(candidate, str) and _HEX64.fullmatch(candidate) is not None)
+
+
+def _optional_str(candidate: object) -> bool:
+    """Return True when `candidate` is None or a string."""
+    return candidate is None or isinstance(candidate, str)
+
+
+def _valid_openbao_lists(shares: object, kids: object) -> bool:
+    """Validate Shamir share digest list and bounded JWKS key-identifier list."""
+    shares_ok = (
+        isinstance(shares, list)
+        and len(shares) in (0, 3)
+        and all(isinstance(item, str) and _HEX64.fullmatch(item) is not None for item in shares)
+    )
+    kids_ok = isinstance(kids, list) and all(isinstance(item, str) and 1 <= len(item) <= 128 for item in kids)
+    return shares_ok and kids_ok
+
+
+def _valid_openbao_optional_fields(value: dict[str, object]) -> bool:
+    """Validate optional string and SHA-256 metadata fields in `openbao-state.json`."""
+    strings_ok = (
+        _optional_str(value["cluster_id"])
+        and _optional_str(value["listener_cert_not_after"])
+        and _optional_str(value["active_issuer_serial"])
+        and _optional_str(value["previous_issuer_serial"])
+    )
+    digests_ok = _optional_hex64(value["listener_ca_sha256"]) and _optional_hex64(value["csr_sha256"])
+    return strings_ok and digests_ok
+
+
 def _valid_openbao_state(value: object, installation_id: str) -> bool:
     """Validate safe, value-free OpenBao state metadata; never admit raw secrets."""
     if not isinstance(value, dict) or set(value) != _OPENBAO_STATE_KEYS:
         return False
-    shares = value["share_sha256s"]
-    kids = value["jwks_kids"]
-    rotations = value["rotations"]
     return (
         value["schema"] == "bigrae.openbao-state.v1"
         and value["installation_id"] == installation_id
-        and (value["cluster_id"] is None or isinstance(value["cluster_id"], str))
-        and isinstance(shares, list)
-        and len(shares) in (0, 3)
-        and all(isinstance(item, str) and _HEX64.fullmatch(item) is not None for item in shares)
-        and (value["listener_ca_sha256"] is None or _HEX64.fullmatch(str(value["listener_ca_sha256"])) is not None)
-        and (value["listener_cert_not_after"] is None or isinstance(value["listener_cert_not_after"], str))
         and type(value["root_token_revoked"]) is bool
-        and isinstance(kids, list)
-        and all(isinstance(item, str) and 1 <= len(item) <= 128 for item in kids)
-        and (value["csr_sha256"] is None or _HEX64.fullmatch(str(value["csr_sha256"])) is not None)
-        and (value["active_issuer_serial"] is None or isinstance(value["active_issuer_serial"], str))
-        and (value["previous_issuer_serial"] is None or isinstance(value["previous_issuer_serial"], str))
-        and isinstance(rotations, dict)
+        and isinstance(value["rotations"], dict)
+        and _valid_openbao_lists(value["share_sha256s"], value["jwks_kids"])
+        and _valid_openbao_optional_fields(value)
     )
 
 

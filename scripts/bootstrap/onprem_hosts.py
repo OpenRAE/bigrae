@@ -203,6 +203,32 @@ def _verify_openbao_principal_reservation(observed: Mapping[str, object]) -> Non
         )
 
 
+def _verify_single_openbao_host(
+    host: PlatformHost,
+    ordinal: int,
+    observed: Mapping[str, object],
+    *,
+    installation_id: str,
+    required_fresh_bytes: int,
+) -> None:
+    """Verify P02 ownership, dedicated UID/GID availability, member claim, and encrypted free space on one host."""
+    _verify_openbao_principal_reservation(observed)
+    expected_foundation_owner = {"installation_id": installation_id, "hardware_id": host.hardware_id}
+    if observed.get("owner") != expected_foundation_owner or observed.get("cluster_initialized") is not True:
+        raise DeploymentInputError("OpenBao requires an initialized P02 platform cluster owned by this installation")
+    expected_member_owner = {**expected_foundation_owner, "node_id": f"openbao-{ordinal}"}
+    raft_present = observed.get("openbao_raft_initialized") is True
+    member_owner = observed.get("openbao_owner")
+    if member_owner is not None and member_owner != expected_member_owner:
+        raise DeploymentInputError("OpenBao member storage ownership does not match this host or installation")
+    if raft_present and member_owner is None:
+        raise DeploymentInputError("refusing to adopt unowned OpenBao Raft state")
+    free_bytes = observed.get("var_lib_free_bytes")
+    needed = 2 * (1024**3) if raft_present else required_fresh_bytes
+    if type(free_bytes) is not int or free_bytes < needed:
+        raise DeploymentInputError("platform host lacks verified encrypted storage capacity for OpenBao")
+
+
 def verify_openbao_hosts(
     settings: OnpremSettings, observations: Mapping[str, Mapping[str, object]], *, installation_id: str
 ) -> None:
@@ -217,26 +243,14 @@ def verify_openbao_hosts(
     )
     hosts = sorted(settings.inventory.platform_hosts, key=lambda item: item.name)
     required_fresh_bytes = (settings.openbao.data_size_gib + settings.openbao.audit_size_gib + 2) * (1024**3)
-    rerun_headroom_bytes = 2 * (1024**3)
     for index, host in enumerate(hosts):
-        observed = observations[host.name]
-        _verify_openbao_principal_reservation(observed)
-        expected_foundation_owner = {"installation_id": installation_id, "hardware_id": host.hardware_id}
-        if observed.get("owner") != expected_foundation_owner or observed.get("cluster_initialized") is not True:
-            raise DeploymentInputError(
-                "OpenBao requires an initialized P02 platform cluster owned by this installation"
-            )
-        expected_member_owner = {**expected_foundation_owner, "node_id": f"openbao-{index}"}
-        raft_present = observed.get("openbao_raft_initialized") is True
-        member_owner = observed.get("openbao_owner")
-        if member_owner is not None and member_owner != expected_member_owner:
-            raise DeploymentInputError("OpenBao member storage ownership does not match this host or installation")
-        if raft_present and member_owner is None:
-            raise DeploymentInputError("refusing to adopt unowned OpenBao Raft state")
-        free_bytes = observed.get("var_lib_free_bytes")
-        needed = rerun_headroom_bytes if raft_present else required_fresh_bytes
-        if type(free_bytes) is not int or free_bytes < needed:
-            raise DeploymentInputError("platform host lacks verified encrypted storage capacity for OpenBao")
+        _verify_single_openbao_host(
+            host,
+            index,
+            observations[host.name],
+            installation_id=installation_id,
+            required_fresh_bytes=required_fresh_bytes,
+        )
 
 
 def _holds_vip(target: HostAccess, host: PlatformHost, vip: IPv4Address) -> bool:

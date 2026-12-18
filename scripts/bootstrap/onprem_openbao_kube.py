@@ -27,6 +27,8 @@ OPENBAO_RUNTIME_SA = "openbao"
 OPENBAO_HOST_PRINCIPAL = "bigrae-openbao"
 OPENBAO_UID = 64320
 OPENBAO_GID = 64320
+OPENBAO_HOME_DIR = "/openbao/home"
+_APP_NAME_LABEL = "app.kubernetes.io/name"
 
 
 def openbao_image(manifest: OnpremReleaseManifest) -> str:
@@ -114,7 +116,7 @@ def openbao_client_ingress_policy(settings: OnpremSettings) -> JsonObject:
     """Render the workload-client ingress NetworkPolicy applied only after bootstrap root revocation."""
     assert settings.openbao is not None
     client_namespaces = sorted({role.namespace for role in settings.openbao.jwt_roles})
-    labels = {"app.kubernetes.io/name": "openbao"}
+    labels = {_APP_NAME_LABEL: "openbao"}
     return {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
@@ -148,7 +150,7 @@ def openbao_client_ingress_policy(settings: OnpremSettings) -> JsonObject:
 def _network_policies(settings: OnpremSettings, *, include_client_ingress: bool) -> list[JsonObject]:
     """Enforce default deny, peer Raft/API mesh + CoreDNS egress, and post-revocation client ingress."""
     assert settings.openbao is not None
-    labels = {"app.kubernetes.io/name": "openbao"}
+    labels = {_APP_NAME_LABEL: "openbao"}
     policies: list[JsonObject] = [
         default_deny(OPENBAO_NAMESPACE),
         {
@@ -285,7 +287,7 @@ def public_ca_configmap(name: str, target_namespace: str, ca_pem: str) -> JsonOb
 
 def openbao_pod_template_spec(image: str) -> JsonObject:
     """Build the restricted PodSpec for the OpenBao StatefulSet."""
-    labels = {"app.kubernetes.io/name": "openbao"}
+    labels = {_APP_NAME_LABEL: "openbao"}
     return {
         "serviceAccountName": OPENBAO_RUNTIME_SA,
         "automountServiceAccountToken": False,
@@ -320,7 +322,7 @@ def openbao_pod_template_spec(image: str) -> JsonObject:
                         "name": "POD_NAME",
                         "valueFrom": {"fieldRef": {"apiVersion": "v1", "fieldPath": "metadata.name"}},
                     },
-                    {"name": "HOME", "value": "/tmp"},  # noqa: S108  # nosec B108 - bounded Pod emptyDir mount
+                    {"name": "HOME", "value": OPENBAO_HOME_DIR},
                     {"name": "BAO_DISABLE_TOKEN_HELPER", "value": "true"},
                 ],
                 "ports": [
@@ -352,17 +354,14 @@ def openbao_pod_template_spec(image: str) -> JsonObject:
                     {"name": "audit", "mountPath": "/openbao/audit"},
                     {"name": "config", "mountPath": "/openbao/config", "readOnly": True},
                     {"name": "listener-tls", "mountPath": "/openbao/tls", "readOnly": True},
-                    {
-                        "name": "tmp",
-                        "mountPath": "/tmp",  # noqa: S108  # nosec B108 - bounded Pod emptyDir mount
-                    },
+                    {"name": "home", "mountPath": OPENBAO_HOME_DIR},
                 ],
             }
         ],
         "volumes": [
             {"name": "config", "configMap": {"name": OPENBAO_CONFIGMAP, "defaultMode": 292}},
             {"name": "listener-tls", "secret": {"secretName": OPENBAO_LISTENER_SECRET, "defaultMode": 288}},
-            {"name": "tmp", "emptyDir": {"sizeLimit": "16Mi"}},
+            {"name": "home", "emptyDir": {"sizeLimit": "16Mi"}},
         ],
     }
 
@@ -378,7 +377,7 @@ def render_openbao_manifests(
     if settings.openbao is None or settings.foundation is None:
         raise DeploymentInputError("OpenBao manifest rendering requires foundation and OpenBao settings")
     image = openbao_image(manifest)
-    labels = {"app.kubernetes.io/name": "openbao"}
+    labels = {_APP_NAME_LABEL: "openbao"}
     service_accounts = [
         {
             "apiVersion": "v1",

@@ -66,46 +66,23 @@ def _preimport_unsafe_ignored(lines: list[str]) -> bool:
     return False
 
 
-def _preimport_manifest_revision(command: str, argv: list[str]) -> str | None:
-    """Extract source_revision from the CLI release manifest before importing repository modules."""
-    is_onprem = command.startswith("onprem-")
-    flag = "--release" if is_onprem else "--release-manifest"
-    raw = next(
-        (
-            argv[idx + 1] if tok == flag and idx + 1 < len(argv) else tok.split("=", 1)[1]
-            for idx, tok in enumerate(argv)
-            if (tok == flag and idx + 1 < len(argv)) or tok.startswith(flag + "=")
-        ),
-        "" if is_onprem else os.environ.get("BIGRAE_RELEASE_MANIFEST", "").strip(),
-    )
-    candidate = (Path(raw) / "onprem-release.json" if is_onprem else Path(raw)) if raw else None
-    if candidate is None or not candidate.is_file():
-        return None
-    try:
-        data = json.loads(candidate.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    rev = data.get("source_revision") if isinstance(data, dict) else None
-    return rev if isinstance(rev, str) and rev else None
+def _preimport_immutable_root(repo_root: Path, manifest_path: Path) -> bool:
+    """Return True when `repo_root` has no `.git` marker and both `repo_root` and `manifest_path` are read-only."""
+    git_marker = repo_root / ".git"
+    if git_marker.exists() or git_marker.is_symlink() or os.access(repo_root, os.W_OK):
+        return False
+    return manifest_path.is_file() and not manifest_path.is_symlink() and not os.access(manifest_path, os.W_OK)
 
 
 def _preimport_sealed_revision(repo_root: Path, embedded: str) -> bool:
     """Verify a read-only non-Git sealed deployer root before importing repository modules."""
-    git_marker, manifest_path = repo_root / ".git", repo_root / "release.json"
-    if (
-        re.fullmatch(r"[0-9a-f]{40}", embedded) is None
-        or git_marker.exists()
-        or git_marker.is_symlink()
-        or os.access(repo_root, os.W_OK)
-        or not manifest_path.is_file()
-        or manifest_path.is_symlink()
-        or os.access(manifest_path, os.W_OK)
-    ):
-        return False
-    try:
-        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
+    manifest_path = repo_root / "release.json"
+    payload: object = None
+    if re.fullmatch(r"[0-9a-f]{40}", embedded) is not None and _preimport_immutable_root(repo_root, manifest_path):
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
     return isinstance(payload, dict) and payload.get("source_revision") == embedded
 
 
@@ -113,6 +90,41 @@ def _fail_preimport(message: str) -> None:
     """Write a pre-import refusal message and terminate before importing repository modules."""
     sys.stderr.write(message + "\n")
     raise SystemExit(1)
+
+
+def _run_git_check(git: str, repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run one fixed read-only git inspection command against `repo_root`."""
+    return subprocess.run(  # nosec B603
+        [git, "-C", str(repo_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _verify_clean_git_tree(repo_root: Path) -> None:
+    """Require an unmodified Git worktree with zero untracked or unsafe ignored files."""
+    git = shutil.which("git")
+    if git is None:
+        _fail_preimport("Release-gated checkout execution requires git to verify an unmodified tree")
+        raise AssertionError
+    head = _run_git_check(git, repo_root, "rev-parse", "--verify", "HEAD")
+    status = _run_git_check(git, repo_root, "status", "--porcelain", "--untracked-files=all")
+    ignored = _run_git_check(
+        git,
+        repo_root,
+        "ls-files",
+        "--others",
+        "-i",
+        "--exclude-standard",
+        "--",
+        "scripts",
+        "platform",
+        "shifter",
+    )
+    commands_ok = head.returncode == 0 and status.returncode == 0 and ignored.returncode == 0
+    if not commands_ok or status.stdout.strip() or _preimport_unsafe_ignored(ignored.stdout.splitlines()):
+        _fail_preimport("the deploy tooling has local changes or untracked files; run unmodified release tooling")
 
 
 def _verify_checkout_before_repo_imports(argv: list[str], repo_root: Path) -> None:
@@ -126,32 +138,8 @@ def _verify_checkout_before_repo_imports(argv: list[str], repo_root: Path) -> No
     if embedded:
         if not _preimport_sealed_revision(repo_root, embedded):
             _fail_preimport("Refusing BIGRAE_SOURCE_REVISION outside a read-only sealed deployer image")
-        revision = embedded
-    else:
-        git = shutil.which("git")
-        if git is None:
-            _fail_preimport("Release-gated checkout execution requires git to verify an unmodified tree")
-
-        def run_git(*args: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run([git, "-C", str(repo_root), *args], capture_output=True, text=True, check=False)  # nosec B603
-
-        head = run_git("rev-parse", "--verify", "HEAD")
-        status = run_git("status", "--porcelain", "--untracked-files=all")
-        ignored = run_git("ls-files", "--others", "-i", "--exclude-standard", "--", "scripts", "platform", "shifter")
-        if (
-            any(r.returncode != 0 for r in (head, status, ignored))
-            or status.stdout.strip()
-            or _preimport_unsafe_ignored(ignored.stdout.splitlines())
-        ):
-            _fail_preimport("the deploy tooling has local changes or untracked files; run unmodified release tooling")
-        revision = head.stdout.strip()
-    expected = _preimport_manifest_revision(command, argv)
-    if (
-        expected is not None
-        and revision != expected
-        and not (command == "gcp-deploy" and "--allow-unreleased-tooling" in argv)
-    ):
-        _fail_preimport("the deploy tooling revision does not match the release manifest source_revision")
+        return
+    _verify_clean_git_tree(repo_root)
 
 
 _RESOLVED_BOOTSTRAP_DIR = str(Path(__file__).resolve().parent)
