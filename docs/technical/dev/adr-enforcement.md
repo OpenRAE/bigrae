@@ -666,52 +666,60 @@ The first slice intentionally stays small:
   (`check-rds-pending-modifications-lint` / `-tests` in `_quality.yml`),
   and the applicable Ruff commit hooks. The package test suite runs in CI.
 
-- `check-tf-kms-secrets-grant`
-  Pre-commit and CI enforce the portal Secrets Manager CMK grant through `terraform-lint`. A role granting `secretsmanager:GetSecretValue` must also grant `kms:Decrypt` on that CMK. Covering wildcards include `secretsmanager:*`, `secretsmanager:Get*`, and `*`. The grant
-  must satisfy all three predicates in the SAME Statement: Action
-  covers `kms:Decrypt` (action wildcard matching is done with
-  `fnmatch`, so `kms:*` and `kms:De*` also satisfy); Resource is
-  `var.secrets_manager_kms_key_arn` or `var.secrets_kms_key_arn`
-  (both module-input names refer to the same physical portal CMK in
-  retained modules) or `"*"` / `["*"]` (accepted
-  when the same statement carries the service condition); Condition
-  `StringEquals` or `StringLike` with
-  `"kms:ViaService" = "secretsmanager.<region>.amazonaws.com"`. The
-  per-statement coexistence check matters because IAM evaluates each
-  Statement in isolation; spreading the predicates across separate
-  statements does not satisfy a single Decrypt call. Independently,
-  any IAM Statement granting `kms:Decrypt` on `Resource="*"` (or
-  `["*"]`) must carry a `kms:ViaService` condition pinning to some
-  service; unconditioned wildcard `kms:Decrypt` is too broad.
-  Existence is gated on `secretsmanager:GetSecretValue` (not file
-  layout) so unrelated roles that happen to live in the same file
-  are not forced to acquire unnecessary KMS grants. Scoped via the
-  matching CI invocation list. Retired module paths do not establish
-  current coverage. The checker and tests below define the retained rule.
+- `shifter_kms_secrets_grant` (Checkov policies CKV_SHIFTER_60 and CKV_SHIFTER_61)
+  The blocking `security-iac` CI job enforces the portal Secrets Manager CMK
+  grant. A role that grants `secretsmanager:GetSecretValue` must also grant
+  `kms:Decrypt` on that CMK. Covering wildcards include `secretsmanager:*`,
+  `secretsmanager:Get*`, and `*`. Enforces ADR-004-R10.
 
-  Because the role/grant pairing is evaluated **within a single
-  file** (cross-file aggregation is deliberately out of scope; see
-  the checker's module docstring), each role must stay in the same
-  file as its `secretsmanager` and `kms:Decrypt` policies. Splitting
-  them across siblings leaves the check passing while verifying
-  nothing. The
-  check is implemented in
-  `scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py`
-  and tested in
-  `scripts/check_tf_kms_secrets_grant/test_check_tf_kms_secrets_grant.py`
-  with stdlib `unittest` (mirrors `check_tf_iam_ec2_scope`). The checker tests run in CI. The former `check-tf-checker-tests` pre-commit hook is absent from the current configuration. Parser regressions must be checked even when current Terraform files remain valid. Enforces ADR-004-R10. This backstops the CMK-rotation failure in #52, where missing `kms:Decrypt` caused ECS secret injection to fail. The error was `AccessDeniedException: Access to KMS is not allowed`. An entrypoint `export VAR=$(fetch_runtime_secret …)` pattern had also hidden the fetch failure. See `entrypoint-lib.sh` and `tests/test_entrypoint_lib.sh` under `shifter/shifter_platform/`.
+  One Statement must hold all three predicates:
+
+  - The Action covers `kms:Decrypt`. Action matching uses `fnmatch`, so
+    `kms:*` and `kms:De*` also match.
+  - The Resource is `var.secrets_manager_kms_key_arn` or
+    `var.secrets_kms_key_arn`. Both module-input names refer to the same
+    physical portal CMK in retained modules. `"*"` or `["*"]` is accepted when
+    the same Statement has the service condition.
+  - The Condition is `StringEquals` or `StringLike` with
+    `"kms:ViaService" = "secretsmanager.<region>.amazonaws.com"`.
+
+  IAM evaluates each Statement in isolation, so predicates in separate
+  statements do not satisfy one Decrypt call. Separately, a Statement that
+  grants `kms:Decrypt` on `Resource="*"` (or `["*"]`) must have a
+  `kms:ViaService` condition for some service. An unconditioned wildcard
+  `kms:Decrypt` is too broad. Only a `secretsmanager:GetSecretValue` grant
+  makes the KMS grant necessary, so other roles in the same file do not need a
+  KMS grant.
+
+  The policies apply only to `platform/terraform/modules/provisioner-iam`. A
+  grant counts only from an `aws_iam_role_policy` in the same file that is
+  attached to the same role. Keep each role in the same file as its
+  `secretsmanager` and `kms:Decrypt` policies. If you put them in sibling
+  files, the check passes but verifies nothing.
+
+  The policies are in `scripts/checkov_policies/shifter_kms_secrets_grant.py`,
+  and their tests are in `scripts/tests/checkov_policies/test_kms_secrets_grant.py`.
+  The check backstops the CMK-rotation failure in #52, where missing
+  `kms:Decrypt` caused ECS secret injection to fail. The error was
+  `AccessDeniedException: Access to KMS is not allowed`. An entrypoint
+  `export VAR=$(fetch_runtime_secret …)` pattern had also hidden the fetch
+  failure. See `entrypoint-lib.sh` and `tests/test_entrypoint_lib.sh` under
+  `shifter/shifter_platform/`.
 
 - `check-portal-target-sg-sources`
   Pre-commit and CI require narrow portal target-service ingress for Django:8000 and Guacamole client:8080. Sources must be security-group references or `module.vpc.alb_ingress_subnet_cidrs`. The whole public tier is forbidden because standalone public workloads also use it.
   Scoped to the retained `dev` and `prod` portal roots. Enforces ADR-004-R11.
 
-- `check-tf-iam-ec2-scope`
-  Pre-commit hook AND CI step rejecting mutable EC2 instance lifecycle
-  actions (`TerminateInstances`, `StopInstances`, `StartInstances`,
-  `ModifyInstanceAttribute`, `ModifyInstanceMetadataOptions`) on a
-  wildcard resource, and requiring the BigRAE ownership resource-tag
-  conditions. The original gap was missing live-Terraform CI enforcement (#1846). Local hooks and a CI unit test alone could miss a regression after bypassed hooks. The live CI invocation closed that gap. The live CI invocation was added to
-  close that gap.
+- `shifter_iam_ec2_scope` (Checkov policies CKV_SHIFTER_30 to CKV_SHIFTER_33)
+  The blocking `security-iac` CI job checks the `ec2_provisioning` policy of
+  the provisioner. The mutable EC2 instance lifecycle actions are
+  `TerminateInstances`, `StopInstances`, `StartInstances`,
+  `ModifyInstanceAttribute`, and `ModifyInstanceMetadataOptions`. The policies
+  require these actions to be enumerated, not wildcards, and to target instance
+  ARNs. They also require the Shifter ownership resource-tag conditions and keep
+  EC2 Describe actions out of lifecycle statements. The original gap was missing
+  live-Terraform CI enforcement (#1846). Local hooks and a CI unit test alone
+  could miss a regression after bypassed hooks. The live CI scan closes that gap.
 
 - `dev-merge-queue`
   Enforces ADR-003-R9. The check runs at fast and CI levels. It reads the `dev` ruleset in `docs/adr/dev-ruleset.json` and the workflows as data.
@@ -937,7 +945,7 @@ deployment configuration only.
 
 The check is split for reuse: `scripts/adr_guard/_guard/_repository_identity.py`
 loads and validates the declaration, and
-`scripts/adr_guard/_guard/checks/repository_identity.py` runs the scan. The GCP WIF module retains a repository-name default so CKV_GCP_125 can resolve its trust subject. The identity-literals check matches owner/repository pairs and IDs, not isolated organization or repository strings. `scripts/check_tf_gcp_wif_trust` rejects a default on the
+`scripts/adr_guard/_guard/checks/repository_identity.py` runs the scan. The GCP WIF module retains a repository-name default so CKV_GCP_125 can resolve its trust subject. The identity-literals check matches owner/repository pairs and IDs, not isolated organization or repository strings. The Checkov policy CKV_SHIFTER_420 rejects a default on the
 immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Design Constraints
@@ -950,6 +958,19 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Guardrail maintenance log
 
+- **Terraform Checkov policies (#2878)**: Shifter custom Checkov policies in
+  `scripts/checkov_policies/` replace the repo-native `scripts/check_tf_*`
+  Terraform checkers and their pre-commit hooks and CI steps. The blocking
+  `security-iac` job runs the policies and their tests. The shared parser
+  helper is `scripts/checkov_policies/shifter_terraform_source.py`.
+  `scripts/terraform/validation_inventory.py` replaces `check_tf_roots` with the
+  same behavior. `scripts/bootstrap/gcp_resolved_plan.py` is now the GCP
+  resolved-plan verifier.
+- **Retired Terraform checks (#2878)**: the legacy AWS range module
+  `shifter/engine/provisioner/terraform/modules/range` and its VPN NLB and VPN
+  gateway were removed. Thus `check_tf_sg_cidrs`, `check_tf_iam_ssm_scope`, and
+  the VPN NLB and VPN gateway parts of the ELB scope and role-naming checks are
+  retired. No rule replaces them, because their only subject was removed.
 - **Infrastructure rules at their tool owners (#2877)**: the platform (Django) suite no longer asserts on the text of infrastructure files.
   `quality-path-ownership` now also rejects a responsibility job that has a step with `continue-on-error`.
   Such a step lets the job pass when its check fails.
@@ -1233,7 +1254,8 @@ These guardrails changed with it:
 
 - `release-workflow-provenance` (described above) guards the release
   workflow that builds the images and the deployer image.
-- `scripts/check_tf_gcp_wif_trust` runs in the Terraform lint job. No `release`
+- The `shifter_gcp_wif_trust` Checkov policies run in the blocking
+  `security-iac` job. No `release`
   purpose exists, because the release workflow publishes to the public
   registry with the workflow token (#2659). Each token-creator or act-as grant
   outside the build self-grants must use the single `impersonation`

@@ -87,15 +87,18 @@ existing in-process hydration boundary.
 
 ### ADR-044-R7
 
-The EKS module owns the AWS Load Balancer Controller permission document and
-attaches it only to the exact kube-system/aws-load-balancer-controller IRSA
-role. Protected deployment inputs must not supply an arbitrary controller policy
-ARN. Controller mutations stay constrained to the EKS VPC, deployment
-account/region, exact cluster ownership tags, and the deterministic
-\<cluster>-platform ALB ARN namespace used where WAFv2 does not support the ELB
-ownership-tag condition; IAM actions and elasticloadbalancing:\* are forbidden.
-The incumbent scripts/check_tf_iam_elb_scope guard, its focused negative tests,
-and CI invocation enforce the same policy file.
+The EKS module owns the AWS Load Balancer Controller permission document. It
+attaches the document only to the exact kube-system/aws-load-balancer-controller
+IRSA role. Protected deployment inputs must not supply an arbitrary controller
+policy ARN. Controller mutations stay constrained to the EKS VPC, the deployment
+account and region, and exact cluster ownership tags. Where WAFv2 does not
+support the ELB ownership-tag condition, they stay in the deterministic
+\<cluster>-platform ALB ARN namespace. IAM actions and elasticloadbalancing:\*
+are forbidden.
+
+The Checkov policies CKV_SHIFTER_106 to CKV_SHIFTER_111 in
+scripts/checkov_policies/shifter_iam_elb_scope.py enforce the same policy file.
+The blocking `security-iac` job runs them and their focused negative tests.
 
 ## Enforcement
 
@@ -123,7 +126,7 @@ and CI invocation enforce the same policy file.
 - `.github/workflows/deploy.yml`
 - `scripts/adr_guard/adr_guard.py`
 - `scripts/adr_guard/_guard/checks/eks_cross_stack_sourcing.py`
-- `scripts/check_tf_iam_elb_scope/check_tf_iam_elb_scope.py`
+- `scripts/checkov_policies/shifter_iam_elb_scope.py`
 - `platform/terraform/modules/portal/eks/load_balancer_controller_iam.tf`
 - `platform/terraform/environments/dev/eks/main.tf`
 - `platform/terraform/environments/prod/eks/main.tf`

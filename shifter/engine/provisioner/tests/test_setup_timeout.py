@@ -1,4 +1,4 @@
-"""Test the transport-aware guest-setup SSH-ready timeout (in-range SSH vs SSM)."""
+"""Test the transport-aware guest-setup SSH-ready timeout."""
 
 from instances.setup import _setup_ready_timeout
 
@@ -11,6 +11,6 @@ def test_in_range_ssh_transports_get_larger_budget():
     assert _setup_ready_timeout("ssh") == 900
 
 
-def test_ssm_transport_keeps_default():
-    # SSM (AWS) guests are ready fast and keep the tuned 300s default.
-    assert _setup_ready_timeout("ssm") == 300
+def test_other_transport_keeps_default():
+    # A transport outside the in-range SSH set keeps the 300s default.
+    assert _setup_ready_timeout("pinned-ssh") == 300

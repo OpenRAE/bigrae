@@ -16,7 +16,6 @@ from executors.base import CommandExecutor
 from executors.ec2_guest_transport import native_ec2_executor
 from executors.guest_ssh.direct import GuestSSHExecutor
 from executors.guest_ssh.range_pod import RangePodSSHExecutor
-from executors.ssm_executor import SSMExecutor
 from gdc.networks import _build_kube_api_client, _import_kubernetes_modules
 
 _LINUX_DOCUMENT = "AWS-RunShellScript"
@@ -94,10 +93,10 @@ def build_guest_execution_context(
     """Resolve the transport, target, and shell family for guest setup.
 
     The active provider is resolved (and validated) via
-    ``config.resolve_cloud_provider`` -- guest transport (SSM vs in-range SSH)
-    is not a registry ``BackendCapability``, so this does not go through
-    ``cloud._require_capability`` (that seam is for the outer portal ->
-    provisioner task-runner dispatch). ``kube_clients_builder`` and
+    ``config.resolve_cloud_provider``. Guest transport is not a registry
+    ``BackendCapability``, so this does not go through
+    ``cloud._require_capability``. That seam is for the outer portal to
+    provisioner task-runner dispatch. ``kube_clients_builder`` and
     ``secret_reader`` inject cloud boundaries for tests while production uses
     the live Kubernetes and Secret Manager clients.
     """
@@ -135,21 +134,15 @@ def _build_aws_execution_context(
     document_name: str,
     secret_reader: Callable[[str], str] | None,
 ) -> GuestExecutionContext:
-    """Use pinned SSH for native guests and SSM only for the legacy AWS projection."""
-    if instance_data.get("asset_type") == "ec2_vm":
-        executor, target = native_ec2_executor(instance_data, secret_reader or get_secrets_store().get_secret)
-        return GuestExecutionContext(
-            executor=executor, target=target, document_name=document_name, transport_name="ssh"
-        )
-    target = instance_data.get("instance_id", "")
-    if not target:
-        raise ValueError("AWS guest execution requires instance_id in instance output")
-    return GuestExecutionContext(
-        executor=SSMExecutor(),
-        target=target,
-        document_name=document_name,
-        transport_name="ssm",
-    )
+    """Build pinned SSH execution for a native EC2 guest.
+
+    AWS guests use only the native ``ec2`` backend. Any other instance output
+    fails closed.
+    """
+    if instance_data.get("asset_type") != "ec2_vm":
+        raise ValueError("AWS guest execution requires a native ec2_vm instance output")
+    executor, target = native_ec2_executor(instance_data, secret_reader or get_secrets_store().get_secret)
+    return GuestExecutionContext(executor=executor, target=target, document_name=document_name, transport_name="ssh")
 
 
 def _is_gce_instance_output(instance_data: dict[str, Any]) -> bool:

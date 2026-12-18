@@ -151,11 +151,6 @@
       "target": "config._gdc.get_secrets_store"
     },
     {
-      "count": 1,
-      "path": "shifter/engine/provisioner/tests/test_executor_factory.py",
-      "target": "executors.factory.SSMExecutor"
-    },
-    {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_executor_factory.py",
       "target": "executors.factory.get_secrets_store"

@@ -144,11 +144,10 @@ locals {
 module "provisioner_iam" {
   source = "../../provisioner-iam"
 
-  name_prefix              = var.name_prefix
-  environment              = var.environment
-  role_name                = var.provisioner_role_name
-  role_id                  = var.provisioner_role_id
-  permissions_boundary_arn = var.permissions_boundary_arn
+  name_prefix = var.name_prefix
+  environment = var.environment
+  role_name   = var.provisioner_role_name
+  role_id     = var.provisioner_role_id
 
   engine_state_bucket_arn    = lookup(local.range, "engine_state_bucket_arn", "")
   engine_locks_table_arn     = lookup(local.range, "engine_locks_table_arn", "")
@@ -160,7 +159,6 @@ module "provisioner_iam" {
 
   range_vpc_id            = local.range_vpc_id
   range_availability_zone = lookup(local.range, "availability_zone", "")
-  range_instance_role_arn = lookup(local.range, "range_instance_role_arn", "")
   ngfw_instance_role_arn  = lookup(local.range, "ngfw_instance_role_arn", "")
 
   tags = var.tags

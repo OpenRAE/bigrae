@@ -34,8 +34,8 @@ Scope:
     - aws_security_group_rule { type = "ingress" security_group_id = <target> }
       where <target> is one of TARGET_SG_REFS.
     - Other security groups (range modules, internal portal module rules,
-      Redis/RDS, etc.) are out of scope here; range/provisioner SGs are
-      owned by scripts/check_tf_sg_cidrs.
+      Redis/RDS, etc.) are out of scope here. The native EC2 range backend
+      creates range security groups through the EC2 API, not Terraform.
 
 Usage:
 

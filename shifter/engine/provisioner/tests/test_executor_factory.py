@@ -42,20 +42,19 @@ class TestGuestExecutorFactoryHelpers:
 class TestBuildGuestExecutionContext:
     """Provider-aware setup transport selection."""
 
-    def test_aws_uses_ssm_instance_target(self, mocker, monkeypatch):
+    @pytest.mark.parametrize("asset_type", [None, "", "gce_vm", "pod"])
+    def test_aws_rejects_non_native_instance_output(self, mocker, monkeypatch, asset_type):
+        """AWS guest execution fails closed unless the output is a native ec2_vm."""
         monkeypatch.delenv("CLOUD_PROVIDER", raising=False)
-        mock_executor_cls = mocker.patch("executors.factory.SSMExecutor")
-        mock_executor = mock_executor_cls.return_value
+        secret_reader = mocker.Mock(return_value="PRIVATE KEY")
+        instance_data = {"instance_id": "i-1234567890", "private_ip": "10.0.1.5", "os": "ubuntu", "role": "victim"}
+        if asset_type is not None:
+            instance_data["asset_type"] = asset_type
 
-        context = build_guest_execution_context({"instance_id": "i-1234567890", "os": "ubuntu", "role": "victim"})
+        with pytest.raises(ValueError, match="AWS guest execution requires a native ec2_vm instance output"):
+            build_guest_execution_context(instance_data, secret_reader=secret_reader)
 
-        assert context.executor is mock_executor
-        assert context.target == "i-1234567890"
-        assert context.document_name == "AWS-RunShellScript"
-        assert context.transport_name == "ssm"
-        mock_executor_cls.assert_called_once_with()
-        context.close()
-        mock_executor.close.assert_called_once_with()
+        secret_reader.assert_not_called()
 
     def _gcp_instance(self, **overrides):
         data = {
@@ -375,10 +374,10 @@ class TestBuildGuestExecutionContext:
                 }
             )
 
-    def test_unknown_provider_fails_closed_instead_of_falling_back_to_ssm(self, monkeypatch):
+    def test_unknown_provider_fails_closed_instead_of_falling_back_to_aws(self, monkeypatch):
         """PLAT-2005: an unsupported CLOUD_PROVIDER must fail closed.
 
-        A typo'd/unsupported provider value used to fall through to the AWS SSM
+        A typo'd/unsupported provider value used to fall through to the AWS
         path (the ``!= "gcp"`` check treated anything non-GCP as AWS). It must
         now be rejected by ``config.resolve_cloud_provider`` before any
         transport is selected.
@@ -401,7 +400,7 @@ class TestBuildGuestExecutionContext:
     def test_unsupported_resolved_provider_fails_via_explicit_dispatch(self, monkeypatch):
         """A future third backend must be rejected by the explicit if-aws/if-gcp/else-raise
         dispatch in the factory itself, not by a TASK_RUNNER capability check -- guest
-        transport (SSM vs in-range SSH) is not a registry BackendCapability."""
+        transport is not a registry BackendCapability."""
         import executors.factory as factory
         from cloud.exceptions import CloudProviderNotImplementedError
 

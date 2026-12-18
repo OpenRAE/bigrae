@@ -212,8 +212,8 @@ def _install_xdr_or_raise(
         # phone-home to Cortex/PAN-OS are both unreachable. Per #615 the XDR
         # agent is best-effort on the GDC in-range transport: log and continue
         # so the range still provisions end-to-end. Functional XDR-on-GDC is
-        # tracked separately (it requires range-network egress). The AWS SSM
-        # path stays strict and raises. The orchestrator both raises SetupError
+        # tracked separately (it requires range-network egress). Every other
+        # transport stays strict and raises. The orchestrator both raises SetupError
         # on step retry-exhaustion AND can return result.success=False, so both
         # paths must honour the GDC deferral.
         is_gdc = execution.transport_name == _GDC_RANGE_TRANSPORT
@@ -413,8 +413,9 @@ def _dispatch_instance_setup_role(
 
 
 # GDC ("range-pod-ssh") and GCE ("ssh") in-range guests run a full first-boot
-# cloud-init before SSH is ready (larger images may exceed
-# the EC2/SSM-tuned default), so both get a larger budget; SSM stays default.
+# cloud-init before SSH is ready. Larger images can exceed the 300-second
+# default, so both transports get a larger budget. Other transports keep the
+# default.
 _GDC_RANGE_TRANSPORT = "range-pod-ssh"
 _DEFAULT_SETUP_READY_TIMEOUT_SECONDS = 300
 _INRANGE_SSH_SETUP_READY_TIMEOUT_SECONDS = 900
@@ -422,7 +423,7 @@ _INRANGE_SSH_TRANSPORTS = frozenset({_GDC_RANGE_TRANSPORT, "ssh"})
 
 
 def _setup_ready_timeout(transport_name: str) -> int:
-    """SSH-ready budget for guest setup, by transport (in-range SSH vs SSM)."""
+    """Return the SSH-ready budget for guest setup, by transport name."""
     if transport_name in _INRANGE_SSH_TRANSPORTS:
         return _INRANGE_SSH_SETUP_READY_TIMEOUT_SECONDS
     return _DEFAULT_SETUP_READY_TIMEOUT_SECONDS

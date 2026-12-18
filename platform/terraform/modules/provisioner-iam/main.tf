@@ -22,7 +22,7 @@ locals {
 # ------------------------------------------------------------------------------
 
 # Every iam:PassRole grant here names a role namespace and a target service;
-# check_tf_iam_role_naming enforces that. See ADR-004-R11 exception
+# Checkov policy CKV_SHIFTER_201 enforces that. See ADR-004-R11 exception
 # passrole-scoped-grants.
 #trivy:ignore:AWS-0342:exp:2027-11-25
 resource "aws_iam_policy" "ec2_provisioning" {
@@ -163,11 +163,11 @@ resource "aws_iam_policy" "ec2_provisioning" {
         Resource = "*"
       },
       {
-        # Pass the range and NGFW instance roles only to EC2 (instance
-        # profiles at RunInstances).
+        # Pass the NGFW instance role only to EC2 (instance profile at
+        # RunInstances).
         Effect   = "Allow"
         Action   = "iam:PassRole"
-        Resource = compact([var.range_instance_role_arn, var.ngfw_instance_role_arn])
+        Resource = compact([var.ngfw_instance_role_arn])
         Condition = {
           StringEquals = {
             "iam:PassedToService" = "ec2.amazonaws.com"
@@ -361,93 +361,6 @@ resource "aws_iam_policy" "gwlb" {
             "aws:RequestTag/ManagedBy"           = "terraform"
           }
         }
-      },
-      {
-        Effect   = "Allow"
-        Action   = "elasticloadbalancing:CreateLoadBalancer"
-        Resource = "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:loadbalancer/net/shifter-vpn-*/*"
-        Condition = {
-          StringEquals = {
-            "aws:RequestTag/shifter:system"      = "shifter"
-            "aws:RequestTag/shifter:environment" = var.environment
-            "aws:RequestTag/ManagedBy"           = "terraform"
-          }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = "elasticloadbalancing:CreateListener"
-        Resource = "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:loadbalancer/net/shifter-vpn-*/*"
-        Condition = {
-          StringEquals = {
-            "aws:RequestTag/shifter:system"                        = "shifter"
-            "aws:RequestTag/shifter:environment"                   = var.environment
-            "aws:RequestTag/ManagedBy"                             = "terraform"
-            "elasticloadbalancing:ResourceTag/shifter:system"      = "shifter"
-            "elasticloadbalancing:ResourceTag/shifter:environment" = var.environment
-            "elasticloadbalancing:ResourceTag/ManagedBy"           = "terraform"
-          }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = "elasticloadbalancing:CreateTargetGroup"
-        Resource = "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:targetgroup/shifter-vpn-*/*"
-        Condition = {
-          StringEquals = {
-            "aws:RequestTag/shifter:system"      = "shifter"
-            "aws:RequestTag/shifter:environment" = var.environment
-            "aws:RequestTag/ManagedBy"           = "terraform"
-          }
-        }
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "elasticloadbalancing:DeleteLoadBalancer",
-          "elasticloadbalancing:DeleteTargetGroup",
-          "elasticloadbalancing:DeleteListener",
-          "elasticloadbalancing:RegisterTargets",
-          "elasticloadbalancing:DeregisterTargets",
-          "elasticloadbalancing:ModifyLoadBalancerAttributes",
-          "elasticloadbalancing:ModifyTargetGroup",
-          "elasticloadbalancing:ModifyTargetGroupAttributes",
-          "elasticloadbalancing:SetSecurityGroups",
-          "elasticloadbalancing:RemoveTags"
-        ]
-        Resource = [
-          "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:loadbalancer/net/shifter-vpn-*/*",
-          "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:listener/net/shifter-vpn-*/*/*",
-          "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:targetgroup/shifter-vpn-*/*"
-        ]
-        Condition = {
-          StringEquals = {
-            "elasticloadbalancing:ResourceTag/shifter:system"      = "shifter"
-            "elasticloadbalancing:ResourceTag/shifter:environment" = var.environment
-            "elasticloadbalancing:ResourceTag/ManagedBy"           = "terraform"
-          }
-        }
-      },
-      {
-        Effect = "Allow"
-        Action = "elasticloadbalancing:AddTags"
-        Resource = [
-          "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:loadbalancer/net/shifter-vpn-*/*",
-          "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:listener/net/shifter-vpn-*/*/*",
-          "arn:aws:elasticloadbalancing:${local.region}:${local.account_id}:targetgroup/shifter-vpn-*/*"
-        ]
-        Condition = {
-          StringEquals = {
-            "elasticloadbalancing:CreateAction" = [
-              "CreateLoadBalancer",
-              "CreateTargetGroup",
-              "CreateListener"
-            ]
-            "aws:RequestTag/shifter:system"      = "shifter"
-            "aws:RequestTag/shifter:environment" = var.environment
-            "aws:RequestTag/ManagedBy"           = "terraform"
-          }
-        }
       }
     ]
   })
@@ -609,106 +522,6 @@ resource "aws_iam_role_policy" "s3_bootstrap" {
   })
 }
 
-resource "aws_iam_role_policy" "ssm_parameters" {
-  name = "ssm-parameters"
-  role = var.role_id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "ssm:PutParameter",
-          "ssm:GetParameter",
-          "ssm:GetParameters",
-          "ssm:GetParameterHistory",
-          "ssm:DeleteParameter",
-          "ssm:AddTagsToResource",
-          "ssm:ListTagsForResource",
-          "ssm:RemoveTagsFromResource"
-        ]
-        Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/shifter/${var.environment}/range/*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
-        Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/shifter/ami/*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = "ssm:DescribeParameters"
-        Resource = "*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"]
-        Resource = "*"
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = "ssm.${local.region}.amazonaws.com"
-          }
-        }
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "ssm_run_command" {
-  name = "ssm-run-command"
-  role = var.role_id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:SendCommand"]
-        Resource = ["arn:aws:ec2:${local.region}:${local.account_id}:instance/*"]
-        Condition = {
-          StringEquals = {
-            "ssm:resourceTag/shifter:system"      = "shifter"
-            "ssm:resourceTag/shifter:environment" = var.environment
-          }
-          Null = {
-            "ssm:resourceTag/shifter:range_id" = "false"
-          }
-        }
-      },
-      {
-        Effect = "Allow"
-        Action = ["ssm:SendCommand"]
-        Resource = [
-          "arn:aws:ssm:${local.region}::document/AWS-RunPowerShellScript",
-          "arn:aws:ssm:${local.region}::document/AWS-RunShellScript"
-        ]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
-        Resource = "*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:DescribeInstanceInformation"]
-        Resource = "*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ec2:RebootInstances"]
-        Resource = "arn:aws:ec2:${local.region}:${local.account_id}:instance/*"
-        Condition = {
-          StringEquals = {
-            "ec2:ResourceTag/shifter:system"      = "shifter"
-            "ec2:ResourceTag/shifter:environment" = var.environment
-            "ec2:ResourceTag/ManagedBy"           = "terraform"
-          }
-        }
-      }
-    ]
-  })
-}
-
 resource "aws_iam_role_policy" "kms" {
   name = "kms-access"
   role = var.role_id
@@ -728,82 +541,6 @@ resource "aws_iam_role_policy" "kms" {
         Condition = {
           StringEquals = {
             "kms:ViaService" = "secretsmanager.${local.region}.amazonaws.com"
-          }
-        }
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "vpn_gateway_role_management" {
-  name = "vpn-gateway-role-management"
-  role = var.role_id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "CreateVpnGatewayRoleWithBoundary"
-        Effect   = "Allow"
-        Action   = "iam:CreateRole"
-        Resource = "arn:aws:iam::${local.account_id}:role/shifter-${var.environment}-*-vpn-gateway"
-        Condition = {
-          StringEquals = {
-            "iam:PermissionsBoundary" = var.permissions_boundary_arn
-          }
-        }
-      },
-      {
-        Sid    = "ManageVpnGatewayRole"
-        Effect = "Allow"
-        Action = [
-          "iam:DeleteRole",
-          "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy",
-          "iam:TagRole",
-          "iam:UntagRole",
-          "iam:GetRole",
-          "iam:GetRolePolicy",
-          "iam:ListRolePolicies",
-          "iam:ListAttachedRolePolicies",
-          "iam:ListInstanceProfilesForRole",
-          "iam:ListRoleTags"
-        ]
-        Resource = "arn:aws:iam::${local.account_id}:role/shifter-${var.environment}-*-vpn-gateway"
-      },
-      {
-        Sid      = "UseOnlySsmCorePolicy"
-        Effect   = "Allow"
-        Action   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-        Resource = "arn:aws:iam::${local.account_id}:role/shifter-${var.environment}-*-vpn-gateway"
-        Condition = {
-          ArnEquals = {
-            "iam:PolicyARN" = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-          }
-        }
-      },
-      {
-        Sid    = "ManageVpnGatewayInstanceProfile"
-        Effect = "Allow"
-        Action = [
-          "iam:CreateInstanceProfile",
-          "iam:DeleteInstanceProfile",
-          "iam:AddRoleToInstanceProfile",
-          "iam:RemoveRoleFromInstanceProfile",
-          "iam:GetInstanceProfile",
-          "iam:TagInstanceProfile",
-          "iam:UntagInstanceProfile"
-        ]
-        Resource = "arn:aws:iam::${local.account_id}:instance-profile/shifter-${var.environment}-*-vpn-gateway"
-      },
-      {
-        Sid      = "PassVpnGatewayRoleOnlyToEc2"
-        Effect   = "Allow"
-        Action   = "iam:PassRole"
-        Resource = "arn:aws:iam::${local.account_id}:role/shifter-${var.environment}-*-vpn-gateway"
-        Condition = {
-          StringEquals = {
-            "iam:PassedToService" = "ec2.amazonaws.com"
           }
         }
       }

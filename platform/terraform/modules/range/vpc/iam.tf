@@ -10,7 +10,7 @@
 # brokered by the engine provisioner; secret-bearing password delivery uses a
 # host-key-pinned SSH stdin channel after non-secret SSM bootstrap.
 # A direct Parameter Store grant here would be over-broad and cross-tenant;
-# see issue #1178 and scripts/check_tf_iam_ssm_range_scope.
+# see issue #1178 and Checkov policy CKV_SHIFTER_50.
 
 # Data sources for constructing ARNs
 data "aws_caller_identity" "current" {}

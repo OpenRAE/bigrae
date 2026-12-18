@@ -17,11 +17,12 @@ platform/terraform/modules/range/vpc/nat.tf). The NAT, firewall,
 persistent-NGFW, and SSM-endpoint subnets are placed in that AZ; the AZ is
 published as the module `availability_zone` output, bound into the provisioner
 as `RANGE_AVAILABILITY_ZONE`
-(platform/terraform/modules/engine-provisioner/task_definition.tf,
-shifter/engine/provisioner/config.py), and applied to runtime range subnets and
-instances (shifter/engine/provisioner/terraform/modules/range/main.tf).
+(platform/terraform/modules/portal/eks-provisioner-env/main.tf,
+shifter/engine/provisioner/realization/ec2/runtime.py), and applied to runtime
+range subnets, and so to their instances
+(shifter/engine/provisioner/realization/ec2/network_apply.py).
 `ec2:RunInstances` is IAM-constrained to that AZ
-(platform/terraform/modules/engine-provisioner/iam.tf). This is a deliberate
+(platform/terraform/modules/provisioner-iam/main.tf). This is a deliberate
 cost-and-simplicity decision for ephemeral ranges: one NAT Gateway and one
 firewall endpoint serve all ranges, inter-AZ data-transfer charges are avoided,
 and routing/endpoint placement stays single-target. It accepts a concentrated
@@ -60,7 +61,8 @@ default-deny holds in every AZ -- not as an ad-hoc `multi_az` boolean or a stray
 
 - `platform/terraform/modules/range/vpc/nat.tf`
 - `platform/terraform/modules/range/vpc/outputs.tf`
-- `shifter/engine/provisioner/config.py`
-- `shifter/engine/provisioner/range_terraform/variables.py`
-- `shifter/engine/provisioner/terraform/modules/range/main.tf`
+- `platform/terraform/modules/portal/eks-provisioner-env/main.tf`
+- `platform/terraform/modules/provisioner-iam/main.tf`
+- `shifter/engine/provisioner/realization/ec2/runtime.py`
+- `shifter/engine/provisioner/realization/ec2/network_apply.py`
 - `docs/architecture/range-single-az-placement.md`

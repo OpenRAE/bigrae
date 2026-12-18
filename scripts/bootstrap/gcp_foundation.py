@@ -13,19 +13,17 @@ The inputs select one of two modes:
   and destroy identities, and the root creates the deployment config bucket.
 
 Before the apply, the bootstrap compares the saved plan with the trust that the
-inputs authorize (``check_tf_gcp_wif_trust/_resolved_plan.py``), so a plan can not
+inputs authorize (``gcp_resolved_plan.py``), so a plan can not
 add a provider, a federated binding, or an impersonation grant that the inputs
 do not name.
 """
 
-import importlib.util
 import json
 import re
 import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from bootstrap_core import confirm, gcloud_resource_exists, get_repo_root, info, run_cmd, run_cmd_secret_stdin, warn
 from gcp_image_network import (
@@ -36,6 +34,7 @@ from gcp_image_network import (
     verify_placement,
 )
 from gcp_process import ProcessRunner, scoped_environment
+from gcp_resolved_plan import check_resolved_plan
 from gcp_terraform import transient_cause
 
 # Purposes whose GitHub Environments the bootstrap writes (#2668, #2672, ADR-070).
@@ -483,17 +482,6 @@ def expected_trust(inputs: dict[str, object]) -> dict[str, object]:
     }
 
 
-def _load_plan_check() -> Callable[[dict[str, Any], dict[str, Any]], list[str]]:
-    """Load the product saved-plan trust check from the checkout or the deployer image."""
-    path = get_repo_root() / "scripts/check_tf_gcp_wif_trust/_resolved_plan.py"
-    spec = importlib.util.spec_from_file_location("bigrae_resolved_wif_policy", path)
-    if spec is None or spec.loader is None:
-        raise ValueError("The saved-plan trust check is unavailable")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.check_resolved_plan
-
-
 def _verify_saved_plan(tf: list[str], plan: str, inputs: dict[str, object]) -> None:
     """Stop before the apply when the saved plan differs from the authorized trust."""
     result = run_cmd([*tf, "show", "-json", plan], capture=True)
@@ -501,7 +489,7 @@ def _verify_saved_plan(tf: list[str], plan: str, inputs: dict[str, object]) -> N
         document = json.loads(result.stdout or "")
     except json.JSONDecodeError:
         raise ValueError("The saved foundation plan is not readable") from None
-    errors = _load_plan_check()(document, expected_trust(inputs))
+    errors = check_resolved_plan(document, expected_trust(inputs))
     if errors:
         raise ValueError("The saved foundation plan differs from the authorized trust: " + "; ".join(errors))
 

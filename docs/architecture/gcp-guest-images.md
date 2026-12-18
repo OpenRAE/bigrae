@@ -178,7 +178,7 @@ Google access token only to Artifact Registry hosts. It reads GHCR anonymously.
 
 | Asset | Threat | Control | Verification |
 | --- | --- | --- | --- |
-| Build project | Another repository, ref, or workflow builds or validates images | WIF binds the immutable repository and owner IDs, the Environment subject, the protected ref, and `packer-gcp.yml`. Build and validate use separate identities and Environments. The workflows reject other refs before authentication. | `check_tf_gcp_wif_trust`, the cicd-oidc native tests, and the workflow tests |
+| Build project | Another repository, ref, or workflow builds or validates images | WIF binds the immutable repository and owner IDs, the Environment subject, the protected ref, and `packer-gcp.yml`. Build and validate use separate identities and Environments. The workflows reject other refs before authentication. | The `shifter_gcp_wif_trust` Checkov policies, the cicd-oidc native tests, and the workflow tests |
 | Guest artifact | An unvalidated disk is published | The publish job needs successful build and validation jobs and rechecks the validated numeric ID and labels before export | `release-workflow-provenance` publication rules and their unit tests |
 | Guest artifact | A registry or mirror serves a different disk | The release pins the digest. The import verifies the manifest digest, and ORAS verifies the layer digest. | Import unit tests |
 | Guest artifact | An artifact from another repository or an unprotected branch is imported | A Sigstore bundle must satisfy `settings.release_trust` at the build revision of the artifact, from `dev` or `main`. Annotations are not trust. | `gcp_provenance` and import unit tests |

@@ -314,16 +314,6 @@
     ]
   },
   {
-    "rule_id": "ADR-039-R10",
-    "owner": "@Brad-Edwards",
-    "reason": "The per-range OpenVPN network edge must accept authorized user clients whose public source addresses are not known at range provision or profile download time. The audited var.vpn_public_client_cidr exception is confined by the CIDR checker to shifter/engine/provisioner/terraform/modules/range/vpn.tf, aws_security_group.vpn_nlb, mutual-TLS UDP, and from/to port 1194. The gateway readiness responder remains private to the portal VPC, the target has no public address, and server forwarding remains limited to the authoritative target /32.",
-    "expires_on": "2027-07-17",
-    "paths": [
-      "scripts/check_tf_sg_cidrs/check_tf_sg_cidrs.py",
-      "shifter/engine/provisioner/terraform/modules/range/vpn.tf"
-    ]
-  },
-  {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
     "reason": "CKV2_AWS_44 false positive on the private route table containing distinct NAT and peering routes: 0.0.0.0/0 targets the NAT gateway only; the sole peering route targets the bounded range VPC CIDR. Terraform security contract tests retain this distinction.",
@@ -400,7 +390,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "passrole-scoped-grants: verified false positive for AWS-0342 on aws_iam_policy.security and aws_iam_policy.eks (global/iam) and aws_iam_policy.ec2_provisioning (provisioner-iam). The rule reports every policy that allows iam:PassRole without a Deny. Each grant names a role namespace and a target service: shifter-* and <env>-* roles to named services, shifter-<env>-eks-* roles to EKS, and the range and NGFW instance roles to EC2. The RDS monitoring grant has no service condition because RDS does not set iam:PassedToService; it names only *-rds-enhanced-monitoring roles, whose trust admits only monitoring.rds.amazonaws.com. check_tf_iam_role_naming rejects any iam:PassRole allow without these scopes. The `#trivy:ignore:AWS-0342` comments on the policies point to this entry.",
+    "reason": "passrole-scoped-grants: verified false positive for AWS-0342 on aws_iam_policy.security and aws_iam_policy.eks (global/iam) and aws_iam_policy.ec2_provisioning (provisioner-iam). The rule reports every policy that allows iam:PassRole without a Deny. Each grant names a role namespace and a target service: shifter-* and <env>-* roles to named services, shifter-<env>-eks-* roles to EKS, and the NGFW instance role to EC2. The RDS monitoring grant has no service condition because RDS does not set iam:PassedToService; it names only *-rds-enhanced-monitoring roles, whose trust admits only monitoring.rds.amazonaws.com. Checkov policy CKV_SHIFTER_201 rejects any iam:PassRole allow without these scopes. The `#trivy:ignore:AWS-0342` comments on the policies point to this entry.",
     "expires_on": "2027-11-25",
     "paths": [
       "platform/terraform/global/iam/deploy-role.tf",
@@ -442,6 +432,15 @@
     "paths": [
       ".trivyignore-config.yaml",
       "shifter/shifter_platform/tests/integration/guacamole-rdp/Dockerfile"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "CKV2_AWS_57 on the NGFW admin SSH key secret is an accepted risk, not a false positive. The maintainer accepted the risk on 2026-12-17. The NGFW admin key does not rotate, and the VM-Series code stays while #1772 waits on #2645 for the NGFW approach. Checkov stays blocking for every other check (#2878).",
+    "expires_on": "2027-01-16",
+    "paths": [
+      "shifter/engine/provisioner/terraform/modules/ngfw/main.tf"
     ]
   }
 ]

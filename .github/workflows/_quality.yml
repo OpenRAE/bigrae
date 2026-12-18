@@ -67,6 +67,7 @@ jobs:
       event_load_harness: ${{ steps.detect.outputs.event_load_harness }}
       range_functional_smoke: ${{ steps.detect.outputs.range_functional_smoke }}
       terraform: ${{ steps.detect.outputs.terraform }}
+      checkov_policies: ${{ steps.detect.outputs.checkov_policies }}
       mcp: ${{ steps.detect.outputs.mcp }}
       adr_guard: ${{ steps.detect.outputs.adr_guard }}
       # Independent of the classifier (steps.selfcheck, not steps.detect): forces
@@ -240,6 +241,27 @@ jobs:
           uvx --from bandit==1.9.4 bandit -q -ll -r \
             scripts/adr_guard scripts/quality_ownership \
             -x scripts/adr_guard/tests
+
+  checkov-policies-lint-security:
+    permissions:
+      contents: read
+    name: Lint and security (Checkov policies)
+    needs: [paths]
+    if: ${{ needs.paths.outputs.run_all == 'true' || needs.paths.outputs.checkov_policies == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Lint Checkov policies
+        run: |
+          uvx --from ruff==0.15.13 ruff check --config ruff.toml \
+            scripts/checkov_policies scripts/tests/checkov_policies
+          uvx --from ruff==0.15.13 ruff format --check --config ruff.toml \
+            scripts/checkov_policies scripts/tests/checkov_policies
+      - name: Scan Checkov policies
+        run: uvx --from bandit==1.9.4 bandit -q -ll -r scripts/checkov_policies
 
   stack-smoke-lint-security:
     permissions:
@@ -499,110 +521,6 @@ jobs:
         working-directory: platform/terraform
         run: tflint --recursive --config "${GITHUB_WORKSPACE}/.tflint.hcl"
 
-      # ADR-020-R1: each range security group may admit only its own subnet,
-      # explicit connected peers, and the audited management/VPN sources. This
-      # is intentionally a blocking CI guard rather than a local pre-commit
-      # hook, and scans every tracked Terraform file in the provisioner range
-      # module so a newly added file cannot bypass the isolation invariant.
-      - name: Run check-tf-sg-cidrs
-        run: |
-          mapfile -t range_tf_files < <(
-            find shifter/engine/provisioner/terraform/modules/range \
-              -type f -name '*.tf' -print | sort
-          )
-          python3 scripts/check_tf_sg_cidrs/check_tf_sg_cidrs.py \
-            "${range_tf_files[@]}"
-
-      # ADR-004-R10 / issue #52: the kms:Decrypt grant for the portal
-      # Secrets Manager CMK on roles that read Secrets Manager. Wired
-      # alongside terraform-lint because the inputs are .tf files and
-      # this is the natural "terraform architecture" gate; runs in the
-      # same job to avoid an extra runner pool slot. CI enforces the invariant
-      # for every module that defines an IAM role
-      # whose attached policies grant secretsmanager:GetSecretValue on a
-      # portal-CMK secret.
-      - name: Run check-tf-kms-secrets-grant
-        run: |
-          python3 scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py \
-            platform/terraform/modules/provisioner-iam/*.tf
-
-      # Issues #46/#1755: action/resource-aware ELBv2 scoping for GWLB and
-      # request-owned VPN NLB resources, including creation-time listener tags.
-      # CI enforces the same policy/runtime inputs authoritatively.
-      - name: Run check-tf-iam-elb-scope
-        run: |
-          python3 scripts/check_tf_iam_elb_scope/check_tf_iam_elb_scope.py \
-            platform/terraform/modules/provisioner-iam/main.tf \
-            platform/terraform/modules/portal/eks/load_balancer_controller_iam.tf \
-            shifter/engine/provisioner/terraform/modules/range/vpn.tf
-
-      # Issue #1179: SSM Run Command IAM scoping on the engine provisioner
-      # ECS task role. Mirrors check-tf-iam-ec2-scope: rejects account-wide
-      # ssm:SendCommand / ec2:RebootInstances and requires the range-instance
-      # tag conditions so a provisioner compromise cannot command portal or
-      # runner instances. CI enforces it authoritatively.
-      - name: Run check-tf-iam-ssm-scope
-        run: |
-          python3 scripts/check_tf_iam_ssm_scope/check_tf_iam_ssm_scope.py \
-            platform/terraform/modules/provisioner-iam/main.tf
-
-      # Issue #1846: this checker previously lacked a live CI invocation, so a
-      # commit that bypassed local hooks could land an EC2 lifecycle IAM
-      # regression.
-      - name: Run check-tf-iam-ec2-scope
-        run: |
-          python3 scripts/check_tf_iam_ec2_scope/check_tf_iam_ec2_scope.py \
-            platform/terraform/modules/provisioner-iam/main.tf
-
-      - name: Run check-tf-iam-role-naming
-        run: |
-          python3 scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py
-
-      # ADR-008 / issue #1546: the GCP-native self-hosted runner must live in a
-      # dedicated custom-mode VPC (never the project default network) and admit
-      # SSH only from Google's IAP range. CI is the authoritative execution
-      # boundary for the runner network-isolation guard.
-      - name: Run check-tf-gcp-runner-network
-        run: |
-          python3 scripts/check_tf_gcp_runner_network/check_tf_gcp_runner_network.py
-
-      # ADR-004-R23 / issues #1690 and #1699: GCP GitHub-Actions WIF trust pins
-      # exact protected assertion.ref + literal assertion.sub allow-list (no
-      # repository-only condition, no repository-wide principalSet, no CKV_GCP_125
-      # waiver), with purpose subjects and permissions disjoint and least privilege.
-      # CI is the authoritative execution boundary for the exact-subject WIF guard.
-      - name: Run check-tf-gcp-wif-trust
-        run: |
-          python3 scripts/check_tf_gcp_wif_trust/check_tf_gcp_wif_trust.py
-
-      # Issue #1178: the shared range guest instance role must not grant SSM
-      # Parameter Store access on a Resource that wildcards the environment or
-      # range segment (parameter/shifter/*/range/*). CI is the authoritative
-      # execution boundary for the cross-range isolation guard.
-      - name: Run check-tf-iam-ssm-range-scope
-        run: |
-          python3 scripts/check_tf_iam_ssm_range_scope/check_tf_iam_ssm_range_scope.py \
-            platform/terraform/modules/range/vpc/iam.tf
-
-      # ADR-004-R12 / issue #140: first-party RDS instances must keep
-      # IAM DB auth enabled and explicitly pin a CA identifier. Checkov
-      # enforces IAM auth, but CKV_AWS_211 currently passes when the CA
-      # attribute is absent, so this repo-native guard closes that gap.
-      - name: Run check-tf-rds-security
-        run: |
-          python3 scripts/check_tf_rds_security/check_tf_rds_security.py \
-            platform/terraform/modules/portal/rds/main.tf
-
-      # ADR-008-R7 / issue #1517: GCP application workload identities must not
-      # receive project-level Secret Manager payload/admin or Cloud Storage
-      # object-admin roles; static access is bound per named secret / bucket, and
-      # only the two dynamic-secret residuals tracked in #1586 are allowlisted.
-      # CI is the authoritative execution boundary for the resource-scope guard.
-      - name: Run check-tf-gcp-iam-resource-scope
-        run: |
-          python3 scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py \
-            platform/terraform/gcp/modules/portal/iam/*.tf
-
       # Issue #504 / #2535: platform-core/main.tf stays a composition facade
       # (module blocks, VPC peering, and the cross-module topology invariant);
       # resources belong in submodules.
@@ -624,30 +542,12 @@ jobs:
           python3 scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py \
             platform/terraform/environments/aws/portal/main.tf
 
-      # Pin the behavior of the check_tf_* IAM/security checkers
-      # themselves. The live-file invocations above only exercise the
-      # happy-path shape; the test suites cover wildcards, list
-      # resources, scoped conditions, missing grants, etc. Run them so
-      # a parser regression can't slip through merely because the
-      # current production .tf files happen to remain in the
-      # happy-path shape. Invoked as fully-qualified modules from the
-      # repo root because each test uses `from .check_tf_X import …`
-      # (relative imports require the package path, which
-      # `unittest discover` doesn't preserve).
-      - name: Run check_tf_* checker tests
+      # Pin the behavior of the repo-native Terraform guards above. Invoked as
+      # fully-qualified modules from the repo root because each test uses a
+      # relative import, which `unittest discover` does not preserve.
+      - name: Run Terraform guard tests
         run: |
-          python3 -m unittest scripts.check_tf_iam_ec2_scope.test_check_tf_iam_ec2_scope
-          python3 -m unittest scripts.check_tf_iam_elb_scope.test_check_tf_iam_elb_scope
-          python3 -m unittest scripts.check_tf_iam_ssm_scope.test_check_tf_iam_ssm_scope
-          python3 -m unittest scripts.check_tf_iam_role_naming.test_check_tf_iam_role_naming
-          python3 -m unittest scripts.check_tf_iam_ssm_range_scope.test_check_tf_iam_ssm_range_scope
-          python3 -m unittest scripts.check_tf_sg_cidrs.test_check_tf_sg_cidrs
-          python3 -m unittest scripts.check_tf_kms_secrets_grant.test_check_tf_kms_secrets_grant
-          python3 -m unittest scripts.check_tf_rds_security.test_check_tf_rds_security
           python3 -m unittest scripts.check_portal_target_sg_sources.test_check_portal_target_sg_sources
-          python3 -m unittest scripts.check_tf_gcp_runner_network.test_check_tf_gcp_runner_network
-          python3 -m unittest scripts.check_tf_gcp_iam_resource_scope.test_check_tf_gcp_iam_resource_scope
-          python3 -m unittest scripts.check_tf_gcp_wif_trust.test_check_tf_gcp_wif_trust
           python3 -m unittest scripts.check_gcp_tf_modules.test_check_gcp_tf_modules
 
   # ===========================================================================
@@ -656,10 +556,10 @@ jobs:
   # PR quality never ran a backendless `terraform init` + `terraform validate`,
   # so a composition error (a renamed module output, an unparseable provider
   # argument) could merge before any workflow parsed the affected root.
-  # scripts/check_tf_roots/ owns platform/terraform/validation-inventory.yaml
-  # and emits the CI matrix; the per-root job below runs locked, credential-free
-  # init/validate on GitHub-hosted runners. This is a distinct layer from
-  # TFLint / Checkov / the check_tf_* security scanners above.
+  # scripts/terraform/validation_inventory.py owns
+  # platform/terraform/validation-inventory.yaml and emits the CI matrix; the
+  # per-root job below runs locked, credential-free init/validate on
+  # GitHub-hosted runners. This is a distinct layer from TFLint and Checkov.
   # ===========================================================================
   terraform-matrix:
     permissions:
@@ -686,18 +586,18 @@ jobs:
         run: |
           set -euo pipefail
           uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
-            python3 scripts/check_tf_roots/check_tf_roots.py --check
+            python3 scripts/terraform/validation_inventory.py --check
           uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
-            python3 -m unittest scripts.check_tf_roots.test_check_tf_roots
+            python3 -m unittest scripts.terraform.test_validation_inventory
 
       - name: Generate validation matrices
         id: gen
         run: |
           set -euo pipefail
           roots="$(uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
-            python3 scripts/check_tf_roots/check_tf_roots.py --matrix)"
+            python3 scripts/terraform/validation_inventory.py --matrix)"
           contract_tests="$(uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
-            python3 scripts/check_tf_roots/check_tf_roots.py --contract-tests)"
+            python3 scripts/terraform/validation_inventory.py --contract-tests)"
           {
             echo "roots=${roots}"
             echo "contract_tests=${contract_tests}"
@@ -2309,7 +2209,7 @@ jobs:
       contents: read
     name: Security (IaC)
     needs: [paths]
-    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.terraform == 'true') }}
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.terraform == 'true' || needs.paths.outputs.checkov_policies == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -2332,6 +2232,18 @@ jobs:
           ghcr.io/bridgecrewio/checkov@sha256:4c2c3b67f09867ef2843a03d8ba82adf712eb93ea3584c1708c24ed584f6da17
           -m unittest scripts.check_checkov_invocation_parity.test_immutable_subjects -q
 
+      # The Shifter custom policies (#2878) run in the pinned scanner image, so
+      # the tests use the same parser and loader as the scans below. Two
+      # policy tests render the chart with the runner's helm binary.
+      - name: Test Shifter Checkov policies
+        run: >-
+          docker run --rm --network none
+          --volume "${GITHUB_WORKSPACE}:/workspace:ro" --workdir /workspace
+          --volume "$(readlink -f "$(command -v helm)"):/usr/local/bin/helm:ro"
+          --entrypoint python
+          ghcr.io/bridgecrewio/checkov@sha256:4c2c3b67f09867ef2843a03d8ba82adf712eb93ea3584c1708c24ed584f6da17
+          -m unittest discover -s scripts/tests/checkov_policies -t . -q
+
       - name: Checkov IaC Security
         # Blocking gate per ADR-004-R11. Skip-check entries live in
         # platform/terraform/.checkov.yaml so this job consumes the canonical
@@ -2343,7 +2255,18 @@ jobs:
           directory: platform/terraform/
           config_file: platform/terraform/.checkov.yaml
           download_external_modules: true
-          external_checks_dirs: scripts/check_checkov_invocation_parity/compat
+          external_checks_dirs: scripts/check_checkov_invocation_parity/compat,scripts/checkov_policies
+          soft_fail: false
+
+      # The engine provisioner applies these modules at request time.
+      # The same configuration and policies cover them (#2878).
+      - name: Checkov IaC Security (provisioner)
+        uses: bridgecrewio/checkov-action@02a4c5d6a02367e5ea493c34c26b094302fd3f61 # v12
+        with:
+          directory: shifter/engine/provisioner/terraform/
+          config_file: platform/terraform/.checkov.yaml
+          download_external_modules: true
+          external_checks_dirs: scripts/check_checkov_invocation_parity/compat,scripts/checkov_policies
           soft_fail: false
 
   security-k8s:

@@ -32,7 +32,7 @@ class _SetupOrchestratorLoggingMixin:
         "DC_DOMAIN_PASSWORD",
         # Defense in depth (#762): if a per-instance RDP password is ever
         # forwarded into setup orchestration as an env var (e.g., a future
-        # plan that needs to chpasswd through SSM), keep the value out of
+        # plan that needs to run chpasswd on the guest), keep the value out of
         # captured stdout/stderr.
         "RDP_PASSWORD",
         "GUEST_PASSWORD",

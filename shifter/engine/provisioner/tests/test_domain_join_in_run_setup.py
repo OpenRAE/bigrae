@@ -7,8 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from executors.base import CommandResult
-from executors.ssm_executor import CommandError, SSMExecutor
+from executors.base import CommandExecutor, CommandResult, ExecutorCommandError
 from orchestrators.setup.orchestrator import SetupError, SetupOrchestrator
 from plans.domain_join import JOIN_DOMAIN_SCRIPT, DomainJoinPlan
 
@@ -54,10 +53,9 @@ class TestDomainJoinErrorHandling:
 
     def test_domain_join_failure_propagates_as_setup_error(self):
         """When domain join fails, SetupError is raised."""
-        mock_executor = MagicMock(spec=SSMExecutor)
-        mock_executor.wait_for_agent.return_value = None
+        mock_executor = MagicMock(spec=CommandExecutor)
         dns_ok = CommandResult(success=True, exit_code=0, stdout="DNS set", stderr="")
-        join_fail = CommandError("Domain join failed", exit_code=1, stderr="Access denied")
+        join_fail = ExecutorCommandError("Domain join failed", exit_code=1, stderr="Access denied")
         mock_executor.run_command.side_effect = [dns_ok, join_fail]
 
         orchestrator = SetupOrchestrator(executor=mock_executor)

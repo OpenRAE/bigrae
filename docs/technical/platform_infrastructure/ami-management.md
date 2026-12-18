@@ -15,11 +15,11 @@ writes them to SSM Parameter Store.
 | `/shifter/ami/windows` | Windows victim instance |
 | `/shifter/ami/dc` | Domain Controller instance |
 
-The range root writes each type in `range-images.json` to `/shifter/ami/<type>`;
-the provisioner resolves both the legacy known types and any custom key from
-that path.
-
-Provisioner fetches AMI IDs at runtime via `shifter/engine/provisioner/range_terraform/ami.py:get_ami_id()`.
+The range root writes each type in `range-images.json` to `/shifter/ami/<type>`.
+The provisioner code does not read these parameters. The native EC2 backend
+resolves each guest image from the image candidates in the operation-generation
+input. It then verifies the AMI with the EC2 API
+(`shifter/engine/provisioner/realization/ec2/image.py`).
 
 ## AMI Types
 
@@ -116,8 +116,7 @@ store the password value in environment tfvars.
 | File | Purpose |
 |------|---------|
 | `shifter/packer/dc-amis.json` | Historical DC AMI IDs |
-| `shifter/engine/provisioner/range_terraform/ami.py` | `get_ami_id()` function |
-| `shifter/engine/provisioner/catalog/instances.py` | Environment-based AWS instance type getters |
+| `shifter/engine/provisioner/realization/ec2/image.py` | Guest image resolution and AMI verification |
 | `shifter/engine/provisioner/plans/dc_setup.py` | DC verification (no promotion step) |
 
 ## GCP

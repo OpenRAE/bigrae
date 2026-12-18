@@ -25,21 +25,26 @@ finding blocks the workflow-lint CI job.
 
 ### ADR-004-R2
 
-Terraform code is linted with TFLint (with `terraform_unused_declarations`
-enabled in `.tflint.hcl`) in addition to fmt and validate. Every Terraform
-execution root is registered in platform/terraform/validation-inventory.yaml
-(classified against every tracked Terraform directory, with a validation owner,
-a named toolchain profile, and declared provider source addresses verified
-against its committed lockfile); scripts/check_tf_roots/ validates that
-inventory and emits the pull-request CI matrix that runs a credential-free,
-backendless `terraform init -backend=false -lockfile=readonly` plus `terraform
-validate` per affected root in .github/workflows/\_quality.yml. The same
-inventory drives the credential-free `terraform test` contract-test job: every
-module whose `contract` ships a test, and every root that declares an optional
-`test` (run with the root's own toolchain profile and `-lockfile=readonly`
-against its committed lockfile). A tracked Terraform directory that is not
-classified fails the gate, so a new root cannot merge without validation
-ownership.
+Terraform code is linted with TFLint, with `terraform_unused_declarations`
+enabled in `.tflint.hcl`, in addition to fmt and validate. Every Terraform
+execution root is registered in platform/terraform/validation-inventory.yaml.
+The inventory classifies every tracked Terraform directory. For each root, it
+gives a validation owner, a named toolchain profile, and declared provider
+source addresses. These addresses must agree with the committed lockfile of the
+root.
+
+scripts/terraform/validation_inventory.py validates that inventory. It also
+emits the pull-request CI matrix in .github/workflows/\_quality.yml. For each
+affected root, the matrix runs a credential-free, backendless `terraform init
+-backend=false -lockfile=readonly` plus `terraform validate`. The same
+inventory drives the credential-free `terraform test` contract-test job. That
+job tests every module whose `contract` ships a test, and every root that
+declares an optional `test`.
+
+A root test runs with the toolchain profile of the root and with
+`-lockfile=readonly` against its committed lockfile. A tracked Terraform
+directory that is not classified fails the gate, so a new root cannot merge
+without validation ownership.
 
 ### ADR-004-R3
 
@@ -125,15 +130,18 @@ service condition); Condition `StringEquals` (or `StringLike`) `kms:ViaService =
 separate statements does NOT satisfy IAM evaluation. Additionally, any IAM
 statement granting `kms:Decrypt` on `Resource="*"` (or `["*"]`) must carry a
 `kms:ViaService` condition pinning to some service—unconditioned wildcard
-`kms:Decrypt` is too broad. The check is implemented in
-`scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py` and wired as
-a blocking CI step in `.github/workflows/_quality.yml`. Currently scoped to
-`platform/terraform/modules/provisioner-iam/*.tf` (the shared provisioner
-permission set attached to the EKS provisioner IRSA role); expand the CI
-invocation when a new module starts reading portal Secrets Manager secrets.
-Backstops the silent failure mode resolved by #52 where a fresh Secrets Manager
-CMK rotation left roles without `kms:Decrypt` and secrets injection aborted at
-startup with `AccessDeniedException: Access to KMS is not allowed`.
+`kms:Decrypt` is too broad. Backstops the silent failure mode resolved by #52
+where a fresh Secrets Manager CMK rotation left roles without `kms:Decrypt` and
+secrets injection aborted at startup with `AccessDeniedException: Access to KMS
+is not allowed`.
+
+The Checkov policies CKV_SHIFTER_60 and CKV_SHIFTER_61 in
+`scripts/checkov_policies/shifter_kms_secrets_grant.py` implement the check.
+The blocking `security-iac` job in `.github/workflows/_quality.yml` runs them.
+The policies apply only to `platform/terraform/modules/provisioner-iam`. That
+module is the shared provisioner permission set that is attached to the EKS
+provisioner IRSA role. When a new module starts to read portal Secrets Manager
+secrets, extend the policy scope to that module.
 
 ### ADR-004-R11
 
@@ -174,18 +182,24 @@ active, with native positive/negative and fatal-drift probes in the same
 digest-pinned image. CI invocation parity requires the adapter path. No rule
 skip or soft-fail exception is added.
 
+The `security-iac` job also loads the Shifter custom Checkov policies from
+`scripts/checkov_policies/`. Before the scans, it runs their tests in
+`scripts/tests/checkov_policies/`. A second blocking Checkov scan with the same
+config and policies covers `shifter/engine/provisioner/terraform/`. Since
+#2878, these policies replace the earlier repo-native `scripts/check_tf_*`
+Terraform checkers.
+
 ### ADR-004-R12
 
 First-party AWS RDS DB instances under
 `platform/terraform/modules/portal/rds/main.tf` MUST keep
-`iam_database_authentication_enabled = true` and MUST explicitly set
-`ca_cert_identifier` to a non-empty expression. Checkov covers IAM
+`iam_database_authentication_enabled = true`. They MUST also set
+`ca_cert_identifier` explicitly to a non-empty expression. Checkov covers IAM
 authentication through CKV_AWS_161, but CKV_AWS_211 currently passes when the CA
-attribute is absent; the repo-native
-`scripts/check_tf_rds_security/check_tf_rds_security.py` checker closes that
-gap. The checker is wired as a blocking CI step in
-`.github/workflows/_quality.yml`, and its unittest suite is included in the
-`check_tf_*` checker tests.
+attribute is absent. The Checkov policies CKV_SHIFTER_1 and CKV_SHIFTER_2 in
+`scripts/checkov_policies/shifter_rds_security.py` close that gap. The blocking
+`security-iac` job in `.github/workflows/_quality.yml` runs them and their tests
+in `scripts/tests/checkov_policies/test_rds_security.py`.
 
 ### ADR-004-R13
 
@@ -205,10 +219,12 @@ inspected ALB->target path legitimately needs a CIDR rule; scoping it to the
 ALB-only tier keeps CTFd fenced off Django:8000 / Guacamole:8080 while
 preserving the inspection path. Backstops the #911 NET-2 / #933 segmentation
 regression where the CIDR rule was scoped to `public_subnet_cidrs` and gave CTFd
-direct L4 reach past the ALB/WAF/`/admin` deny. The checker is
-`scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py`,
-wired as a blocking CI step in `.github/workflows/_quality.yml`, with its
-unittest suite included in the `check_tf_*` checker tests.
+direct L4 reach past the ALB/WAF/`/admin` deny.
+
+The checker is
+`scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py`. A
+blocking CI step in `.github/workflows/_quality.yml` runs it. The `Run
+Terraform guard tests` step in the same file runs its unit tests.
 
 ### ADR-004-R14
 
@@ -303,24 +319,23 @@ matching `parameter/shifter/*/range/...` (environment wildcard),
 all-wildcard shapes: a full wildcard `Action = "*"` is treated as granting SSM
 parameter access, and a full wildcard `Resource = "*"` is a violation, so a
 broad statement cannot slip past by omitting the literal `ssm:` action or
-`parameter/shifter` ARN. A correctly range-scoped grant
-`parameter/shifter/<env>/range/${var.range_id}/*` is allowed. The provisioner
-orchestrator role (`aws_iam_role.ecs_task` in
-`platform/terraform/modules/engine-provisioner/iam.tf`) legitimately holds an
-env-scoped `parameter/shifter/${var.environment}/range/*` grant and is NOT a
-range-instance role, so it is not inspected. Range guests do not use their
-instance role for Parameter Store at all: guest setup is brokered by the
-provisioner, and secret-bearing password delivery uses a host-key-pinned SSH
-stdin channel after non-secret SSM bootstrap, so a direct guest-role grant is
-both over-broad and unnecessary. Backstops the cross-tenant credential-access
-exposure resolved by #1178 (the role previously granted SSM Put/Get/Delete on
-`parameter/shifter/*/range/*`, wildcarded across every environment and range)
-and blocks reintroduction. Implemented in
-`scripts/check_tf_iam_ssm_range_scope/check_tf_iam_ssm_range_scope.py`, wired as
-a blocking CI step in `.github/workflows/_quality.yml`, with its unittest suite
-included in the `check_tf_*` checker tests. Currently scoped to
-`platform/terraform/modules/range/vpc/iam.tf`; expand the CI invocation when
-another module defines a range-instance role.
+`parameter/shifter` ARN.
+
+A grant that is bound to one range,
+`parameter/shifter/<env>/range/${var.range_id}/*`, is allowed. The provisioner
+role in `platform/terraform/modules/provisioner-iam/main.tf` holds no Parameter
+Store grant. Guests of the native EC2 backend have no instance profile. The
+provisioner supplies their credentials over the pinned management SSH channel.
+A direct grant on the guest role is thus both over-broad and unnecessary.
+
+This rule backstops the cross-tenant credential-access exposure that #1178
+resolved, and it blocks reintroduction. Before #1178, the role granted SSM
+Put, Get, and Delete on `parameter/shifter/*/range/*`, across every
+environment and range. The Checkov policy CKV_SHIFTER_50 in
+`scripts/checkov_policies/shifter_iam_ssm_range_scope.py` implements the check.
+The blocking `security-iac` job in `.github/workflows/_quality.yml` runs it.
+The policy inspects each `aws_iam_policy` and `aws_iam_role_policy` whose name
+or policy text contains `range_instance`, in all scanned Terraform.
 
 ### ADR-004-R18
 
@@ -330,13 +345,12 @@ below 6 `aws_iam_role_policy_attachment` resources, preserving headroom under
 AWS's hard limit of 10 managed policies per role. A new AWS service surface MUST
 be added by extending one of the existing category policies (`compute`,
 `networking`, `data`, `security`, `management`), not by adding another
-attachment. The cap is enforced by
-`scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py`
-(`OIDC_ATTACHMENT_CAP`), run as a blocking CI guard, with its unittest suite
-included in the `check_tf_*` checker tests. The same checker preserves the
-deploy-role naming seam (`role/shifter-*`), the `iam:AttachRolePolicy`
-`iam:PolicyArn` allowlist, and the `iam_scoped` policy scoping. Consolidation
-moves IAM statements between category policies without broadening scopes or
+attachment. The Checkov policy CKV_SHIFTER_204 in
+`scripts/checkov_policies/shifter_iam_role_naming.py` (`OIDC_ATTACHMENT_CAP`)
+enforces the cap in the blocking `security-iac` job. CKV_SHIFTER_203 in the
+same file keeps the deploy-role naming seam (`role/shifter-*`), the
+`iam:AttachRolePolicy` `iam:PolicyArn` allowlist, and the `iam_scoped` policy
+scope. Consolidation moves IAM statements between category policies without broadening scopes or
 conditions; the migration uses `moved` blocks so existing environments replace
 attachment addresses in place (destroy-before-create) and never exceed 10
 attachments mid-apply. Established by #254 when the role's 10 by-service
@@ -348,15 +362,14 @@ Because the GitHub Actions OIDC deploy role consolidates many AWS services into
 5 category managed policies (ADR-004-R18), each category policy document MUST
 stay under AWS's hard limit of 6,144 characters for a customer-managed policy,
 so a category can be extended with new deploy verbs without the deploy hitting
-`LimitExceeded` at apply time. The limit is enforced by
-`scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py`
-(`OIDC_POLICY_DOC_LIMIT`, `check_github_oidc_policy_doc_size`), run as a
-blocking CI guard, with its unittest suite included in the `check_tf_*` checker
-tests. The checker measures the whitespace-stripped HCL of each `aws_iam_policy`
-block, a conservative over-estimate of the rendered JSON because the
+`LimitExceeded` at apply time. The Checkov policy CKV_SHIFTER_205 in
+`scripts/checkov_policies/shifter_iam_role_naming.py` (`OIDC_POLICY_DOC_LIMIT`)
+enforces the limit in the blocking `security-iac` job. The policy measures the
+whitespace-stripped HCL of each `aws_iam_policy` block. That size is a
+conservative over-estimate of the rendered JSON, because the
 `${...account_id}`/`${...aws_region}` interpolations are longer than the values
-they render to, so a passing check guarantees the rendered document is also
-under the limit. When a category approaches the limit it MUST be compacted or
+they render to. A passing check thus guarantees that the rendered document is
+also under the limit. When a category approaches the limit it MUST be compacted or
 split rather than allowed to overflow. Established by #254 when the by-category
 policies were extended to cover the full platform deploy surface under least
 privilege.
@@ -574,13 +587,16 @@ bundle. The deploy and destroy identities read it, and they create and delete
 only objects under locks/. Deploy principals publish the bundle, and
 destroy-only principals read it. Its usage logs go to the release-evidence
 bucket under one prefix. The Cloud Storage usage-log writer can create objects
-only under that prefix. scripts/check_tf_gcp_wif_trust enforces the closed
-federated and impersonation grants and the no-default anchors. Its resolved-plan
-verifier requires no WIF provider when no federated subject exists (allowing
-plain deletion of legacy WIF pool/provider resources during GitHub-less
-migration), rejects federated lifecycle purposes, and requires the token-creator
-grants to equal the named principals. Native test:
-platform/terraform/gcp/global/cicd-oidc/github_less.tftest.hcl.
+only under that prefix.
+
+The Checkov policies CKV_SHIFTER_400 to CKV_SHIFTER_423 in
+scripts/checkov_policies/shifter_gcp_wif_trust.py enforce the closed federated
+and impersonation grants and the no-default anchors. The resolved-plan
+verifier is scripts/bootstrap/gcp_resolved_plan.py. It requires no WIF
+provider when no federated subject exists, so a GitHub-less migration can
+delete legacy WIF pool and provider resources. It rejects federated lifecycle
+purposes, and it requires the token-creator grants to equal the named
+principals. Native test: platform/terraform/gcp/global/cicd-oidc/github_less.tftest.hcl.
 
 ### ADR-004-R24
 
@@ -621,7 +637,12 @@ exceptions are removed without renewal.
 
 ### ADR-004-R25
 
-Request-owned AWS OpenVPN gateways MUST preserve least-privilege IAM and ELBv2
+\[Retired by #2878: the legacy AWS range module, its per-range VPN gateway and
+`shifter-vpn-*` NLB, and their provisioner IAM grants were removed. The CI role
+permissions boundary now denies IAM on every resource with no resource carve-out.
+The only exception is the reviewed `iam:PassedToService` condition, and
+CKV_SHIFTER_207 enforces that exact condition. No rule replaces the VPN gateway and NLB
+checks.\] Request-owned AWS OpenVPN gateways MUST preserve least-privilege IAM and ELBv2
 delegation across both policy evaluators. The shared CI permissions boundary may
 exclude from `DenyIamEscalation` only the environment-scoped
 `role/shifter-${var.environment}-*-vpn-gateway` and
@@ -711,15 +732,15 @@ The `sonar-scope-declaration` adr_guard check enforces this rule at the `fast` a
 - `.github/workflows/_quality.yml`
 - `scripts/adr_guard/ruff.toml`
 - `scripts/adr_guard/adr_guard.py`
-- `scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py`
-- `scripts/check_tf_rds_security/check_tf_rds_security.py`
-- `scripts/check_tf_iam_ssm_range_scope/check_tf_iam_ssm_range_scope.py`
-- `scripts/check_tf_iam_bedrock_agent_scope/check_tf_iam_bedrock_agent_scope.py`
+- `scripts/terraform/validation_inventory.py`
+- `scripts/checkov_policies/shifter_kms_secrets_grant.py`
+- `scripts/checkov_policies/shifter_rds_security.py`
+- `scripts/checkov_policies/shifter_iam_ssm_range_scope.py`
 - `scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py`
-- `scripts/check_tf_iam_elb_scope/check_tf_iam_elb_scope.py`
-- `scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py`
-- `scripts/check_tf_gcp_wif_trust/check_tf_gcp_wif_trust.py`
-- `scripts/check_tf_runner_network/check_tf_runner_network.py`
+- `scripts/checkov_policies/shifter_iam_role_naming.py`
+- `scripts/checkov_policies/shifter_gcp_wif_trust.py`
+- `scripts/bootstrap/gcp_resolved_plan.py`
+- `scripts/tests/checkov_policies/`
 - `scripts/check_checkov_invocation_parity/check_checkov_invocation_parity.py`
 - `platform/terraform/.checkov.yaml`
 - `docs/architecture/terraform-unused-boundary-3055.md`

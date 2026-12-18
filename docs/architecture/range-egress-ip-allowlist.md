@@ -118,6 +118,15 @@ This is the documented `status-quo` behavior. `enable_network_firewall = false` 
 circuits enforcement; the documented platform contract says this is the
 operator's explicit opt-out from PLAT-220 on AWS.
 
+AWS ranges use the native EC2 backend. It rejects `allowlist` before a launch
+is persisted or dispatched
+(`shifter/shifter_platform/shared/contracts/range_instantiation_policy.py`).
+In each accepted mode, its range route tables have no default route
+(`shifter/engine/provisioner/realization/ec2/network_apply.py`). Range guest
+traffic thus does not reach this firewall. The firewall rules apply to the
+stable VPC subnets that use its private route table. See
+[range-isolation-model.md](range-isolation-model.md).
+
 ## GCP bridge
 
 `platform/terraform/gcp/modules/platform-core/main.tf` enforces the allowlist
@@ -143,6 +152,8 @@ operator-declared CIDRs, deny-all base, status-quo as the documented
 opt-in. The implementation differs (AWS Network Firewall Suricata rules
 vs. GCP VPC firewall egress rules), but the platform contract operators
 program against is the same `settings.range_egress` block.
+On AWS, the native EC2 backend does not admit `allowlist` ranges (see
+[AWS bridge](#aws-bridge)).
 
 ## Out of scope
 
