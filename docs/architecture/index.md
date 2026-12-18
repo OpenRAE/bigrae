@@ -49,6 +49,11 @@ records P01 schema, capability, release, and security boundaries before implemen
 The [platform foundation preflight (#3094)](on-prem-platform-foundation-preflight-3094.md)
 records host ownership, encryption, system privileges, and network enforcement boundaries for P02.
 
+The [OpenBao preflight (#3096)](on-prem-openbao-preflight-3096.md)
+records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting validation boundaries for P04.
+The [OpenBao and certificate explanation](on-prem-openbao-services.md)
+defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)

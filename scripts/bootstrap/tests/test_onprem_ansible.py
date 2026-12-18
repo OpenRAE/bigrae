@@ -73,3 +73,41 @@ def test_rke2_unit_drop_in_directory_exists_before_files_are_installed():
     assert names.index("Create private foundation configuration directories") < names.index(
         "Install private host and RKE2 configuration"
     )
+
+
+def test_openbao_ansible_playbook_syntax_and_nonroot_directory_custody(tmp_path):
+    import yaml
+
+    source = Path(__file__).resolve().parents[1] / "onprem"
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({"platform": {"hosts": {"platform-1": {"ansible_connection": "local"}}}}))
+    result = subprocess.run(
+        ["ansible-playbook", "--syntax-check", "-i", str(inventory), str(source / "openbao.yaml")],
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "ANSIBLE_CONFIG": str(source / "ansible.cfg"),
+            "ANSIBLE_ROLES_PATH": str(source / "roles"),
+            "ANSIBLE_COLLECTIONS_PATH": str(tmp_path / "collections"),
+            "ANSIBLE_LOCAL_TEMP": str(tmp_path / "ansible-tmp"),
+        },
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    tasks = yaml.safe_load((source / "roles/openbao_host/tasks/main.yaml").read_text())
+    names = [item["name"] for item in tasks]
+    assert names.index("Refuse foreign host UID 64320 assignment") < names.index(
+        "Reserve dedicated locked host UID 64320 for OpenBao storage"
+    )
+    assert names.index("Refuse foreign host GID 64320 assignment") < names.index(
+        "Reserve dedicated host GID 64320 for OpenBao storage"
+    )
+    dirs = next(item for item in tasks if item["name"] == "Create private non-root OpenBao Raft and audit directories")
+    assert dirs["ansible.builtin.file"]["owner"] == "64320"
+    assert dirs["ansible.builtin.file"]["group"] == "64320"
+    assert dirs["ansible.builtin.file"]["mode"] == "0700"
+    assert dirs["ansible.builtin.file"]["follow"] is False

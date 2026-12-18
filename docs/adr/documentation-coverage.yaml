@@ -386,6 +386,23 @@
         "scripts/bootstrap/onprem_*.py",
         "scripts/bootstrap/onprem/**"
       ]
+    },
+    {
+      "id": "dedicated-openbao-services",
+      "title": "Dedicated OpenBao and internal certificate services",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-openbao.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-openbao-services.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_openbao*.py",
+        "scripts/bootstrap/verified-deploy.sh",
+        "scripts/bootstrap/onprem/openbao.yaml",
+        "scripts/bootstrap/onprem/roles/openbao_host/**"
+      ]
     }
   ]
 }
