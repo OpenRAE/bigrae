@@ -284,6 +284,7 @@ def _apply_journal_binding_transition(
     storage_predecessors: set[str],
     openbao_predecessors: Sequence[str],
 ) -> None:
+    """Rebind or transition an existing foundation journal when authorized by predecessor bindings."""
     current = state.value["binding"]
     if current == binding:
         return
@@ -296,6 +297,17 @@ def _apply_journal_binding_transition(
     raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
 
 
+def _normalize_predecessor_bindings(
+    predecessor_binding: str | set[str] | frozenset[str] | None,
+) -> set[str]:
+    """Normalize optional single or set predecessor bindings into a mutable set."""
+    if isinstance(predecessor_binding, str):
+        return {predecessor_binding}
+    if predecessor_binding is not None:
+        return set(predecessor_binding)
+    return set()
+
+
 @contextmanager
 def foundation_state(
     root: Path,
@@ -305,13 +317,7 @@ def foundation_state(
     allowed_predecessor_bindings: Sequence[str] = (),
 ) -> Iterator[FoundationState]:
     """Never unlink the lock inode or repair permissions on untrusted custody."""
-    allowed_predecessors = (
-        {predecessor_binding}
-        if isinstance(predecessor_binding, str)
-        else set(predecessor_binding)
-        if predecessor_binding is not None
-        else set()
-    )
+    allowed_predecessors = _normalize_predecessor_bindings(predecessor_binding)
     descriptor = None
     try:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)

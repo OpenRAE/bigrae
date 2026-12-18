@@ -107,6 +107,50 @@ def _clean_children(nodes: list[Node]) -> list[Node]:
     return nodes
 
 
+_CRYPTO_LUKS = "crypto_LUKS"
+
+
+def _is_raw_disk_luks(disk: Node) -> bool:
+    """Check whether a whole disk carries a direct LUKS header."""
+    if disk.get("fstype") == _CRYPTO_LUKS:
+        return True
+    signatures = disk.get("signatures") or []
+    return any(isinstance(sig, dict) and sig.get("type") == _CRYPTO_LUKS for sig in signatures)
+
+
+def _ceph_lvm_child(disk: Node) -> Node | None:
+    """Return the single Ceph LVM logical volume child when present on a whole disk."""
+    children = disk.get("children", [])
+    if disk.get("fstype") != "LVM2_member" or len(children) != 1:
+        return None
+    child = children[0]
+    if child.get("type") == "lvm" and str(child.get("name", "")).startswith("ceph--"):
+        return child
+    return None
+
+
+def _populate_disk_luks_uuid(disk: Node) -> None:
+    """Populate luks_uuid when a whole disk or its Ceph LVM child holds a LUKS header."""
+    if disk["type"] != "disk":
+        return
+    if _is_raw_disk_luks(disk):
+        disk["luks_uuid"] = command("cryptsetup", "luksUUID", "--", "/dev/" + disk["name"]).strip()
+        return
+    lvm_node = _ceph_lvm_child(disk)
+    if lvm_node is None:
+        return
+    lvm_path = "/dev/mapper/" + str(lvm_node["name"])
+    is_lv_luks = subprocess.run(  # nosec B603
+        ("cryptsetup", "isLuks", "--", lvm_path),
+        check=False,
+        capture_output=True,
+        timeout=15,
+    )
+    if is_lv_luks.returncode == 0:
+        lvm_node["fstype"] = _CRYPTO_LUKS
+        disk["luks_uuid"] = command("cryptsetup", "luksUUID", "--", lvm_path).strip()
+
+
 def disk_inventory() -> list[Node]:
     """Only whole disks carry readable signatures; an empty optical drive has no medium."""
     disks = json.loads(command("lsblk", "--json", "--output", "NAME,TYPE,SERIAL,FSTYPE,MOUNTPOINTS"))["blockdevices"]
@@ -118,30 +162,7 @@ def disk_inventory() -> list[Node]:
             if disk["type"] == "disk"
             else None
         )
-        is_luks = disk["type"] == "disk" and (
-            disk.get("fstype") == "crypto_LUKS"
-            or any(isinstance(sig, dict) and sig.get("type") == "crypto_LUKS" for sig in (disk["signatures"] or []))
-        )
-        if is_luks:
-            disk["luks_uuid"] = command("cryptsetup", "luksUUID", "--", "/dev/" + disk["name"]).strip()
-        elif (
-            disk["type"] == "disk"
-            and disk.get("fstype") == "LVM2_member"
-            and len(disk["children"]) == 1
-            and disk["children"][0].get("type") == "lvm"
-            and str(disk["children"][0].get("name", "")).startswith("ceph--")
-        ):
-            lvm_node = disk["children"][0]
-            lvm_path = "/dev/mapper/" + str(lvm_node["name"])
-            is_lv_luks = subprocess.run(  # nosec B603
-                ("cryptsetup", "isLuks", "--", lvm_path),
-                check=False,
-                capture_output=True,
-                timeout=15,
-            )
-            if is_lv_luks.returncode == 0:
-                lvm_node["fstype"] = "crypto_LUKS"
-                disk["luks_uuid"] = command("cryptsetup", "luksUUID", "--", lvm_path).strip()
+        _populate_disk_luks_uuid(disk)
     return disks
 
 

@@ -26,6 +26,8 @@ from onprem_storage_tls import INTERNAL_RGW_SERVICE, OBJECT_STORE_NAME, STORAGE_
 from onprem_types import JsonObject
 
 _DEGRADED_PG_TOKENS = ("degraded", "undersized", "incomplete", "down", "peering", "stale", "unknown")
+_NS_NAME_LABEL = "kubernetes.io/metadata.name"
+_NETPOL_API_VERSION = "networking.k8s.io/v1"
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,61 @@ class StorageHealthObservation:
     rgw_https_ready: bool
 
 
+def _mapping_field(source: Mapping[str, object], key: str) -> Mapping[str, object]:
+    """Return a nested dict field when present, or an empty mapping."""
+    value = source.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _pgs_are_degraded(pgmap: Mapping[str, object]) -> bool:
+    """Return True when placement groups are absent or any PG carries a degraded state token."""
+    pgs_by_state = pgmap.get("pgs_by_state")
+    if not isinstance(pgs_by_state, list) or not pgs_by_state:
+        return True
+    return any(
+        isinstance(item, dict)
+        and any(token in str(item.get("state_name", "")).lower() for token in _DEGRADED_PG_TOKENS)
+        for item in pgs_by_state
+    )
+
+
+def _pool_flag_tokens(osd_dump: Mapping[str, object]) -> set[str]:
+    """Collect comma-separated flag names across all reported Ceph pools."""
+    pools = osd_dump.get("pools")
+    if not isinstance(pools, list):
+        return set()
+    return {
+        token
+        for pool in pools
+        if isinstance(pool, dict)
+        for token in str(pool.get("flags_names", "")).split(",")
+        if token
+    }
+
+
+def _full_capacity_states(
+    osdmap: Mapping[str, object],
+    osd_dump: Mapping[str, object],
+    checks: Mapping[str, object],
+) -> tuple[bool, bool, bool]:
+    """Evaluate nearfull, backfillfull, and full capacity flags across osdmap, pools, and health checks."""
+    flags = set(str(osd_dump.get("flags", "")).split(","))
+    pool_flags = _pool_flag_tokens(osd_dump)
+    nearfull = (
+        bool(osdmap.get("nearfull"))
+        or bool(flags & {"nearfull"})
+        or bool(set(checks) & {"OSD_NEARFULL", "POOL_NEAR_FULL"})
+    )
+    backfillfull = "backfillfull" in flags or "OSD_BACKFILLFULL" in checks
+    full = (
+        bool(osdmap.get("full"))
+        or "full" in flags
+        or "full" in pool_flags
+        or bool(set(checks) & {"OSD_FULL", "POOL_FULL"})
+    )
+    return nearfull, backfillfull, full
+
+
 def parse_storage_health(
     ceph_status: Mapping[str, object],
     osd_dump: Mapping[str, object],
@@ -52,53 +109,27 @@ def parse_storage_health(
     host_separated: bool,
 ) -> StorageHealthObservation:
     """Summarize Ceph quorum, OSD redundancy, and full ratios without leaking secrets or raw logs."""
-    health = ceph_status.get("health")
-    health_status = str(health.get("status", "UNKNOWN")) if isinstance(health, dict) else "UNKNOWN"
+    health = _mapping_field(ceph_status, "health")
+    health_status = str(health.get("status", "UNKNOWN")) if health else "UNKNOWN"
     quorum = ceph_status.get("quorum_names")
     quorum_count = len(quorum) if isinstance(quorum, list) else 0
-    osdmap = ceph_status.get("osdmap") if isinstance(ceph_status.get("osdmap"), dict) else {}
+    osdmap = _mapping_field(ceph_status, "osdmap")
     total_osds = int(osdmap.get("num_osds", 0))  # type: ignore[arg-type]
-    up_osds = int(osdmap.get("num_up_osds", 0))  # type: ignore[arg-type]
-    in_osds = int(osdmap.get("num_in_osds", 0))  # type: ignore[arg-type]
-    active_osds = min(up_osds, in_osds)
-    pgmap = ceph_status.get("pgmap") if isinstance(ceph_status.get("pgmap"), dict) else {}
-    pgs_by_state = pgmap.get("pgs_by_state") if isinstance(pgmap.get("pgs_by_state"), list) else []
-    pg_degraded = not pgs_by_state or any(
-        isinstance(item, dict)
-        and any(token in str(item.get("state_name", "")).lower() for token in _DEGRADED_PG_TOKENS)
-        for item in pgs_by_state
-    )
-    degraded = quorum_count < 3 or total_osds < 3 or active_osds < 3 or not host_separated or pg_degraded
-    checks = health.get("checks", {}) if isinstance(health, dict) and isinstance(health.get("checks"), dict) else {}
-    flags = set(str(osd_dump.get("flags", "")).split(","))
-    pool_flags = {
-        token
-        for pool in osd_dump.get("pools", [])
-        if isinstance(pool, dict)
-        for token in str(pool.get("flags_names", "")).split(",")
-        if token
-    }
+    active_osds = min(int(osdmap.get("num_up_osds", 0)), int(osdmap.get("num_in_osds", 0)))  # type: ignore[arg-type]
+    pg_degraded = _pgs_are_degraded(_mapping_field(ceph_status, "pgmap"))
+    counts_ready = min(quorum_count, total_osds, active_osds) >= 3 and host_separated
+    checks = _mapping_field(health, "checks")
+    nearfull, backfillfull, full = _full_capacity_states(osdmap, osd_dump, checks)
     return StorageHealthObservation(
         fsid=str(ceph_status.get("fsid", "")).strip().lower(),
         health_status=health_status,
         quorum_count=quorum_count,
         active_osds=active_osds,
         total_osds=total_osds,
-        degraded_redundancy=degraded,
-        nearfull=(
-            bool(osdmap.get("nearfull"))
-            or "nearfull" in flags
-            or "OSD_NEARFULL" in checks
-            or "POOL_NEAR_FULL" in checks
-        ),
-        backfillfull="backfillfull" in flags or "OSD_BACKFILLFULL" in checks,
-        full=(
-            bool(osdmap.get("full"))
-            or "full" in flags
-            or "full" in pool_flags
-            or "OSD_FULL" in checks
-            or "POOL_FULL" in checks
-        ),
+        degraded_redundancy=not counts_ready or pg_degraded,
+        nearfull=nearfull,
+        backfillfull=backfillfull,
+        full=full,
         rgw_https_ready=rgw_https_ready,
     )
 
@@ -141,25 +172,62 @@ def ceph_exec(access: HostAccess, *ceph_args: str) -> str:
     raise DeploymentInputError("no ready Rook operator Pod is available for storage verification")
 
 
+def _is_up_osd_node(node: object) -> bool:
+    """Return True when a CRUSH tree node represents an active up OSD."""
+    return isinstance(node, dict) and node.get("type") == "osd" and node.get("status") == "up"
+
+
+def _single_up_osd_for_host(item: Mapping[str, object], by_id: Mapping[object, JsonObject]) -> int | None:
+    """Return the single active OSD identifier under one CRUSH host bucket, or None."""
+    children = item.get("children", [])
+    if not isinstance(children, list):
+        return None
+    up_osds = [int(by_id[cid]["id"]) for cid in children if cid in by_id and _is_up_osd_node(by_id[cid])]
+    return up_osds[0] if len(up_osds) == 1 else None
+
+
 def _host_separated_osd_map(osd_tree: Mapping[str, object], expected_hosts: set[str]) -> dict[str, int]:
     """Verify each declared platform host owns exactly one active OSD in the CRUSH tree."""
     nodes = osd_tree.get("nodes")
     if not isinstance(nodes, list):
         return {}
-    by_id = {item["id"]: item for item in nodes if isinstance(item, dict) and "id" in item}
+    by_id: dict[object, JsonObject] = {item["id"]: item for item in nodes if isinstance(item, dict) and "id" in item}
     mapping: dict[str, int] = {}
-    for item in nodes:
-        if not isinstance(item, dict) or item.get("type") != "host" or item.get("name") not in expected_hosts:
+    for item in by_id.values():
+        if item.get("type") != "host" or item.get("name") not in expected_hosts:
             continue
-        children = [by_id.get(cid) for cid in item.get("children", []) if cid in by_id]
-        up_osds = [
-            int(child["id"])
-            for child in children
-            if isinstance(child, dict) and child.get("type") == "osd" and child.get("status") == "up"
-        ]
-        if len(up_osds) == 1:
-            mapping[str(item["name"])] = up_osds[0]
+        osd_id = _single_up_osd_for_host(item, by_id)
+        if osd_id is not None:
+            mapping[str(item["name"])] = osd_id
     return mapping if set(mapping) == expected_hosts else {}
+
+
+def _verify_pool_replication_and_quotas(
+    osd_dump: Mapping[str, object],
+    *,
+    block_quota_gib: int,
+    object_quota_gib: int,
+) -> None:
+    """Require size=3, min_size=2, and declared byte quotas on Ceph block and RGW pools."""
+    pools = {
+        str(pool["pool_name"]): pool
+        for pool in osd_dump.get("pools", [])  # type: ignore[union-attr]
+        if isinstance(pool, dict) and "pool_name" in pool
+    }
+    required_pools = (
+        BLOCK_POOL_NAME,
+        f"{OBJECT_STORE_NAME}.rgw.buckets.data",
+        f"{OBJECT_STORE_NAME}.rgw.buckets.index",
+        f"{OBJECT_STORE_NAME}.rgw.meta",
+    )
+    for name in required_pools:
+        pool = pools.get(name)
+        if pool is None or pool.get("size") != 3 or pool.get("min_size") != 2:
+            raise DeploymentInputError("Ceph pool replication does not enforce size 3 and min_size 2")
+    if pools[BLOCK_POOL_NAME].get("quota_max_bytes") != block_quota_gib * 1024**3:
+        raise DeploymentInputError("Ceph block pool byte quota readback did not match declared settings")
+    if pools[f"{OBJECT_STORE_NAME}.rgw.buckets.data"].get("quota_max_bytes") != object_quota_gib * 1024**3:
+        raise DeploymentInputError("Ceph RGW data pool byte quota readback did not match declared settings")
 
 
 def configure_and_verify_replication_and_quotas(
@@ -186,29 +254,21 @@ def configure_and_verify_replication_and_quotas(
     else:
         raise DeploymentInputError("Ceph cluster did not reach three-host healthy quorum and placement")
 
-    pools = {
-        str(pool["pool_name"]): pool
-        for pool in osd_dump.get("pools", [])
-        if isinstance(pool, dict) and "pool_name" in pool
-    }
-    required_pools = [
-        BLOCK_POOL_NAME,
-        f"{OBJECT_STORE_NAME}.rgw.buckets.data",
-        f"{OBJECT_STORE_NAME}.rgw.buckets.index",
-        f"{OBJECT_STORE_NAME}.rgw.meta",
-    ]
-    for name in required_pools:
-        pool = pools.get(name)
-        if pool is None or pool.get("size") != 3 or pool.get("min_size") != 2:
-            raise DeploymentInputError("Ceph pool replication does not enforce size 3 and min_size 2")
-    if pools[BLOCK_POOL_NAME].get("quota_max_bytes") != storage_cfg.block_pool_quota_gib * 1024**3:
-        raise DeploymentInputError("Ceph block pool byte quota readback did not match declared settings")
-    if (
-        pools[f"{OBJECT_STORE_NAME}.rgw.buckets.data"].get("quota_max_bytes")
-        != storage_cfg.object_pool_quota_gib * 1024**3
-    ):
-        raise DeploymentInputError("Ceph RGW data pool byte quota readback did not match declared settings")
+    _verify_pool_replication_and_quotas(
+        osd_dump,
+        block_quota_gib=storage_cfg.block_pool_quota_gib,
+        object_quota_gib=storage_cfg.object_pool_quota_gib,
+    )
     return obs, host_osds
+
+
+def _observe_active_host_luks_uuid(host_access: HostAccess, observer_script: str, serial: str) -> str:
+    """Verify active LUKS dm-crypt OSD backing on one host's reserved data disk and return its UUID."""
+    observed = json.loads(host_access.run(["python3", "-"], input_text=observer_script).stdout)
+    disks = [d for d in observed.get("disks", []) if isinstance(d, dict) and d.get("serial") == serial]
+    if len(disks) != 1 or not is_ceph_luks_osd_disk(disks[0], require_active=True):
+        raise DeploymentInputError("platform host data disk lacks active LUKS dm-crypt OSD backing")
+    return str(disks[0]["luks_uuid"])
 
 
 def retain_and_verify_osd_encryption(
@@ -229,12 +289,7 @@ def retain_and_verify_osd_encryption(
     }
     keys: dict[str, str] = {}
     for host in sorted(settings.inventory.platform_hosts, key=lambda item: item.name):
-        observed = json.loads(access[host.name].run(["python3", "-"], input_text=observer).stdout)
-        disks = [
-            d for d in observed.get("disks", []) if isinstance(d, dict) and d.get("serial") == host.data_disk_serial
-        ]
-        if len(disks) != 1 or not is_ceph_luks_osd_disk(disks[0], require_active=True):
-            raise DeploymentInputError("platform host data disk lacks active LUKS dm-crypt OSD backing")
+        luks_uuid = _observe_active_host_luks_uuid(access[host.name], observer, host.data_disk_serial)
         osd_id = host_osds[host.name]
         osd_fsid = osd_uuids.get(osd_id, "")
         if not osd_fsid:
@@ -246,7 +301,7 @@ def retain_and_verify_osd_encryption(
             host.name,
             hardware_id=host.hardware_id,
             data_disk_serial=host.data_disk_serial,
-            luks_uuid=str(disks[0]["luks_uuid"]),
+            luks_uuid=luks_uuid,
             osd_id=osd_id,
             osd_fsid=osd_fsid,
         )
@@ -401,6 +456,7 @@ print("rgw-ok")
 
 
 def _read_user_credentials(access: HostAccess, duty: str) -> tuple[str, str]:
+    """Wait for Rook to publish one scoped RGW user Secret and decode its S3 key pair."""
     secret_name = f"rook-ceph-object-user-{OBJECT_STORE_NAME}-dedicated-bucket-{duty}"
     for _ in range(60):
         res = access.kubectl("get", "secret", secret_name, "-n", STORAGE_NAMESPACE, "-o", "json", check=False)
@@ -415,6 +471,7 @@ def _read_user_credentials(access: HostAccess, duty: str) -> tuple[str, str]:
 
 
 def _self_signed_wrong_ca_pem() -> str:
+    """Generate a throwaway untrusted CA certificate to prove RGW TLS chain validation fails closed."""
     import datetime as dt
 
     from cryptography import x509
@@ -437,6 +494,33 @@ def _self_signed_wrong_ca_pem() -> str:
         .sign(key, hashes.SHA256())
     )
     return cert.public_bytes(serialization.Encoding.PEM).decode("utf-8")
+
+
+def _apply_and_verify_rgw_bucket_quotas(access: HostAccess, buckets: object) -> None:
+    """Configure per-bucket RGW byte and object quotas and verify enabled readback."""
+    for bucket in buckets:  # type: ignore[attr-defined]
+        max_bytes = str(bucket.max_size_gib * 1024**3)
+        max_objs = str(bucket.max_objects)
+        bucket_arg = f"--bucket={bucket.name}"
+        ceph_exec(
+            access,
+            "radosgw-admin",
+            "quota",
+            "set",
+            "--quota-scope=bucket",
+            bucket_arg,
+            f"--max-size={max_bytes}",
+            f"--max-objects={max_objs}",
+        )
+        ceph_exec(access, "radosgw-admin", "quota", "enable", "--quota-scope=bucket", bucket_arg)
+        stats = json.loads(ceph_exec(access, "radosgw-admin", "bucket", "stats", bucket_arg))
+        quota = stats.get("bucket_quota", {})
+        if (
+            quota.get("enabled") is not True
+            or int(quota.get("max_size", -1)) != bucket.max_size_gib * 1024**3
+            or int(quota.get("max_objects", -1)) != bucket.max_objects
+        ):
+            raise DeploymentInputError("RGW per-bucket quota readback did not match declared settings")
 
 
 def provision_and_verify_scoped_buckets(
@@ -466,7 +550,7 @@ def provision_and_verify_scoped_buckets(
     ns_obj = namespace(ns_name)
     ns_obj["metadata"]["labels"][RGW_CONSUMER_LABEL] = "true"
     allow_egress: JsonObject = {
-        "apiVersion": "networking.k8s.io/v1",
+        "apiVersion": _NETPOL_API_VERSION,
         "kind": "NetworkPolicy",
         "metadata": {"name": "allow-rgw-probe-egress", "namespace": ns_name},
         "spec": {
@@ -474,13 +558,13 @@ def provision_and_verify_scoped_buckets(
             "policyTypes": ["Egress"],
             "egress": [
                 {
-                    "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}],
+                    "to": [{"namespaceSelector": {"matchLabels": {_NS_NAME_LABEL: "kube-system"}}}],
                     "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
                 },
                 {
                     "to": [
                         {
-                            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": STORAGE_NAMESPACE}},
+                            "namespaceSelector": {"matchLabels": {_NS_NAME_LABEL: STORAGE_NAMESPACE}},
                             "podSelector": {"matchLabels": {"app": "rook-ceph-rgw"}},
                         },
                         {"ipBlock": {"cidr": str(settings.network.service_cidr)}},
@@ -519,28 +603,61 @@ def provision_and_verify_scoped_buckets(
     finally:
         access.kubectl("delete", "namespace", ns_name, "--wait=true", "--timeout=120s")
 
-    for bucket in storage_cfg.buckets:
-        max_bytes = str(bucket.max_size_gib * 1024**3)
-        max_objs = str(bucket.max_objects)
-        ceph_exec(
-            access,
-            "radosgw-admin",
-            "quota",
-            "set",
-            "--quota-scope=bucket",
-            f"--bucket={bucket.name}",
-            f"--max-size={max_bytes}",
-            f"--max-objects={max_objs}",
+    _apply_and_verify_rgw_bucket_quotas(access, storage_cfg.buckets)
+
+
+def _verify_unlabeled_rgw_network_denial(
+    access: HostAccess,
+    settings: OnpremSettings,
+    probe_image: str,
+) -> None:
+    """Prove that an unlabeled namespace cannot reach RGW TCP 8443 across allow-rgw-consumers."""
+    unlabeled_ns = "bigrae-rgw-deny-" + uuid.uuid4().hex[:10]
+    egress_only: JsonObject = {
+        "apiVersion": _NETPOL_API_VERSION,
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "allow-egress-attempt", "namespace": unlabeled_ns},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Egress"],
+            "egress": [
+                {
+                    "to": [{"namespaceSelector": {"matchLabels": {_NS_NAME_LABEL: "kube-system"}}}],
+                    "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
+                },
+                {
+                    "to": [
+                        {"namespaceSelector": {"matchLabels": {_NS_NAME_LABEL: STORAGE_NAMESPACE}}},
+                        {"ipBlock": {"cidr": str(settings.network.service_cidr)}},
+                    ],
+                    "ports": [{"protocol": "TCP", "port": 8443}],
+                },
+            ],
+        },
+    }
+    apply(access, [namespace(unlabeled_ns), default_deny(unlabeled_ns), egress_only])
+    try:
+        denied_client = copy.deepcopy(restricted_pod("unlabeled-client", unlabeled_ns, probe_image))
+        apply(access, [denied_client])
+        access.kubectl("wait", "pod/unlabeled-client", "-n", unlabeled_ns, "--for=condition=Ready", "--timeout=180s")
+        attempt = access.kubectl(
+            "exec",
+            "-n",
+            unlabeled_ns,
+            "unlabeled-client",
+            "--",
+            "/bin/nc",
+            "-z",
+            "-w",
+            "3",
+            INTERNAL_RGW_SERVICE,
+            "8443",
+            check=False,
         )
-        ceph_exec(access, "radosgw-admin", "quota", "enable", "--quota-scope=bucket", f"--bucket={bucket.name}")
-        stats = json.loads(ceph_exec(access, "radosgw-admin", "bucket", "stats", f"--bucket={bucket.name}"))
-        quota = stats.get("bucket_quota", {})
-        if (
-            quota.get("enabled") is not True
-            or int(quota.get("max_size", -1)) != bucket.max_size_gib * 1024**3
-            or int(quota.get("max_objects", -1)) != bucket.max_objects
-        ):
-            raise DeploymentInputError("RGW per-bucket quota readback did not match declared settings")
+        if attempt.returncode == 0:
+            raise DeploymentInputError("unlabeled namespace reached RGW HTTPS across the storage NetworkPolicy")
+    finally:
+        access.kubectl("delete", "namespace", unlabeled_ns, "--wait=true", "--timeout=120s")
 
 
 def verify_storage_admission_and_network(
@@ -601,50 +718,4 @@ def verify_storage_admission_and_network(
         if can_i.stdout.strip() != "no":
             raise DeploymentInputError("an application identity can read or mutate the storage boundary")
 
-    # Unlabeled namespace must be blocked by allow-rgw-consumers NetworkPolicy on TCP 8443.
-    unlabeled_ns = "bigrae-rgw-deny-" + uuid.uuid4().hex[:10]
-    egress_only: JsonObject = {
-        "apiVersion": "networking.k8s.io/v1",
-        "kind": "NetworkPolicy",
-        "metadata": {"name": "allow-egress-attempt", "namespace": unlabeled_ns},
-        "spec": {
-            "podSelector": {},
-            "policyTypes": ["Egress"],
-            "egress": [
-                {
-                    "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}],
-                    "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
-                },
-                {
-                    "to": [
-                        {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": STORAGE_NAMESPACE}}},
-                        {"ipBlock": {"cidr": str(settings.network.service_cidr)}},
-                    ],
-                    "ports": [{"protocol": "TCP", "port": 8443}],
-                },
-            ],
-        },
-    }
-    apply(access, [namespace(unlabeled_ns), default_deny(unlabeled_ns), egress_only])
-    try:
-        denied_client = copy.deepcopy(restricted_pod("unlabeled-client", unlabeled_ns, probe_image))
-        apply(access, [denied_client])
-        access.kubectl("wait", "pod/unlabeled-client", "-n", unlabeled_ns, "--for=condition=Ready", "--timeout=180s")
-        attempt = access.kubectl(
-            "exec",
-            "-n",
-            unlabeled_ns,
-            "unlabeled-client",
-            "--",
-            "/bin/nc",
-            "-z",
-            "-w",
-            "3",
-            INTERNAL_RGW_SERVICE,
-            "8443",
-            check=False,
-        )
-        if attempt.returncode == 0:
-            raise DeploymentInputError("unlabeled namespace reached RGW HTTPS across the storage NetworkPolicy")
-    finally:
-        access.kubectl("delete", "namespace", unlabeled_ns, "--wait=true", "--timeout=120s")
+    _verify_unlabeled_rgw_network_denial(access, settings, probe_image)

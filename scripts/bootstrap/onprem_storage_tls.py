@@ -19,6 +19,7 @@ INTERNAL_RGW_FQDN = f"{INTERNAL_RGW_SERVICE}.cluster.local"
 
 
 def _verify_public_key_strength(cert: x509.Certificate) -> None:
+    """Require RSA (>=2048-bit) or ECDSA public keys on every certificate in the chain."""
     public_key = cert.public_key()
     if isinstance(public_key, rsa.RSAPublicKey):
         if public_key.key_size < 2048:
@@ -28,6 +29,7 @@ def _verify_public_key_strength(cert: x509.Certificate) -> None:
 
 
 def _is_ca(cert: x509.Certificate, now: datetime.datetime) -> bool:
+    """Return True when cert is currently valid and carries BasicConstraints(ca=True)."""
     if not (cert.not_valid_before_utc <= now <= cert.not_valid_after_utc):
         return False
     try:
@@ -38,6 +40,7 @@ def _is_ca(cert: x509.Certificate, now: datetime.datetime) -> bool:
 
 
 def _verify_end_entity_leaf_extensions(leaf: x509.Certificate) -> None:
+    """Require BasicConstraints(ca=False) and non-CA server KeyUsage flags on the leaf certificate."""
     try:
         basic = leaf.extensions.get_extension_for_class(x509.BasicConstraints).value
     except x509.ExtensionNotFound:
@@ -54,6 +57,7 @@ def _verify_end_entity_leaf_extensions(leaf: x509.Certificate) -> None:
 
 
 def _verify_private_key_matches_leaf(leaf: x509.Certificate, private_key: object) -> None:
+    """Verify private key algorithm/size and exact public-key match with the leaf certificate."""
     if isinstance(private_key, rsa.RSAPrivateKey):
         if private_key.key_size < 2048:
             raise DeploymentInputError("RGW RSA private key must be at least 2048 bits")
@@ -77,6 +81,7 @@ def _verify_leaf_sans_and_chain(
     rgw_hostname: str,
     now: datetime.datetime,
 ) -> None:
+    """Verify serverAuth EKU, external/internal RGW DNS SANs, and X.509 trust path against roots."""
     try:
         eku = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
         sans = set(

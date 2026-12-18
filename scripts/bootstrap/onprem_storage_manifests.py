@@ -19,6 +19,9 @@ BLOCK_STORAGE_CLASS = "dedicated-ceph-block"
 RGW_TLS_SECRET = f"rook-ceph-rgw-{OBJECT_STORE_NAME}-tls"
 RGW_CA_SECRET = f"rook-ceph-rgw-{OBJECT_STORE_NAME}-ca"
 RGW_CONSUMER_LABEL = "bigrae.io/rgw-consumer"
+_CEPH_API_VERSION = "ceph.rook.io/v1"
+_NETPOL_API_VERSION = "networking.k8s.io/v1"
+_RGW_APP_NAME = "rook-ceph-rgw"
 
 
 def rook_operator_values(configuration: JsonObject) -> JsonObject:
@@ -68,6 +71,7 @@ def rgw_tls_secrets(ca_pem: str, cert_pem: str, key_pem: str) -> list[JsonObject
 
 
 def _replicated_pool_spec(*, max_bytes: int | None = None) -> JsonObject:
+    """Build Rook's canonical 3-replica host-separated pool specification."""
     spec: JsonObject = {
         "application": "",
         "erasureCoded": {"codingChunks": 0, "dataChunks": 0},
@@ -84,24 +88,10 @@ def _replicated_pool_spec(*, max_bytes: int | None = None) -> JsonObject:
     return spec
 
 
-def storage_cr_objects(
-    settings: OnpremSettings,
-    *,
-    ceph_image: str,
-    host_devices: Mapping[str, str],
-) -> list[JsonObject]:
-    """Build closed CephCluster, CephBlockPool, Retain StorageClass, CephObjectStore, and user CRs."""
-    if settings.storage is None or _IMAGE.fullmatch(ceph_image) is None:
-        raise DeploymentInputError(
-            "storage manifest generation requires typed storage settings and a pinned Ceph image"
-        )
-    hosts = sorted(settings.inventory.platform_hosts, key=lambda item: item.name)
-    if set(host_devices) != {host.name for host in hosts} or any(not host_devices[host.name] for host in hosts):
-        raise DeploymentInputError("every platform host requires one verified reserved block device path")
-
-    storage_cfg = settings.storage
-    cluster: JsonObject = {
-        "apiVersion": "ceph.rook.io/v1",
+def _ceph_cluster_cr(ceph_image: str, host_names: list[str], host_devices: Mapping[str, str]) -> JsonObject:
+    """Render the Go-canonical CephCluster custom resource with encrypted msgr2 and explicit disks."""
+    return {
+        "apiVersion": _CEPH_API_VERSION,
         "kind": "CephCluster",
         "metadata": {"name": "rook-ceph", "namespace": STORAGE_NAMESPACE},
         "spec": {
@@ -131,16 +121,72 @@ def storage_cr_objects(
                 "flappingRestartIntervalHours": 0,
                 "migration": {},
                 "nodes": [
-                    {"name": host.name, "devices": [{"name": host_devices[host.name]}], "resources": {}}
-                    for host in hosts
+                    {"name": name, "devices": [{"name": host_devices[name]}], "resources": {}} for name in host_names
                 ],
                 "store": {},
                 "useAllDevices": False,
             },
         },
     }
+
+
+def _ceph_object_store_cr(object_pool_quota_gib: int) -> JsonObject:
+    """Render the Go-canonical CephObjectStore custom resource with HTTPS-only RGW and anti-affinity."""
+    return {
+        "apiVersion": _CEPH_API_VERSION,
+        "kind": "CephObjectStore",
+        "metadata": {"name": OBJECT_STORE_NAME, "namespace": STORAGE_NAMESPACE},
+        "spec": {
+            "auth": {},
+            "preservePoolsOnDelete": True,
+            "metadataPool": _replicated_pool_spec(),
+            "dataPool": _replicated_pool_spec(max_bytes=object_pool_quota_gib * 1024**3),
+            "gateway": {
+                "securePort": 8443,
+                "instances": 2,
+                "resources": {},
+                "sslCertificateRef": RGW_TLS_SECRET,
+                "caBundleRef": RGW_CA_SECRET,
+                "placement": {
+                    "podAntiAffinity": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": [
+                            {
+                                "labelSelector": {
+                                    "matchLabels": {"app": _RGW_APP_NAME, "rook_object_store": OBJECT_STORE_NAME}
+                                },
+                                "topologyKey": "kubernetes.io/hostname",
+                            }
+                        ]
+                    }
+                },
+            },
+            "healthCheck": {},
+            "protocols": {"swift": None},
+            "sharedPools": {"preserveRadosNamespaceDataOnDelete": False},
+            "zone": {"name": ""},
+        },
+    }
+
+
+def storage_cr_objects(
+    settings: OnpremSettings,
+    *,
+    ceph_image: str,
+    host_devices: Mapping[str, str],
+) -> list[JsonObject]:
+    """Build closed CephCluster, CephBlockPool, Retain StorageClass, CephObjectStore, and user CRs."""
+    if settings.storage is None or _IMAGE.fullmatch(ceph_image) is None:
+        raise DeploymentInputError(
+            "storage manifest generation requires typed storage settings and a pinned Ceph image"
+        )
+    host_names = sorted(host.name for host in settings.inventory.platform_hosts)
+    if set(host_devices) != set(host_names) or any(not host_devices[name] for name in host_names):
+        raise DeploymentInputError("every platform host requires one verified reserved block device path")
+
+    storage_cfg = settings.storage
+    cluster = _ceph_cluster_cr(ceph_image, host_names, host_devices)
     block_pool: JsonObject = {
-        "apiVersion": "ceph.rook.io/v1",
+        "apiVersion": _CEPH_API_VERSION,
         "kind": "CephBlockPool",
         "metadata": {"name": BLOCK_POOL_NAME, "namespace": STORAGE_NAMESPACE},
         "spec": _replicated_pool_spec(max_bytes=storage_cfg.block_pool_quota_gib * 1024**3),
@@ -171,43 +217,10 @@ def storage_cr_objects(
             "csi.storage.k8s.io/fstype": "ext4",
         },
     }
-    object_store: JsonObject = {
-        "apiVersion": "ceph.rook.io/v1",
-        "kind": "CephObjectStore",
-        "metadata": {"name": OBJECT_STORE_NAME, "namespace": STORAGE_NAMESPACE},
-        "spec": {
-            "auth": {},
-            "preservePoolsOnDelete": True,
-            "metadataPool": _replicated_pool_spec(),
-            "dataPool": _replicated_pool_spec(max_bytes=storage_cfg.object_pool_quota_gib * 1024**3),
-            "gateway": {
-                "securePort": 8443,
-                "instances": 2,
-                "resources": {},
-                "sslCertificateRef": RGW_TLS_SECRET,
-                "caBundleRef": RGW_CA_SECRET,
-                "placement": {
-                    "podAntiAffinity": {
-                        "requiredDuringSchedulingIgnoredDuringExecution": [
-                            {
-                                "labelSelector": {
-                                    "matchLabels": {"app": "rook-ceph-rgw", "rook_object_store": OBJECT_STORE_NAME}
-                                },
-                                "topologyKey": "kubernetes.io/hostname",
-                            }
-                        ]
-                    }
-                },
-            },
-            "healthCheck": {},
-            "protocols": {"swift": None},
-            "sharedPools": {"preserveRadosNamespaceDataOnDelete": False},
-            "zone": {"name": ""},
-        },
-    }
+    object_store = _ceph_object_store_cr(storage_cfg.object_pool_quota_gib)
     users: list[JsonObject] = [
         {
-            "apiVersion": "ceph.rook.io/v1",
+            "apiVersion": _CEPH_API_VERSION,
             "kind": "CephObjectStoreUser",
             "metadata": {"name": f"dedicated-bucket-{bucket.duty}", "namespace": STORAGE_NAMESPACE},
             "spec": {
@@ -225,119 +238,16 @@ def storage_cr_objects(
     return [cluster, block_pool, storage_class, object_store, *users]
 
 
-def storage_network_policies(settings: OnpremSettings) -> list[JsonObject]:
-    """Enforce default-deny in rook-ceph with explicit DNS, API, Ceph mesh/krbd, and RGW consumer rules."""
-    kubernetes_service_ip = IPv4Address(int(settings.network.service_cidr.network_address) + 1)
-    host_ip_blocks = [
-        {"ipBlock": {"cidr": f"{host.platform_address}/32"}}
-        for host in sorted(settings.inventory.platform_hosts, key=lambda item: item.name)
-        if host.platform_address is not None
-    ]
-    api_destinations = [
-        {"ipBlock": {"cidr": f"{settings.network.platform_vip}/32"}},
-        *host_ip_blocks,
-    ]
-    mesh_sources = [
-        {"podSelector": {}},
-        *host_ip_blocks,
-    ]
+def _cilium_storage_network_policies() -> list[JsonObject]:
+    """Build Cilium L3/L4 entity policies for kube-apiserver egress and host krbd ingress."""
     return [
-        default_deny(STORAGE_NAMESPACE),
-        {
-            "apiVersion": "networking.k8s.io/v1",
-            "kind": "NetworkPolicy",
-            "metadata": {"name": "allow-storage-dns", "namespace": STORAGE_NAMESPACE},
-            "spec": {
-                "podSelector": {},
-                "policyTypes": ["Egress"],
-                "egress": [
-                    {
-                        "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}],
-                        "ports": [
-                            {"protocol": "UDP", "port": 53},
-                            {"protocol": "TCP", "port": 53},
-                        ],
-                    }
-                ],
-            },
-        },
-        {
-            "apiVersion": "networking.k8s.io/v1",
-            "kind": "NetworkPolicy",
-            "metadata": {"name": "allow-storage-kube-api", "namespace": STORAGE_NAMESPACE},
-            "spec": {
-                "podSelector": {"matchExpressions": [{"key": "app", "operator": "NotIn", "values": ["rook-ceph-rgw"]}]},
-                "policyTypes": ["Egress"],
-                "egress": [
-                    {
-                        "to": [{"ipBlock": {"cidr": f"{kubernetes_service_ip}/32"}}],
-                        "ports": [{"protocol": "TCP", "port": 443}],
-                    },
-                    {"to": api_destinations, "ports": [{"protocol": "TCP", "port": 6443}]},
-                ],
-            },
-        },
-        {
-            "apiVersion": "networking.k8s.io/v1",
-            "kind": "NetworkPolicy",
-            "metadata": {"name": "allow-ceph-daemon-mesh", "namespace": STORAGE_NAMESPACE},
-            "spec": {
-                "podSelector": {},
-                "policyTypes": ["Ingress", "Egress"],
-                "ingress": [
-                    {
-                        "from": mesh_sources,
-                        "ports": [
-                            {"protocol": "TCP", "port": 3300},
-                            {"protocol": "TCP", "port": 6800, "endPort": 7568},
-                        ],
-                    },
-                    {
-                        "from": [{"podSelector": {}}],
-                        "ports": [{"protocol": "TCP", "port": 8443}],
-                    },
-                ],
-                "egress": [
-                    {
-                        "to": [
-                            {"podSelector": {}},
-                            {"ipBlock": {"cidr": str(settings.network.service_cidr)}},
-                            *host_ip_blocks,
-                        ],
-                        "ports": [
-                            {"protocol": "TCP", "port": 3300},
-                            {"protocol": "TCP", "port": 6800, "endPort": 7568},
-                            {"protocol": "TCP", "port": 8443},
-                        ],
-                    }
-                ],
-            },
-        },
-        {
-            "apiVersion": "networking.k8s.io/v1",
-            "kind": "NetworkPolicy",
-            "metadata": {"name": "allow-rgw-consumers", "namespace": STORAGE_NAMESPACE},
-            "spec": {
-                "podSelector": {"matchLabels": {"app": "rook-ceph-rgw"}},
-                "policyTypes": ["Ingress"],
-                "ingress": [
-                    {
-                        "from": [
-                            {"podSelector": {}},
-                            {"namespaceSelector": {"matchLabels": {RGW_CONSUMER_LABEL: "true"}}},
-                        ],
-                        "ports": [{"protocol": "TCP", "port": 8443}],
-                    }
-                ],
-            },
-        },
         {
             "apiVersion": "cilium.io/v2",
             "kind": "CiliumNetworkPolicy",
             "metadata": {"name": "allow-storage-kube-api-cilium", "namespace": STORAGE_NAMESPACE},
             "spec": {
                 "endpointSelector": {
-                    "matchExpressions": [{"key": "app", "operator": "NotIn", "values": ["rook-ceph-rgw"]}]
+                    "matchExpressions": [{"key": "app", "operator": "NotIn", "values": [_RGW_APP_NAME]}]
                 },
                 "egress": [
                     {
@@ -375,4 +285,123 @@ def storage_network_policies(settings: OnpremSettings) -> list[JsonObject]:
                 ],
             },
         },
+    ]
+
+
+def _daemon_mesh_network_policy(
+    settings: OnpremSettings,
+    host_ip_blocks: list[JsonObject],
+    mesh_sources: list[JsonObject],
+) -> JsonObject:
+    """Build the Ceph daemon mesh NetworkPolicy for msgr2 and internal RGW traffic."""
+    return {
+        "apiVersion": _NETPOL_API_VERSION,
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "allow-ceph-daemon-mesh", "namespace": STORAGE_NAMESPACE},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [
+                {
+                    "from": mesh_sources,
+                    "ports": [
+                        {"protocol": "TCP", "port": 3300},
+                        {"protocol": "TCP", "port": 6800, "endPort": 7568},
+                    ],
+                },
+                {
+                    "from": [{"podSelector": {}}],
+                    "ports": [{"protocol": "TCP", "port": 8443}],
+                },
+            ],
+            "egress": [
+                {
+                    "to": [
+                        {"podSelector": {}},
+                        {"ipBlock": {"cidr": str(settings.network.service_cidr)}},
+                        *host_ip_blocks,
+                    ],
+                    "ports": [
+                        {"protocol": "TCP", "port": 3300},
+                        {"protocol": "TCP", "port": 6800, "endPort": 7568},
+                        {"protocol": "TCP", "port": 8443},
+                    ],
+                }
+            ],
+        },
+    }
+
+
+def storage_network_policies(settings: OnpremSettings) -> list[JsonObject]:
+    """Enforce default-deny in rook-ceph with explicit DNS, API, Ceph mesh/krbd, and RGW consumer rules."""
+    kubernetes_service_ip = IPv4Address(int(settings.network.service_cidr.network_address) + 1)
+    host_ip_blocks = [
+        {"ipBlock": {"cidr": f"{host.platform_address}/32"}}
+        for host in sorted(settings.inventory.platform_hosts, key=lambda item: item.name)
+        if host.platform_address is not None
+    ]
+    api_destinations = [
+        {"ipBlock": {"cidr": f"{settings.network.platform_vip}/32"}},
+        *host_ip_blocks,
+    ]
+    mesh_sources = [
+        {"podSelector": {}},
+        *host_ip_blocks,
+    ]
+    return [
+        default_deny(STORAGE_NAMESPACE),
+        {
+            "apiVersion": _NETPOL_API_VERSION,
+            "kind": "NetworkPolicy",
+            "metadata": {"name": "allow-storage-dns", "namespace": STORAGE_NAMESPACE},
+            "spec": {
+                "podSelector": {},
+                "policyTypes": ["Egress"],
+                "egress": [
+                    {
+                        "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}],
+                        "ports": [
+                            {"protocol": "UDP", "port": 53},
+                            {"protocol": "TCP", "port": 53},
+                        ],
+                    }
+                ],
+            },
+        },
+        {
+            "apiVersion": _NETPOL_API_VERSION,
+            "kind": "NetworkPolicy",
+            "metadata": {"name": "allow-storage-kube-api", "namespace": STORAGE_NAMESPACE},
+            "spec": {
+                "podSelector": {"matchExpressions": [{"key": "app", "operator": "NotIn", "values": [_RGW_APP_NAME]}]},
+                "policyTypes": ["Egress"],
+                "egress": [
+                    {
+                        "to": [{"ipBlock": {"cidr": f"{kubernetes_service_ip}/32"}}],
+                        "ports": [{"protocol": "TCP", "port": 443}],
+                    },
+                    {"to": api_destinations, "ports": [{"protocol": "TCP", "port": 6443}]},
+                ],
+            },
+        },
+        _daemon_mesh_network_policy(settings, host_ip_blocks, mesh_sources),
+        {
+            "apiVersion": _NETPOL_API_VERSION,
+            "kind": "NetworkPolicy",
+            "metadata": {"name": "allow-rgw-consumers", "namespace": STORAGE_NAMESPACE},
+            "spec": {
+                "podSelector": {"matchLabels": {"app": _RGW_APP_NAME}},
+                "policyTypes": ["Ingress"],
+                "ingress": [
+                    {
+                        "from": [
+                            {"podSelector": {}},
+                            {"namespaceSelector": {"matchLabels": {RGW_CONSUMER_LABEL: "true"}}},
+                        ],
+                        "ports": [{"protocol": "TCP", "port": 8443}],
+                    }
+                ],
+            },
+        },
+        *_cilium_storage_network_policies(),
     ]

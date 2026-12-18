@@ -28,17 +28,20 @@ STEADY_STORAGE_DUTIES = frozenset(set(STORAGE_DUTIES) - TRANSIENT_BOOTSTRAP_DUTI
 _HOST_NETWORK_DUTIES = frozenset({"csi-rbdplugin"})
 _HOST_PID_DUTIES = frozenset({"csi-rbdplugin"})
 _HOST_IPC_DUTIES = frozenset({"rook-ceph-osd-prepare", "rook-ceph-osd"})
+_LIB_MODULES_PATH = "/lib/modules"
+_ROOK_VAR_PATH = "/var/lib/rook"
+_ADMISSION_API_VERSION = "admissionregistration.k8s.io/v1"
 _ALLOWED_HOST_PATHS: dict[str, tuple[str, ...]] = {
     "rook-operator": (),
-    "csi-rbdplugin": ("/var/lib/kubelet", "/dev", "/sys", "/run/mount", "/lib/modules", "/etc/selinux"),
-    "csi-rbdplugin-provisioner": ("/dev", "/sys", "/lib/modules"),
+    "csi-rbdplugin": ("/var/lib/kubelet", "/dev", "/sys", "/run/mount", _LIB_MODULES_PATH, "/etc/selinux"),
+    "csi-rbdplugin-provisioner": ("/dev", "/sys", _LIB_MODULES_PATH),
     "rook-ceph-detect-version": (),
-    "rook-ceph-mon-canary": ("/var/lib/rook",),
-    "rook-ceph-mon": ("/var/lib/rook",),
-    "rook-ceph-mgr": ("/var/lib/rook",),
-    "rook-ceph-osd-prepare": ("/var/lib/rook", "/dev", "/run/udev", "/sys", "/lib/modules"),
-    "rook-ceph-osd": ("/var/lib/rook", "/dev", "/run/udev", "/sys", "/lib/modules"),
-    "rook-ceph-rgw": ("/var/lib/rook",),
+    "rook-ceph-mon-canary": (_ROOK_VAR_PATH,),
+    "rook-ceph-mon": (_ROOK_VAR_PATH,),
+    "rook-ceph-mgr": (_ROOK_VAR_PATH,),
+    "rook-ceph-osd-prepare": (_ROOK_VAR_PATH, "/dev", "/run/udev", "/sys", _LIB_MODULES_PATH),
+    "rook-ceph-osd": (_ROOK_VAR_PATH, "/dev", "/run/udev", "/sys", _LIB_MODULES_PATH),
+    "rook-ceph-rgw": (_ROOK_VAR_PATH,),
 }
 
 STORAGE_POD_POLICY_NAME = "dedicated-storage-system-pods"
@@ -47,10 +50,12 @@ MAX_STORAGE_PROFILES = 128
 
 
 def _allowed_host_path(path: str, prefixes: tuple[str, ...]) -> bool:
+    """Return True when path equals or resides strictly inside an allowed hostPath prefix."""
     return any(path == prefix or path.startswith(prefix.rstrip("/") + "/") for prefix in prefixes)
 
 
 def _read_only_volume_mounts(spec: JsonObject, volume_name: str) -> bool:
+    """Verify that volume_name is mounted at least once and exclusively readOnly."""
     mounts = [
         mount
         for container in [*spec.get("containers", []), *spec.get("initContainers", [])]
@@ -62,6 +67,7 @@ def _read_only_volume_mounts(spec: JsonObject, volume_name: str) -> bool:
 
 
 def _reviewed_storage_volume(component: str, spec: JsonObject, volume: object, prefixes: tuple[str, ...]) -> bool:
+    """Verify one Pod volume against reviewed hostPath bounds and traversal checks."""
     if not isinstance(volume, dict) or "hostPath" not in volume:
         return True
     host_path = volume["hostPath"]
@@ -92,6 +98,15 @@ def _reviewed_storage_bounds(component: str, spec: JsonObject) -> bool:
     )
 
 
+def _storage_profile_identity_valid(component: str, profile: JsonObject) -> bool:
+    """Verify namespace, controller, ServiceAccount, and absence of ephemeralContainers."""
+    namespace, account, controller = STORAGE_DUTIES[component]
+    spec = profile["spec"]
+    if profile["namespace"] != namespace or profile["controller"] != controller or not isinstance(spec, dict):
+        return False
+    return spec.get("serviceAccountName") == account and not spec.get("ephemeralContainers")
+
+
 def validate_storage_profile(profile: JsonObject) -> None:
     """Refuse a storage Pod contract outside reviewed duties, pins, host boundaries, or size bounds."""
     if (
@@ -100,18 +115,11 @@ def validate_storage_profile(profile: JsonObject) -> None:
     ):
         raise DeploymentInputError("storage contract contains an unreviewed system duty")
     component = profile["component"]
-    namespace, account, controller = STORAGE_DUTIES[component]
-    spec = profile["spec"]
-    if (
-        profile["namespace"] != namespace
-        or profile["controller"] != controller
-        or not isinstance(spec, dict)
-        or spec.get("serviceAccountName") != account
-        or spec.get("ephemeralContainers")
-        or not _reviewed_storage_bounds(component, spec)
+    if not _storage_profile_identity_valid(component, profile) or not _reviewed_storage_bounds(
+        component, profile["spec"]
     ):
         raise DeploymentInputError("storage system identity, host namespace, or mount is not reviewed")
-    if not _pinned_containers(spec):
+    if not _pinned_containers(profile["spec"]):
         raise DeploymentInputError("every storage container must use an exact image digest")
     if len(json.dumps(profile)) > 65536:
         raise DeploymentInputError("storage system contract exceeds its bound")
@@ -138,7 +146,7 @@ def storage_pod_policy(profiles: list[JsonObject]) -> tuple[JsonObject, JsonObje
             raise DeploymentInputError("a storage system contract exceeds the admission expression limit")
         contracts.append({"name": f"contract{index}", "expression": term})
     policy = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
+        "apiVersion": _ADMISSION_API_VERSION,
         "kind": "ValidatingAdmissionPolicy",
         "metadata": {"name": STORAGE_POD_POLICY_NAME},
         "spec": {
@@ -192,7 +200,7 @@ def storage_pod_policy(profiles: list[JsonObject]) -> tuple[JsonObject, JsonObje
         },
     }
     binding = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
+        "apiVersion": _ADMISSION_API_VERSION,
         "kind": "ValidatingAdmissionPolicyBinding",
         "metadata": {"name": STORAGE_POD_POLICY_NAME},
         "spec": {"policyName": STORAGE_POD_POLICY_NAME, "validationActions": ["Deny"]},
@@ -200,23 +208,9 @@ def storage_pod_policy(profiles: list[JsonObject]) -> tuple[JsonObject, JsonObje
     return policy, binding
 
 
-def storage_input_policy(ceph_image: str) -> tuple[JsonObject, JsonObject]:
-    """Constrain Ceph CRs and Rook StorageClasses so CR edits cannot trigger unreviewed host effects."""
-    if _IMAGE.fullmatch(ceph_image) is None:
-        raise DeploymentInputError("storage input policy requires an exact digest-pinned Ceph image")
-    ns_lit = json.dumps(STORAGE_NAMESPACE)
-    img_lit = json.dumps(ceph_image)
-    operator_sa = f"system:serviceaccount:{STORAGE_NAMESPACE}:rook-ceph-system"
-    caller_expr = (
-        "('system:masters' in request.userInfo.groups || ("
-        "request.operation == 'UPDATE' && "
-        "request.resource.group == 'ceph.rook.io' && "
-        f"request.userInfo.username == {json.dumps(operator_sa)} && "
-        "oldObject != null && 'spec' in variables.obj && 'spec' in dyn(oldObject) && "
-        "variables.obj.spec == dyn(oldObject).spec"
-        "))"
-    )
-    cluster_expr = (
+def _storage_cluster_input_expr(ns_lit: str, img_lit: str) -> str:
+    """Build the CEL invariant expression guarding CephCluster resources."""
+    return (
         "request.operation == 'DELETE' || request.resource.resource != 'cephclusters' || ("
         f"request.namespace == {ns_lit} && "
         "'spec' in variables.obj && 'cephVersion' in variables.obj.spec && "
@@ -256,6 +250,10 @@ def storage_input_policy(ceph_image: str) -> tuple[JsonObject, JsonObject]:
         "variables.obj.spec.cleanupPolicy.confirmation == '')"
         ")"
     )
+
+
+def _storage_secondary_input_validations(ns_lit: str) -> list[JsonObject]:
+    """Build CEL validation rules for block pools, object stores, users, and StorageClasses."""
     block_pool_expr = (
         "request.operation == 'DELETE' || request.resource.resource != 'cephblockpools' || ("
         f"request.namespace == {ns_lit} && "
@@ -309,8 +307,48 @@ def storage_input_policy(ceph_image: str) -> tuple[JsonObject, JsonObject]:
         "variables.obj.parameters['mapOptions'].contains('ms_mode=secure')))"
         "))"
     )
+    return [
+        {
+            "expression": block_pool_expr,
+            "message": "CephBlockPool requires three host-separated replicas and min_size 2.",
+            "reason": "Forbidden",
+        },
+        {
+            "expression": object_store_expr,
+            "message": "CephObjectStore requires three host-separated replicas, pool retention, and HTTPS.",
+            "reason": "Forbidden",
+        },
+        {
+            "expression": object_user_expr,
+            "message": "CephObjectStoreUser denies admin capabilities and bounds bucket creation to one.",
+            "reason": "Forbidden",
+        },
+        {
+            "expression": storage_class_expr,
+            "message": "Rook StorageClasses require Retain reclaimPolicy and secure msgr2 RBD mapping.",
+            "reason": "Forbidden",
+        },
+    ]
+
+
+def storage_input_policy(ceph_image: str) -> tuple[JsonObject, JsonObject]:
+    """Constrain Ceph CRs and Rook StorageClasses so CR edits cannot trigger unreviewed host effects."""
+    if _IMAGE.fullmatch(ceph_image) is None:
+        raise DeploymentInputError("storage input policy requires an exact digest-pinned Ceph image")
+    ns_lit = json.dumps(STORAGE_NAMESPACE)
+    img_lit = json.dumps(ceph_image)
+    operator_sa = f"system:serviceaccount:{STORAGE_NAMESPACE}:rook-ceph-system"
+    caller_expr = (
+        "('system:masters' in request.userInfo.groups || ("
+        "request.operation == 'UPDATE' && "
+        "request.resource.group == 'ceph.rook.io' && "
+        f"request.userInfo.username == {json.dumps(operator_sa)} && "
+        "oldObject != null && 'spec' in variables.obj && 'spec' in dyn(oldObject) && "
+        "variables.obj.spec == dyn(oldObject).spec"
+        "))"
+    )
     policy = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
+        "apiVersion": _ADMISSION_API_VERSION,
         "kind": "ValidatingAdmissionPolicy",
         "metadata": {"name": STORAGE_INPUT_POLICY_NAME},
         "spec": {
@@ -344,35 +382,16 @@ def storage_input_policy(ceph_image: str) -> tuple[JsonObject, JsonObject]:
                     "reason": "Forbidden",
                 },
                 {
-                    "expression": cluster_expr,
+                    "expression": _storage_cluster_input_expr(ns_lit, img_lit),
                     "message": "CephCluster requires pinned image, explicit disks, encryption, and msgr2.",
                     "reason": "Forbidden",
                 },
-                {
-                    "expression": block_pool_expr,
-                    "message": "CephBlockPool requires three host-separated replicas and min_size 2.",
-                    "reason": "Forbidden",
-                },
-                {
-                    "expression": object_store_expr,
-                    "message": "CephObjectStore requires three host-separated replicas, pool retention, and HTTPS.",
-                    "reason": "Forbidden",
-                },
-                {
-                    "expression": object_user_expr,
-                    "message": "CephObjectStoreUser denies admin capabilities and bounds bucket creation to one.",
-                    "reason": "Forbidden",
-                },
-                {
-                    "expression": storage_class_expr,
-                    "message": "Rook StorageClasses require Retain reclaimPolicy and secure msgr2 RBD mapping.",
-                    "reason": "Forbidden",
-                },
+                *_storage_secondary_input_validations(ns_lit),
             ],
         },
     }
     binding = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
+        "apiVersion": _ADMISSION_API_VERSION,
         "kind": "ValidatingAdmissionPolicyBinding",
         "metadata": {"name": STORAGE_INPUT_POLICY_NAME},
         "spec": {"policyName": STORAGE_INPUT_POLICY_NAME, "validationActions": ["Deny"]},

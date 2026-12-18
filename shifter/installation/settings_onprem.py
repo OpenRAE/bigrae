@@ -225,24 +225,34 @@ class OnpremSettings(_ContractModel):
         if not all(self.network.admits_management(host.management_address) for host in self.inventory.hosts()):
             raise ValueError("host management addresses must be usable management-segment addresses")
         bindings = [host.platform_address for host in self.inventory.platform_hosts]
+        self._validate_platform_addresses(bindings)
+        if self.openbao is not None and self.foundation is None:
+            raise ValueError("OpenBao settings require explicit foundation bindings")
+        if self.foundation is not None:
+            self._foundation_bindings(bindings)
+        if self.storage is not None:
+            self._storage_bindings()
+        if self.openbao is not None:
+            self._openbao_network_bindings()
+        return self
+
+    def _validate_platform_addresses(self, bindings: list[object]) -> None:
+        """Require distinct usable platform segment addresses that exclude the VIP."""
         assigned = [address for address in bindings if address is not None]
         if len(set(assigned)) != len(assigned) or any(
             not _usable(address, self.network.platform_cidr) or address == self.network.platform_vip
             for address in assigned
         ):
             raise ValueError("platform addresses must be distinct usable platform addresses excluding the VIP")
-        if self.openbao is not None and self.foundation is None:
-            raise ValueError("OpenBao settings require explicit foundation bindings")
-        if self.foundation is not None:
-            self._foundation_bindings(bindings)
-        if self.storage is not None:
-            if self.foundation is None:
-                raise ValueError("storage installation requires explicit foundation bindings")
-            if self.ca_bundle_ref in (self.storage.rgw_tls_cert_ref, self.storage.rgw_tls_key_ref):
-                raise ValueError("RGW TLS references must be distinct from ca_bundle_ref")
-        if self.openbao is not None:
-            self._openbao_network_bindings()
-        return self
+
+    def _storage_bindings(self) -> None:
+        """Require explicit foundation bindings and distinct RGW TLS secret references."""
+        if self.storage is None:
+            return
+        if self.foundation is None:
+            raise ValueError("storage installation requires explicit foundation bindings")
+        if self.ca_bundle_ref in (self.storage.rgw_tls_cert_ref, self.storage.rgw_tls_key_ref):
+            raise ValueError("RGW TLS references must be distinct from ca_bundle_ref")
 
     def _openbao_network_bindings(self) -> None:
         """Admit PKI IP SANs only on trusted management, platform, or Service segments."""

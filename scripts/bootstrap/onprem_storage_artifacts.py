@@ -21,27 +21,29 @@ from onprem_types import JsonObject
 ROOK_CHART_ARCHIVE = "rook-ceph.tgz"
 STORAGE_IMAGES_ARCHIVE = "storage-images.tar.zst"
 STORAGE_CONFIGURATION_FILE = "storage-configuration.json"
+_ROOK_CHART_NAME = "rook-ceph"
 _MAX_CHART_BYTES = 32 * 1024 * 1024
 NON_OPERATOR_DUTIES = frozenset(set(STORAGE_DUTIES) - {"rook-operator"})
 _PLACEHOLDER_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
-_MALFORMED_SINGLE_OPEN_RE = re.compile(r"(?<!\{)\{[A-Za-z0-9_]+\}\}")
+_MALFORMED_SINGLE_OPEN_RE = re.compile(r"(?<!\{)\{\w+\}\}", re.ASCII)
+_UUID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 TEMPLATE_PARAMETER_PATTERNS: dict[str, re.Pattern[str]] = {
     "HOST_NAME": re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"),
     "DEVICE_NAME": re.compile(r"^[a-zA-Z0-9._-]+$"),
     "DEVICE_PATH": re.compile(r"^/dev/[a-zA-Z0-9._-]+$"),
-    "FSID": re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
-    "CLUSTER_UID": re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
+    "FSID": re.compile(_UUID_PATTERN),
+    "CLUSTER_UID": re.compile(_UUID_PATTERN),
     "MON_ID": re.compile(r"^[a-c]$"),
-    "MON_PUBLIC_IP": re.compile(r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$"),
+    "MON_PUBLIC_IP": re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$", re.ASCII),
     "MGR_ID": re.compile(r"^[a-b]$"),
     "OSD_ID": re.compile(r"^[0-2]$"),
-    "OSD_UUID": re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
+    "OSD_UUID": re.compile(_UUID_PATTERN),
     "OSD_BLOCK_PATH": re.compile(
         r"^/dev/(?:ceph-[0-9a-f-]{36}/osd-block-[0-9a-f-]{36}|mapper/[A-Za-z0-9_.-]+|[a-zA-Z0-9._-]+)$"
     ),
     "OSD_DEVICE_CLASS": re.compile(r"^(?:hdd|ssd|nvme)$"),
-    "CEPH_VERSION_LABEL": re.compile(r"^ceph version 19\.[0-9]+\.[0-9]+(?:-[0-9]+)? squid$"),
+    "CEPH_VERSION_LABEL": re.compile(r"^ceph version 19\.\d+\.\d+(?:-\d+)? squid$", re.ASCII),
 }
 
 _SAMPLE_TEMPLATE_PARAMETERS: dict[str, str] = {
@@ -75,6 +77,7 @@ def stage_storage_artifacts(source: Path, destination: Path, manifest: OnpremRel
 
 
 def _valid_storage_images(images: object) -> bool:
+    """Verify that every storage duty maps to a bounded list of digest-pinned container images."""
     return (
         isinstance(images, dict)
         and set(images) == set(STORAGE_DUTIES)
@@ -88,10 +91,12 @@ def _valid_storage_images(images: object) -> bool:
 
 
 def _substitute_template_str(text: str, parameters: Mapping[str, str]) -> str:
+    """Substitute {{KEY}} placeholders in one string while rejecting malformed braces."""
     if _MALFORMED_SINGLE_OPEN_RE.search(text) is not None:
         raise DeploymentInputError("storage workload template contains malformed placeholder syntax")
 
     def _replace(match: re.Match[str]) -> str:
+        """Resolve one placeholder key against the validated parameter mapping."""
         key = match.group(1)
         if key not in parameters:
             raise DeploymentInputError("storage workload template references an unbound parameter")
@@ -104,6 +109,7 @@ def _substitute_template_str(text: str, parameters: Mapping[str, str]) -> str:
 
 
 def _substitute_template_node(node: object, parameters: Mapping[str, str]) -> object:
+    """Recursively substitute validated template parameters across strings, lists, and dicts."""
     result: object = node
     if isinstance(node, str):
         result = _substitute_template_str(node, parameters)
@@ -127,6 +133,7 @@ def render_template_spec(template: JsonObject, parameters: Mapping[str, str]) ->
 
 
 def _valid_duty_template_list(duty: str, items: object, allowed_images: set[str]) -> bool:
+    """Verify sample rendering, ServiceAccount, pinned images, and profile bounds for one duty."""
     if not isinstance(items, list) or not 1 <= len(items) <= 8 or not all(isinstance(t, dict) for t in items):
         return False
     ns_name, expected_sa, controller = STORAGE_DUTIES[duty]
@@ -145,6 +152,7 @@ def _valid_duty_template_list(duty: str, items: object, allowed_images: set[str]
 
 
 def _valid_workload_templates(templates: object, images: Mapping[str, list[str]]) -> bool:
+    """Verify that workload templates cover all non-operator storage duties cleanly."""
     if not isinstance(templates, dict) or set(templates) != NON_OPERATOR_DUTIES:
         return False
     return all(_valid_duty_template_list(duty, items, set(images[duty])) for duty, items in templates.items())
@@ -165,17 +173,18 @@ def load_storage_configuration(path: Path) -> JsonObject:
         ):
             raise ValueError
         return data
-    except (OSError, ValueError, TypeError, KeyError, DeploymentInputError):
+    except (OSError, ValueError, TypeError, KeyError):
         raise DeploymentInputError("storage release configuration is incomplete or malformed") from None
 
 
 def _safe_chart_member(member: tarfile.TarInfo, seen: set[str]) -> bool:
+    """Admit only unique regular files or directories confined under rook-ceph/ without setuid/setgid."""
     path = PurePosixPath(member.name)
     return (
         not path.is_absolute()
         and ".." not in path.parts
         and len(path.parts) >= 1
-        and path.parts[0] == "rook-ceph"
+        and path.parts[0] == _ROOK_CHART_NAME
         and (member.isfile() or member.isdir())
         and not (member.mode & 0o6000)
         and str(path) not in seen
@@ -183,6 +192,7 @@ def _safe_chart_member(member: tarfile.TarInfo, seen: set[str]) -> bool:
 
 
 def _extract_chart_member(payload: tarfile.TarFile, member: tarfile.TarInfo, destination: Path) -> None:
+    """Write one validated chart directory or regular file into private workdir custody."""
     rel = PurePosixPath(member.name)
     target = destination.joinpath(*rel.parts)
     if member.isdir():
@@ -197,6 +207,7 @@ def _extract_chart_member(payload: tarfile.TarFile, member: tarfile.TarInfo, des
 
 
 def _verify_chart_metadata(chart_root: Path, expected_version: str) -> None:
+    """Verify Chart.yaml name and exact chart version against the release manifest."""
     chart_yaml = chart_root / "Chart.yaml"
     if not chart_yaml.is_file():
         raise DeploymentInputError("Rook chart archive has no Chart.yaml")
@@ -206,7 +217,7 @@ def _verify_chart_metadata(chart_root: Path, expected_version: str) -> None:
         raise DeploymentInputError("Rook Chart.yaml is malformed") from None
     if (
         not isinstance(metadata, dict)
-        or metadata.get("name") != "rook-ceph"
+        or metadata.get("name") != _ROOK_CHART_NAME
         or not isinstance(metadata.get("version"), str)
         or metadata["version"].removeprefix("v") != expected_version.removeprefix("v")
     ):
@@ -216,7 +227,7 @@ def _verify_chart_metadata(chart_root: Path, expected_version: str) -> None:
 def extract_rook_chart(archive: Path, destination: Path, expected_version: str) -> Path:
     """Safely extract the verified rook-ceph Helm chart archive and check its exact version."""
     private_workdir(destination)
-    chart_root = destination / "rook-ceph"
+    chart_root = destination / _ROOK_CHART_NAME
     total_bytes = 0
     seen: set[str] = set()
     try:
