@@ -636,7 +636,8 @@ class LocalRgwTlsServer:
             do_PUT = _handle
             do_DELETE = _handle
 
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(certfile=str(self.cert_path), keyfile=str(self.key_path))
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)

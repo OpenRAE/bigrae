@@ -104,6 +104,20 @@ def _sanitize_storage_rbac_rule(rule: JsonObject, resources: list[object], verbs
     return out
 
 
+def _partition_rbac_groups(groups: list[object]) -> tuple[bool, bool, list[object]]:
+    has_ceph = False
+    has_storage = False
+    others: list[object] = []
+    for group in groups:
+        if group == "ceph.rook.io":
+            has_ceph = True
+        elif group == "storage.k8s.io":
+            has_storage = True
+        else:
+            others.append(group)
+    return has_ceph, has_storage, others
+
+
 def _sanitize_rook_rbac(doc: JsonObject) -> JsonObject:
     """Strip destructive Ceph CR and StorageClass verbs across all chart Roles and ClusterRoles."""
     if doc.get("kind") not in {"Role", "ClusterRole"}:
@@ -120,17 +134,17 @@ def _sanitize_rook_rbac(doc: JsonObject) -> JsonObject:
         if not isinstance(groups, list) or not isinstance(resources, list) or not isinstance(verbs, list):
             cleaned.append(rule)
             continue
-        if "*" in groups:
+        if any(group == "*" for group in groups):
             raise DeploymentInputError("Rook chart RBAC contains an unreviewed wildcard apiGroup")
-        if "ceph.rook.io" not in groups and "storage.k8s.io" not in groups:
+        has_ceph, has_storage, other_groups = _partition_rbac_groups(groups)
+        if not has_ceph and not has_storage:
             cleaned.append(rule)
             continue
-        other_groups = [g for g in groups if g not in {"ceph.rook.io", "storage.k8s.io"}]
         if other_groups:
             cleaned.append({**rule, "apiGroups": other_groups})
-        if "ceph.rook.io" in groups:
+        if has_ceph:
             cleaned.extend(_sanitize_ceph_rbac_rule(rule, resources, verbs, is_operator=is_operator))
-        if "storage.k8s.io" in groups:
+        if has_storage:
             cleaned.extend(_sanitize_storage_rbac_rule(rule, resources, verbs))
     return {**doc, "rules": cleaned}
 
