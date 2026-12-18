@@ -83,6 +83,7 @@ class BootstrapPermissionsSerializer(serializers.Serializer):
     can_administer_accounts = serializers.BooleanField()
     can_administer_platform = serializers.BooleanField()
     can_read_audit = serializers.BooleanField()
+    can_read_usage = serializers.BooleanField()
     can_inspect_operations = serializers.BooleanField()
     can_manage_lease_policy = serializers.BooleanField()
 
@@ -174,6 +175,7 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
             "can_administer_accounts": False,
             "can_administer_platform": False,
             "can_read_audit": False,
+            "can_read_usage": False,
             "can_inspect_operations": False,
             "can_manage_lease_policy": False,
             "can_manage_adapters": False,
@@ -195,6 +197,7 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
         ),
         "can_administer_platform": bool(actions),
         "can_read_audit": "installation.read_audit" in actions,
+        "can_read_usage": "installation.read_usage" in actions,
         # The admin site also requires a human browser session, so a bearer
         # credential with the action never gets a true flag (#3040).
         "can_inspect_operations": actor.kind == "session" and ADMIN_SITE_ACTION in actions,

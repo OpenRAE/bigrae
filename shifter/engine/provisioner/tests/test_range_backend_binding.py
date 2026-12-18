@@ -71,13 +71,6 @@ class TestDestroyRoutesFromBinding:
 
         assert calls == [("req-1", variables)]
 
-    def test_state_key_prefix_and_cleanup_follow_binding(self):
-        from range_terraform.runner import get_range_state_key_prefix
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gce"}, clear=True):
-            assert get_range_state_key_prefix(backend="gdc") == "gcp/gdc-ranges"
-            assert get_range_state_key_prefix(backend="gce") == "gcp/gce-range-cells"
-
 
 class TestLegacyBackendFromOperationInput:
     """The Engine resolves the evidence; the provisioner reads only the outcome."""

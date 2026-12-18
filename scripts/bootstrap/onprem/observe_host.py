@@ -3,15 +3,20 @@
 
 from __future__ import annotations
 
+import contextlib
+import grp
 import hashlib
 import json
+import os
 import platform
+import pwd
 import re
 import shutil
 import subprocess  # nosec B404 - runs only literal tool names with argument lists, never a shell
 from pathlib import Path
 
 Node = dict[str, object]
+OPENBAO_DEDICATED_ID = 64320
 
 # These are mount points whose backing is inspected, never temporary-file destinations.
 PATHS = (
@@ -179,6 +184,20 @@ def rke2_facts() -> dict[str, object]:
     }
 
 
+def principal_owners(target_id: int) -> dict[str, list[str]]:
+    """Report all local and NSS user or group names claiming the dedicated OpenBao numeric identity."""
+    uid_names = {entry.pw_name for entry in pwd.getpwall() if entry.pw_uid == target_id}
+    with contextlib.suppress(KeyError):
+        uid_names.add(pwd.getpwuid(target_id).pw_name)
+    gid_names = {entry.gr_name for entry in grp.getgrall() if entry.gr_gid == target_id}
+    with contextlib.suppress(KeyError):
+        gid_names.add(grp.getgrgid(target_id).gr_name)
+    return {
+        "openbao_uid_principals": sorted(uid_names),
+        "openbao_gid_principals": sorted(gid_names),
+    }
+
+
 def observe() -> dict[str, object]:
     """Report only custody and readiness facts; never read token or key files."""
     os_release = {
@@ -192,6 +211,8 @@ def observe() -> dict[str, object]:
         json.loads(command("lsblk", "--json", "--inverse", "--output", "TYPE,SERIAL", "--", root))["blockdevices"]
     )
     owner = Path("/etc/bigrae/foundation-owner.json")
+    openbao_owner = Path("/etc/bigrae/openbao-storage-owner.json")
+    var_lib_stats = os.statvfs("/var/lib")
     swaps = swap_entries(Path("/proc/swaps").read_text())
     return {
         "hardware_id": Path("/sys/class/dmi/id/product_uuid").read_text().strip(),
@@ -212,6 +233,10 @@ def observe() -> dict[str, object]:
         "interfaces": interfaces(),
         "machine_id": Path("/etc/machine-id").read_text().strip(),
         "owner": json.loads(owner.read_text()) if owner.exists() else None,
+        "var_lib_free_bytes": var_lib_stats.f_bavail * var_lib_stats.f_frsize,
+        "openbao_owner": json.loads(openbao_owner.read_text()) if openbao_owner.exists() else None,
+        "openbao_raft_initialized": Path("/var/lib/bigrae/openbao/data/raft/raft.db").is_file(),
+        **principal_owners(OPENBAO_DEDICATED_ID),
         **rke2_facts(),
         "kernel": platform.release(),
         "clock_synced": command("timedatectl", "show", "--property=NTPSynchronized", "--value").strip() == "yes",

@@ -200,96 +200,15 @@ repos:
       - id: terraform_fmt
         files: ^platform/terraform/
 
-  # Custom fast Terraform IAM/security/network scoping checks (pure-Python HCL
-  # parsers, no terraform init) — security hygiene that stays local. The checker
-  # test suites and the checkov-parity check are deferred to CI.
+  # Portal target-service SG source scoping (fast, no terraform init). The
+  # Terraform security policies run as Checkov custom policies in CI (#2878).
   - repo: local
     hooks:
-      - id: check-tf-sg-cidrs
-        name: AWS SG ingress CIDR scoping (provisioner range modules)
-        entry: python3 scripts/check_tf_sg_cidrs/check_tf_sg_cidrs.py
-        language: system
-        files: ^shifter/engine/provisioner/terraform/modules/range/.*\.tf$
-
       - id: check-portal-target-sg-sources
         name: Portal target-service SG ingress source scoping (#933)
         entry: python3 scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py
         language: system
         files: ^platform/terraform/environments/aws/portal/main\.tf$
-
-      - id: check-tf-iam-ec2-scope
-        name: AWS EC2 lifecycle IAM scoping (shared provisioner IAM)
-        entry: python3 scripts/check_tf_iam_ec2_scope/check_tf_iam_ec2_scope.py
-        language: system
-        files: ^platform/terraform/modules/provisioner-iam/main\.tf$
-
-      - id: check-tf-iam-elb-scope
-        name: AWS ELBv2 (GWLB/VPN NLB/EKS ALB controller) IAM scoping
-        entry: python3 scripts/check_tf_iam_elb_scope/check_tf_iam_elb_scope.py
-        language: system
-        files: ^(platform/terraform/modules/provisioner-iam/main|platform/terraform/modules/portal/eks/load_balancer_controller_iam|shifter/engine/provisioner/terraform/modules/range/vpn)\.tf$
-
-      - id: check-tf-iam-ssm-scope
-        name: AWS SSM Run Command IAM scoping (shared provisioner IAM)
-        entry: python3 scripts/check_tf_iam_ssm_scope/check_tf_iam_ssm_scope.py
-        language: system
-        files: ^platform/terraform/modules/provisioner-iam/main\.tf$
-
-      - id: check-tf-iam-role-naming
-        name: AWS IAM role naming seam (shifter-* prefix)
-        entry: python3 scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py
-        language: system
-        files: ^platform/terraform/(modules/.+|global/iam/deploy-role\.tf|environments/.+/main\.tf)$
-
-      - id: check-tf-gcp-runner-network
-        name: GCP runner network isolation (ADR-008)
-        entry: python3 scripts/check_tf_gcp_runner_network/check_tf_gcp_runner_network.py
-        language: system
-        files: ^platform/terraform/gcp/modules/github-runner-network/main\.tf$
-
-      - id: check-tf-gcp-wif-trust
-        name: GCP WIF exact-subject trust (ADR-004-R23)
-        entry: python3 scripts/check_tf_gcp_wif_trust/check_tf_gcp_wif_trust.py
-        language: system
-        pass_filenames: false
-        files: ^platform/terraform/gcp/modules/cicd-oidc-identity/.*\.tf$
-
-      - id: check-tf-iam-ssm-range-scope
-        name: AWS range-instance SSM parameter IAM scoping (#1178)
-        entry: python3 scripts/check_tf_iam_ssm_range_scope/check_tf_iam_ssm_range_scope.py
-        language: system
-        files: ^platform/terraform/modules/range/vpc/iam\.tf$
-
-      - id: check-tf-kms-secrets-grant
-        name: Secrets Manager kms:Decrypt grant (portal CMK readers)
-        entry: >-
-          bash -c '
-          python3 scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py
-          platform/terraform/modules/provisioner-iam/*.tf
-          '
-        language: system
-        files: ^platform/terraform/modules/provisioner-iam/.+\.tf$
-        pass_filenames: false
-
-      - id: check-tf-gcp-iam-resource-scope
-        name: GCP workload IAM resource scoping (ADR-008-R7)
-        entry: >-
-          bash -c '
-          python3 scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py
-          platform/terraform/gcp/modules/portal/iam/*.tf
-          '
-        language: system
-        files: ^platform/terraform/gcp/modules/portal/iam/.*\.tf$
-        pass_filenames: false
-
-      - id: check-tf-rds-security
-        name: RDS IAM auth and CA certificate (portal + Guacamole)
-        entry: >-
-          python3 scripts/check_tf_rds_security/check_tf_rds_security.py
-          platform/terraform/modules/portal/rds/main.tf
-        language: system
-        files: ^platform/terraform/modules/portal/rds/main\.tf$
-        pass_filenames: false
 
   # Chart image-registry + PSS-label grep guards (fast, no schema downloads).
   # helm lint, kube-linter, kubeconform, and Checkov on the rendered chart are

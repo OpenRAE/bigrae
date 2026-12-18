@@ -108,7 +108,7 @@ to its pairwise-disjoint purpose subjects, never to a repository-wide
    `get-iam-policy` that it holds only its purpose subject. Run one protected
    build and confirm that a feature ref fails before cloud authentication.
 
-The `check-tf-gcp-wif-trust` guard reconciles provider subjects with the purpose map and inventories callers. It rejects overlapping subjects, broad validate/deploy/destroy image/evidence grants, and project-wide release-scan grants. Deploy/destroy use network and security administration roles for compute.
+The `shifter_gcp_wif_trust` Checkov policies reconcile provider subjects with the purpose map. They reject overlapping subjects, broad validate, deploy, and destroy image or evidence grants, and project-wide release-scan grants. The workflow tests in `scripts/adr_guard/tests/test_deploy_workflow.py` inventory the credentialed callers. Deploy and destroy use network and security administration roles for compute.
 
 Their storage roles are conditioned on deterministic platform assets, audit-log, and GDC-image buckets. They do not receive project-wide Storage Admin. The state bucket is
 included automatically.

@@ -120,6 +120,13 @@ It identifies raw-disk rerun conflicts, closed foundation custody, generated Roo
 The [storage explanation](../architecture/on-prem-storage.md) defines the implemented `onprem-storage` service, predecessor journal transition, LUKS/FSID disk custody, Scrypt/AES-GCM offline recovery key envelope, and ADR-006-R6 admission policies.
 It grants no application runtime capability or qualified deployment support.
 
+## P04 OpenBao and certificate services
+
+Issue #3096 delivers the three-member OpenBao Raft cluster, Shamir unseal custody, scoped workload JWT roles, internal PKI intermediate lifecycle, token renewal, and overlap-verified rotation.
+OpenBao runs under `restricted` Pod Security on verified LUKS-backed local volumes without Ceph, Keycloak, database, or ADR-006 privilege dependencies.
+The [OpenBao preflight](../architecture/on-prem-openbao-preflight-3096.md) and [service explanation](../architecture/on-prem-openbao-services.md) define the boundaries and controls.
+Runtime backend capabilities and application projections remain closed for P10, P11, and P18.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -148,3 +155,5 @@ support is introduced.
 - `docs/architecture/on-prem-platform-foundation-preflight-3094.md`
 - `docs/architecture/on-prem-storage-preflight-3095.md`
 - `docs/architecture/on-prem-storage.md`
+- `docs/architecture/on-prem-openbao-preflight-3096.md`
+- `docs/architecture/on-prem-openbao-services.md`

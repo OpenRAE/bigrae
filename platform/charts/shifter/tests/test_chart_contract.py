@@ -168,6 +168,17 @@ class BackendNeutralChartContractTests(unittest.TestCase):
                         },
                     )
 
+    def test_every_profile_runs_one_guacamole_client(self):
+        # #928: the client holds auth tokens in process memory, so a second
+        # replica breaks the first RDP click. guacd scales for capacity instead.
+        for profile, values_file in VALUES_FILES.items():
+            with self.subTest(profile=profile):
+                _, documents = _render(values_file)
+                deployment = next(
+                    doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client")
+                )
+                self.assertEqual(deployment["spec"]["replicas"], 1)
+
     def test_guacamole_uses_dedicated_identity_and_common_authority_configuration(self):
         _, documents = _render(VALUES_FILES["gcp-dev"])
         deployment = next(doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client"))

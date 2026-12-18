@@ -574,3 +574,106 @@ def test_actual_api_enforces_storage_operator_input_constraints(api):
 
     installed = json.loads(api("get", "validatingadmissionpolicy", policy["metadata"]["name"], "-o", "json").stdout)
     assert not installed.get("status", {}).get("typeChecking", {}).get("expressionWarnings")
+
+
+def test_actual_api_admits_openbao_restricted_manifests_and_denies_privilege_escalation(api):
+    """OpenBao runs in bigrae-openbao under restricted Pod Security without any ADR-006 exception."""
+    from pathlib import Path
+
+    import yaml
+    from installation.onprem_release import parse_release_manifest
+    from installation.settings_onprem import OnpremSettings
+
+    from onprem_openbao_kube import OPENBAO_NAMESPACE, render_openbao_manifests
+
+    root = Path(__file__).resolve().parents[3]
+    raw = yaml.safe_load((root / "shifter/installation/examples/onprem.yaml").read_text())["settings"]
+    for index, host in enumerate(raw["inventory"]["platform_hosts"]):
+        host.update(platform_address=f"192.0.2.{18 + index}", platform_interface="enp2s0")
+    raw["foundation"] = {
+        "operator_user": "installer",
+        "operator_cidrs": ["192.0.2.0/28"],
+        "dns_servers": ["192.0.2.6"],
+        "time_servers": ["192.0.2.7"],
+        "mtu": 1500,
+    }
+    raw["openbao"] = {
+        "data_size_gib": 16,
+        "audit_size_gib": 8,
+        "jwt_audience": "https://openbao.bigrae.internal",
+        "token_ttl_seconds": 900,
+        "token_max_ttl_seconds": 3600,
+        "kv_max_versions": 4,
+        "pki": {
+            "intermediate_common_name": "BigRAE Dedicated Intermediate Authority",
+            "intermediate_ttl_hours": 26280,
+            "leaf_ttl_hours": 720,
+            "leaf_max_ttl_hours": 2160,
+            "renew_before_hours": 168,
+            "overlap_hours": 48,
+            "roles": [
+                {
+                    "name": "postgresql-server",
+                    "allowed_dns_names": ["pg-rw.shifter-platform.svc.cluster.local"],
+                    "allowed_ip_sans": ["10.41.0.20"],
+                    "server_flag": True,
+                    "client_flag": False,
+                }
+            ],
+        },
+        "jwt_roles": [
+            {
+                "name": "database-operator",
+                "namespace": "shifter-platform",
+                "service_account": "postgresql-cert-manager",
+                "kv_read_duties": ["postgresql"],
+                "pki_issue_roles": ["postgresql-server"],
+            }
+        ],
+    }
+    manifest_raw = json.loads((root / "shifter/installation/examples/onprem-release.json").read_text())
+    manifest_raw["components"]["openbao"] = {
+        "version": "2.7.3",
+        "origin": "oci://registry.example.invalid/openbao/openbao-ubi",
+        "architecture": "amd64",
+        "digest": "sha256:" + "d" * 64,
+    }
+    objects = render_openbao_manifests(
+        OnpremSettings.model_validate(raw),
+        parse_release_manifest(json.dumps(manifest_raw)),
+        tls_bundle={"tls.crt": "CERT", "tls.key": "KEY", "ca.crt": "CA"},
+    )
+    try:
+        for item in objects:
+            if item["kind"] in {"Namespace", "ServiceAccount", "ConfigMap", "Secret", "NetworkPolicy", "Service"}:
+                api("apply", "-f", "-", body=item)
+        sts = next(item for item in objects if item["kind"] == "StatefulSet")
+        api("create", "--dry-run=server", "-f", "-", body=sts)
+
+        pod_spec = copy.deepcopy(sts["spec"]["template"]["spec"])
+        # Replace PVC references with emptyDir for standalone Pod dry-run against restricted Pod Security.
+        pod_spec["volumes"].extend([{"name": "data", "emptyDir": {}}, {"name": "audit", "emptyDir": {}}])
+        valid_pod = {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": "openbao-0", "namespace": OPENBAO_NAMESPACE},
+            "spec": pod_spec,
+        }
+        api("create", "--dry-run=server", "-f", "-", body=valid_pod)
+
+        for mutation in ("ipc_lock", "root_user", "host_network"):
+            invalid_pod = copy.deepcopy(valid_pod)
+            if mutation == "ipc_lock":
+                invalid_pod["spec"]["containers"][0]["securityContext"]["capabilities"]["add"] = ["IPC_LOCK"]
+            elif mutation == "root_user":
+                invalid_pod["spec"]["securityContext"]["runAsUser"] = 0
+                invalid_pod["spec"]["securityContext"]["runAsNonRoot"] = False
+            else:
+                invalid_pod["spec"]["hostNetwork"] = True
+            denied = api("create", "--dry-run=server", "-f", "-", body=invalid_pod, check=False)
+            assert denied.returncode != 0 and "PodSecurity" in denied.stderr and "restricted" in denied.stderr, (
+                mutation,
+                denied.stderr,
+            )
+    finally:
+        api("delete", "namespace", OPENBAO_NAMESPACE, "--wait=false", "--ignore-not-found")

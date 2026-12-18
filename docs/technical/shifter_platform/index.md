@@ -85,6 +85,11 @@ are visible through the native-policy `/api/v1/audit/` read API.
   hardened `/api/v1/audit/` read API, its typed filters, and the administrator
   `/administer/audit` SPA surface.
 
+## Usage metering
+
+- [Usage metering](usage-metering.md): the per-user usage ledger, its capture
+  points, and the `/api/v1/administer/usage/` report.
+
 ## Scoped communications
 
 - [Communication API and receipt boundaries](ctf-communications.md)

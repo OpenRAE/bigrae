@@ -73,6 +73,7 @@ from engine.models._runtime_plugins import (
     RuntimePluginValidation,
 )
 from engine.models._subnet import Subnet, SubnetAllocation
+from engine.models._usage import UsageInterval, UsageMeter
 from engine.models._vpn_profile import VpnAccessProfile, VpnCrlState
 from engine.models._vpn_session import VpnSession, VpnSessionEndReason, VpnSessionState
 from engine.models._warm_pool import WarmRangeGeneration
@@ -126,6 +127,8 @@ __all__ = [
     "RuntimePluginValidation",
     "Subnet",
     "SubnetAllocation",
+    "UsageInterval",
+    "UsageMeter",
     "VpnAccessProfile",
     "VpnCrlState",
     "VpnSession",

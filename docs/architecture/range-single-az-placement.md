@@ -22,20 +22,20 @@ zone: the first AZ the account exposes in the region.
   in `local.primary_az` (`nat.tf`, `firewall.tf`, `ngfw.tf`,
   `ssm-endpoints.tf`). The chosen AZ is published as the module's
   `availability_zone` output (`outputs.tf`).
-- **The provisioner is bound to that AZ.** The stable output flows into the
-  engine-provisioner as `RANGE_AVAILABILITY_ZONE`
-  (`platform/terraform/modules/engine-provisioner/task_definition.tf`), read by
-  `get_range_availability_zone` (`shifter/engine/provisioner/config.py`) and
-  passed to the runtime module as `availability_zone`
-  (`shifter/engine/provisioner/range_terraform/variables.py`).
-- **Runtime range subnets and instances** are placed in `var.availability_zone`
-  (`shifter/engine/provisioner/terraform/modules/range/main.tf`
-  `aws_subnet.range`), so every subnet of every concurrent range shares the one
-  AZ.
-- **IAM enforces the AZ.** `ec2:RunInstances` is constrained with a condition
+- **The provisioner is bound to that AZ.** The stable output goes into the
+  provisioner Job environment as `RANGE_AVAILABILITY_ZONE`
+  (`platform/terraform/modules/portal/eks-provisioner-env/main.tf`). The native
+  EC2 backend reads it as the range zone
+  (`shifter/engine/provisioner/realization/ec2/runtime.py`).
+- **Runtime range subnets and instances** are in that zone. The backend creates
+  each range subnet in the zone and rejects a subnet in a different zone
+  (`shifter/engine/provisioner/realization/ec2/network_apply.py`). Each guest
+  instance is in a range subnet, so every subnet of every concurrent range
+  shares the one AZ.
+- **IAM enforces the AZ.** `ec2:RunInstances` on volumes has the condition
   `ec2:AvailabilityZone = var.range_availability_zone`
-  (`platform/terraform/modules/engine-provisioner/iam.tf`), so the provisioner
-  cannot launch range instances outside the chosen AZ even by accident.
+  (`platform/terraform/modules/provisioner-iam/main.tf`). Thus the provisioner
+  cannot launch range instances outside the chosen AZ, even by accident.
 
 ## Rationale for single-AZ
 
@@ -106,9 +106,9 @@ one overloaded knob; the placement contract keeps them explicit.
 | Stable AZ pick + NAT subnet | `platform/terraform/modules/range/vpc/nat.tf` |
 | Firewall / NGFW / SSM-endpoint subnet placement | `platform/terraform/modules/range/vpc/{firewall,ngfw,ssm-endpoints}.tf` |
 | AZ output | `platform/terraform/modules/range/vpc/outputs.tf` |
-| Env binding (`RANGE_AVAILABILITY_ZONE`) | `platform/terraform/modules/engine-provisioner/task_definition.tf`, `shifter/engine/provisioner/config.py`, `terraform_vars.py` |
-| Runtime subnet/instance placement | `shifter/engine/provisioner/terraform/modules/range/main.tf` |
-| IAM AZ constraint | `platform/terraform/modules/engine-provisioner/iam.tf` |
+| Env binding (`RANGE_AVAILABILITY_ZONE`) | `platform/terraform/modules/portal/eks-provisioner-env/main.tf`, `shifter/engine/provisioner/realization/ec2/runtime.py` |
+| Runtime subnet/instance placement | `shifter/engine/provisioner/realization/ec2/network_apply.py` |
+| IAM AZ constraint | `platform/terraform/modules/provisioner-iam/main.tf` |
 
 ## Non-goals
 

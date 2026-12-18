@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from executors.base import ExecutorError
+from cloud.exceptions import CloudProviderNotImplementedError
 from instances import password_setup, setup
 from orchestrators.setup.orchestrator import SetupError
 
@@ -17,9 +17,9 @@ def _execution(*, stdout: str = "") -> password_setup.GuestExecutionContext:
     executor.run_command.return_value = SimpleNamespace(success=True, stdout=stdout)
     return password_setup.GuestExecutionContext(
         executor=executor,
-        target="i-0123456789",
+        target="10.20.30.40",
         document_name="AWS-RunPowerShellScript",
-        transport_name="ssm",
+        transport_name="range-pod-ssh",
     )
 
 
@@ -33,151 +33,39 @@ def test_resolves_password_from_active_secret_store(monkeypatch):
     secrets_store.get_secret.assert_called_once_with("arn:guest-password")
 
 
-@pytest.mark.parametrize(
-    ("platform", "expected_script"),
-    [
-        ("windows", password_setup._WINDOWS_SSH_HOST_KEY_SCRIPT),
-        ("linux", password_setup._LINUX_SSH_HOST_KEY_SCRIPT),
-    ],
-)
-def test_reads_and_normalizes_ssh_host_key_over_ssm(platform, expected_script):
-    execution = _execution(stdout="noise\nSHIFTER_SSH_HOST_KEY=ssh-ed25519 AAAATEST guest@host\n")
+@pytest.mark.parametrize("provider", ["aws", "azure"])
+def test_password_push_refuses_non_gcp_provider(monkeypatch, provider):
+    """AWS ranges use the native ec2 backend, so the legacy password path refuses AWS."""
+    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: provider)
+    resolve = MagicMock()
+    run_plan = MagicMock()
+    monkeypatch.setattr(password_setup, "_resolve_rdp_password_from_secret_ref", resolve)
+    monkeypatch.setattr(password_setup, "_run_password_plan", run_plan)
 
-    result = password_setup._read_aws_ssh_host_key_or_raise(
-        execution,
-        platform=platform,
-        failure_prefix="password push failed",
-    )
-
-    assert result == "ssh-ed25519 AAAATEST"
-    execution.executor.run_command.assert_called_once_with(
-        execution.target,
-        expected_script,
-        timeout_seconds=60,
-        document_name=execution.document_name,
-    )
-
-
-def test_rejects_missing_or_non_ed25519_ssh_host_key():
-    execution = _execution(stdout="SHIFTER_SSH_HOST_KEY=ssh-rsa AAAATEST\n")
-
-    with pytest.raises(SetupError, match="valid ed25519 SSH host key"):
-        password_setup._read_aws_ssh_host_key_or_raise(
-            execution,
-            platform="windows",
-            failure_prefix="password push failed",
-        )
-
-
-def test_host_key_read_wraps_executor_error():
-    execution = _execution()
-    execution.executor.run_command.side_effect = ExecutorError("offline")
-
-    with pytest.raises(SetupError, match="could not read the SSH host key over SSM"):
-        password_setup._read_aws_ssh_host_key_or_raise(
-            execution,
-            platform="windows",
-            failure_prefix="password push failed",
-        )
-
-
-@pytest.mark.parametrize(
-    "instance_data",
-    [
-        {"ssh_key_secret_arn": "arn:ssh-key"},
-        {"private_ip": "10.20.30.40"},
-    ],
-)
-def test_aws_password_execution_requires_ip_and_key_reference(instance_data):
-    execution = _execution()
-
-    with pytest.raises(SetupError, match="missing private_ip or ssh_key_secret_arn"):
-        password_setup._build_aws_password_execution_or_raise(
-            execution,
-            instance_data,
+    with pytest.raises(CloudProviderNotImplementedError, match=provider):
+        password_setup.set_local_password_or_raise(
+            MagicMock(),
+            _execution(),
+            {"rdp_password_secret_arn": "arn:guest-password"},
             ssh_user="Administrator",
             platform="windows",
             failure_prefix="password push failed",
         )
 
-
-def _patch_aws_password_execution_dependencies(monkeypatch, ssh_executor):
-    monkeypatch.setattr(password_setup, "_read_aws_ssh_host_key_or_raise", lambda *_a, **_kw: "ssh-ed25519 KEY")
-    secrets_store = MagicMock()
-    secrets_store.get_secret.return_value = "PRIVATE KEY"
-    monkeypatch.setattr("instances.password_setup.get_secrets_store", lambda: secrets_store)
-    constructor = MagicMock(return_value=ssh_executor)
-    monkeypatch.setattr("instances.password_setup.GuestSSHExecutor", constructor)
-    return constructor
+    resolve.assert_not_called()
+    run_plan.assert_not_called()
 
 
-def test_builds_ready_host_key_pinned_aws_password_execution(monkeypatch):
-    ssh_executor = MagicMock()
-    constructor = _patch_aws_password_execution_dependencies(monkeypatch, ssh_executor)
-
-    result = password_setup._build_aws_password_execution_or_raise(
-        _execution(),
-        {"private_ip": "10.20.30.40", "ssh_key_secret_arn": "arn:ssh-key"},
-        ssh_user="Administrator",
-        platform="windows",
-        failure_prefix="password push failed",
-    )
-
-    assert result.target == "10.20.30.40"
-    assert result.transport_name == "pinned-ssh"
-    constructor.assert_called_once_with(
-        private_key="PRIVATE KEY",
-        username="Administrator",
-        host_public_key="ssh-ed25519 KEY",
-        known_hosts_host="10.20.30.40",
-    )
-    ssh_executor.wait_for_ready.assert_called_once_with(
-        "10.20.30.40",
-        timeout_seconds=120,
-        document_name="AWS-RunPowerShellScript",
-    )
-
-
-def test_closes_aws_password_execution_when_ssh_never_becomes_ready(monkeypatch):
-    ssh_executor = MagicMock()
-    ssh_executor.wait_for_ready.side_effect = ExecutorError("offline")
-    _patch_aws_password_execution_dependencies(monkeypatch, ssh_executor)
+def test_password_push_keeps_secret_value_out_of_the_script(monkeypatch):
     execution = _execution()
-    instance_data = {"private_ip": "10.20.30.40", "ssh_key_secret_arn": "arn:ssh-key"}
-
-    with pytest.raises(SetupError, match="pinned SSH transport did not become ready"):
-        password_setup._build_aws_password_execution_or_raise(
-            execution,
-            instance_data,
-            ssh_user="Administrator",
-            platform="windows",
-            failure_prefix="password push failed",
-        )
-
-    ssh_executor.close.assert_called_once_with()
-
-
-def test_aws_password_push_uses_secret_value_on_separate_ssh_execution(monkeypatch):
-    original_execution = _execution()
-    password_executor = MagicMock()
-    password_execution = password_setup.GuestExecutionContext(
-        executor=password_executor,
-        target="10.20.30.40",
-        document_name="AWS-RunPowerShellScript",
-        transport_name="pinned-ssh",
-    )
+    orchestrator = MagicMock()
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: "aws")
-    monkeypatch.setattr(
-        password_setup,
-        "_build_aws_password_execution_or_raise",
-        lambda *_args, **_kwargs: password_execution,
-    )
+    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: "gcp")
     monkeypatch.setattr(
         password_setup,
         "_resolve_rdp_password_from_secret_ref",
-        lambda ref: "Real-Runtime-Password!" if ref == "arn:guest-password" else None,
+        lambda ref: "Real-Runtime-Password!" if ref == "projects/p/secrets/runtime" else None,
     )
 
     def capture_run(orchestrator, execution, plan, context, failure_prefix):
@@ -192,19 +80,16 @@ def test_aws_password_push_uses_secret_value_on_separate_ssh_execution(monkeypat
     monkeypatch.setattr(password_setup, "_run_password_plan", capture_run)
 
     password_setup.set_local_password_or_raise(
-        MagicMock(),
-        original_execution,
-        {
-            "private_ip": "10.20.30.40",
-            "ssh_key_secret_arn": "arn:ssh-key",
-            "rdp_password_secret_arn": "arn:guest-password",
-        },
+        orchestrator,
+        execution,
+        {"rdp_password_secret_arn": "projects/p/secrets/runtime"},
         ssh_user="Administrator",
         platform="windows",
         failure_prefix="password push failed",
     )
 
-    assert captured["execution"] is password_execution
+    assert captured["orchestrator"] is orchestrator
+    assert captured["execution"] is execution
     assert captured["context"] == {
         "rdp_username": "Administrator",
         "rdp_password": "Real-Runtime-Password!",
@@ -212,7 +97,6 @@ def test_aws_password_push_uses_secret_value_on_separate_ssh_execution(monkeypat
     plan = captured["plan"]
     assert "Real-Runtime-Password!" not in plan.steps[0].script
     assert plan.steps[0].stdin_input == "{{ rdp_password }}\n"
-    password_executor.close.assert_called_once_with()
 
 
 def test_gcp_password_push_reuses_existing_execution_and_bootstrap_secret(monkeypatch):
@@ -243,40 +127,30 @@ def test_gcp_password_push_reuses_existing_execution_and_bootstrap_secret(monkey
     execution.executor.close.assert_not_called()
 
 
-def test_password_push_closes_owned_execution_when_secret_is_empty(monkeypatch):
-    password_executor = MagicMock()
-    password_execution = password_setup.GuestExecutionContext(
-        executor=password_executor,
-        target="10.20.30.40",
-        document_name="AWS-RunPowerShellScript",
-        transport_name="pinned-ssh",
-    )
-    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: "aws")
-    monkeypatch.setattr(
-        password_setup,
-        "_build_aws_password_execution_or_raise",
-        lambda *_args, **_kwargs: password_execution,
-    )
+def test_password_push_fails_when_secret_is_empty(monkeypatch):
+    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: "gcp")
     monkeypatch.setattr(password_setup, "_resolve_rdp_password_from_secret_ref", lambda _ref: "")
-    instance_data = {"rdp_password_secret_arn": "arn:guest-password"}
-    orchestrator = MagicMock()
+    run_plan = MagicMock()
+    monkeypatch.setattr(password_setup, "_run_password_plan", run_plan)
     execution = _execution()
 
     with pytest.raises(SetupError, match="password fetch returned empty"):
         password_setup.set_local_password_or_raise(
-            orchestrator,
+            MagicMock(),
             execution,
-            instance_data,
+            {"rdp_password_secret_arn": "projects/p/secrets/runtime"},
             ssh_user="Administrator",
             platform="windows",
             failure_prefix="password push failed",
         )
 
-    password_executor.close.assert_called_once_with()
+    run_plan.assert_not_called()
+    # The caller owns the execution, so the password step does not close it.
+    execution.executor.close.assert_not_called()
 
 
-def test_password_push_requires_secrets_manager_reference(monkeypatch):
-    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: "aws")
+def test_password_push_requires_secret_reference(monkeypatch):
+    monkeypatch.setattr(password_setup, "_get_cloud_provider", lambda: "gcp")
     execution = _execution()
     orchestrator = MagicMock()
     instance_data = {"rdp_password_ssm_param_name": "/obsolete/placeholder"}

@@ -214,4 +214,9 @@ PUBLIC_API = (
     "verify_retained_range_status",
     "warm_capacity_scope_ref",
     "policy_admin_registrations",
+    "UsagePeriodError",
+    "UsageReadDenied",
+    "UsageReport",
+    "UsageTotals",
+    "usage_report",
 )

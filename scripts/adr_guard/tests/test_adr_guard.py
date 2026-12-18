@@ -633,6 +633,144 @@ class AdrGuardTests(unittest.TestCase):
         violations = contract_record_violations("ADR-055", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
+    def test_performance_budget_interface_contract_is_structurally_enforced(self) -> None:
+        contract = {
+            "kind": "performance-budget-enforcement/v1",
+            "targets": {
+                "lcp_ms": 2500,
+                "inp_ms": 200,
+                "cls": 0.1,
+                "evidence": "synthetic-lab",
+                "field_conformance_claim": False,
+            },
+            "toolchain": {
+                "runner": "playwright",
+                "browser": "chromium",
+                "vitals_library": "web-vitals",
+                "throttling": "applied-cdp",
+                "bundle_tool": "size-limit",
+                "bundle_plugin": "@size-limit/file",
+                "lighthouse_gate": False,
+                "external_service": False,
+            },
+            "profile": {
+                "id": "mobile-slow-4g",
+                "latency_ms": 562.5,
+                "download_bytes_per_second": 188743,
+                "upload_bytes_per_second": 86400,
+                "cpu_slowdown": 4,
+                "viewport_width": 412,
+                "viewport_height": 823,
+                "device_scale_factor": 1.75,
+                "is_mobile": True,
+                "has_touch": True,
+                "cache": "cold-per-sample",
+                "static_delivery": "whitenoise-gzip",
+            },
+            "sampling": {
+                "samples_per_surface": 5,
+                "aggregation": "median",
+                "retries": 0,
+                "execution": "serial",
+                "missing_or_non_finite_metric": "fail",
+            },
+            "regression": {
+                "comparison": "committed-reference",
+                "lcp_tolerance_percent": 10,
+                "lcp_tolerance_floor_ms": 200,
+                "inp_tolerance_percent": 20,
+                "inp_tolerance_floor_ms": 40,
+                "cls_tolerance": 0.02,
+                "absolute_target_on_pr": "report",
+            },
+            "coverage": {
+                "surface_identity": "adr-055-matrix-id",
+                "new_participant_surface": "fail-until-measured-or-excluded",
+                "stale_reference": "fail",
+                "participant_surfaces": [
+                    "ctf-participant-challenges",
+                    "ctf-participant-challenge-detail",
+                    "ctf-participant-scoreboard",
+                    "ctf-participant-inbox",
+                ],
+            },
+            "bundles": {
+                "compression": "gzip",
+                "paths": "vite-manifest",
+                "spa_cost": "entry-js-and-css-per-spa-route",
+                "retained_django_assets": "per-first-party-file",
+                "over_limit": "fail",
+            },
+            "budget_changes": {
+                "registry": "single-committed-budget-file",
+                "admission": "positive-limits-non-negative-references",
+                "raise": "rationale-and-issue-in-same-change",
+                "review": "codeowner",
+            },
+            "cadence": {
+                "pull_request": "every-pr-dedicated-pr-gate-job",
+                "nightly": "same-definitions-on-dev",
+                "on_demand": "same-runner-loopback-only",
+            },
+            "evidence": {
+                "record": "sanitized-numeric-json",
+                "pull_request": "job-summary",
+                "nightly_retention_days": 90,
+                "dashboard_service": False,
+            },
+            "security": {
+                "pr_permissions": "contents-read",
+                "normal_auth_boundaries": True,
+                "csp_relaxation": False,
+                "free_form_target_url": False,
+                "sensitive_artifacts": False,
+            },
+        }
+
+        self.assertEqual(ADR_GUARD.validate_interface_contract(contract, "ADR-077"), [])
+
+        mutations = {
+            "relaxed LCP target": lambda value: value["targets"].update({"lcp_ms": 4000}),
+            "field conformance overclaim": lambda value: value["targets"].update({"field_conformance_claim": True}),
+            "navigation-only Lighthouse gate": lambda value: value["toolchain"].update({"lighthouse_gate": True}),
+            "external upload": lambda value: value["toolchain"].update({"external_service": True}),
+            "simulated throttling": lambda value: value["toolchain"].update({"throttling": "simulated"}),
+            "faster network": lambda value: value["profile"].update({"latency_ms": 150.0}),
+            "integer latency hides type drift": lambda value: value["profile"].update({"latency_ms": 562}),
+            "no CPU slowdown": lambda value: value["profile"].update({"cpu_slowdown": 1}),
+            "uncompressed static delivery": lambda value: value["profile"].update({"static_delivery": "runserver"}),
+            "warm cache": lambda value: value["profile"].update({"cache": "warm"}),
+            "single sample": lambda value: value["sampling"].update({"samples_per_surface": 1}),
+            "optimistic aggregation": lambda value: value["sampling"].update({"aggregation": "optimistic"}),
+            "retry until pass": lambda value: value["sampling"].update({"retries": 1}),
+            "missing metric as zero": lambda value: value["sampling"].update({"missing_or_non_finite_metric": "zero"}),
+            "wider INP tolerance": lambda value: value["regression"].update({"inp_tolerance_percent": 50}),
+            "missing participant surface": lambda value: value["coverage"]["participant_surfaces"].remove(
+                "ctf-participant-inbox"
+            ),
+            "unregistered participant surface allowed": lambda value: value["coverage"].update(
+                {"new_participant_surface": "warn"}
+            ),
+            "brotli not served": lambda value: value["bundles"].update({"compression": "brotli"}),
+            "over limit warns": lambda value: value["bundles"].update({"over_limit": "warn"}),
+            "silent budget raise": lambda value: value["budget_changes"].update({"raise": "any"}),
+            "zero CLS reference rejected": lambda value: value["budget_changes"].update(
+                {"admission": "positive-limits-and-references"}
+            ),
+            "changed-path-only PR run": lambda value: value["cadence"].update({"pull_request": "frontend-paths-only"}),
+            "dashboard service": lambda value: value["evidence"].update({"dashboard_service": True}),
+            "CSP relaxation": lambda value: value["security"].update({"csp_relaxation": True}),
+            "extra section": lambda value: value.update({"rum": {"enabled": True}}),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label=label):
+                changed = json.loads(json.dumps(contract))
+                mutate(changed)
+                self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-077"))
+
+        violations = contract_record_violations("ADR-077", None)
+        self.assertTrue(any("interface_contract" in item.message for item in violations))
+
     def test_validate_adr_exceptions_rejects_expired_entries(self) -> None:
         errors = ADR_GUARD.validate_adr_exceptions(
             [

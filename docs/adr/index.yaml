@@ -66,7 +66,8 @@
       {"id": "ADR-004-R23", "checks": ["release-workflow-provenance"]},
       {"id": "ADR-004-R24", "checks": ["quality-path-ownership"]},
       {"id": "ADR-004-R25", "checks": []},
-      {"id": "ADR-004-R26", "checks": []}
+      {"id": "ADR-004-R26", "checks": []},
+      {"id": "ADR-004-R27", "checks": ["sonar-scope-declaration"]}
     ]
   },
   {
@@ -885,6 +886,20 @@
     "status": "accepted",
     "rules": [
       {"id": "ADR-076-R1", "checks": []}
+    ]
+  },
+  {
+    "id": "ADR-077",
+    "status": "accepted",
+    "rules": [
+      {"id": "ADR-077-R1", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R2", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R3", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R4", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R5", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R6", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R7", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R8", "checks": ["adr-registry"]}
     ]
   }
 ]

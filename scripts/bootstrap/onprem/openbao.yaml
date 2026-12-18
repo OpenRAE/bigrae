@@ -1,0 +1,8 @@
+---
+- name: Prepare dedicated platform host storage and image archive for OpenBao
+  hosts: platform
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - openbao_host

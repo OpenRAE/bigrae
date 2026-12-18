@@ -14,6 +14,7 @@ DENIED_POLICY = {
     "can_administer_accounts": False,
     "can_administer_platform": False,
     "can_read_audit": False,
+    "can_read_usage": False,
     "can_inspect_operations": False,
     "can_manage_lease_policy": False,
     "can_manage_adapters": False,

@@ -1,6 +1,6 @@
 """Tests for range_terraform.runner module.
 
-Covers destroy_range variable passing (mirrors test_terraform_runner.py for NGFW).
+Covers provider and backend routing for the legacy-plan range runner.
 """
 
 import os
@@ -28,45 +28,29 @@ def _range_cell_variables():
 
 
 class TestProviderRouting:
-    """Test provider-routed module and state prefix selection."""
+    """Test provider and backend routing for apply and destroy."""
 
-    def test_get_range_module_path_defaults_to_aws(self):
-        from range_terraform.runner import AWS_RANGE_MODULE_PATH, get_range_module_path
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "aws"}, clear=True):
-            assert get_range_module_path() == AWS_RANGE_MODULE_PATH
-
-    def test_get_range_module_path_fails_fast_for_gcp(self):
-        from range_terraform.runner import get_range_module_path
-
-        with (
-            patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp"}, clear=True),
-            pytest.raises(RuntimeError, match="does not expose a Terraform module path"),
-        ):
-            get_range_module_path()
-
-    def test_get_range_module_path_raises_for_unsupported_provider(self, monkeypatch):
-        """A future third backend must not silently receive the AWS Terraform
-        module path (the previous ``gcp ? raise : AWS_RANGE_MODULE_PATH`` shape
-        treated any non-gcp value as AWS)."""
+    @pytest.mark.parametrize("provider", ["aws", "azure"])
+    def test_apply_range_refuses_non_gcp_provider(self, monkeypatch, provider):
+        """AWS ranges use the native ec2 backend, so the legacy runner refuses AWS."""
         from cloud.exceptions import CloudProviderNotImplementedError
         from range_terraform import runner
 
-        monkeypatch.setattr(runner, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr(runner, "resolve_cloud_provider", lambda *a, **k: provider)
 
-        with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            runner.get_range_module_path()
+        with pytest.raises(CloudProviderNotImplementedError, match=provider):
+            runner.apply_range("req-123", {"range_id": 42, "subnets": []})
 
-    def test_get_range_state_key_prefix_raises_for_unsupported_provider(self, monkeypatch):
-        """A future third backend must not silently inherit the AWS ``"ranges"``
-        state key prefix."""
+    @pytest.mark.parametrize("provider", ["aws", "azure"])
+    def test_destroy_range_refuses_non_gcp_provider(self, monkeypatch, provider):
+        """Destroy refuses AWS and any other non-GCP provider in the same way."""
         from cloud.exceptions import CloudProviderNotImplementedError
         from range_terraform import runner
 
-        monkeypatch.setattr(runner, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr(runner, "resolve_cloud_provider", lambda *a, **k: provider)
 
-        with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            runner.get_range_state_key_prefix()
+        with pytest.raises(CloudProviderNotImplementedError, match=provider):
+            runner.destroy_range("req-123", variables={"range_id": 42, "subnets": []})
 
     @patch(
         "range_terraform.runner.vm_runtime_assets.apply_range_assets",
@@ -154,18 +138,6 @@ class TestProviderRouting:
             call.network_destroy("req-123", {"range_id": 42, "subnets": []}),
         ]
 
-    def test_get_range_state_key_prefix_uses_provider_specific_paths(self):
-        from range_terraform.runner import get_range_state_key_prefix
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "aws"}, clear=True):
-            assert get_range_state_key_prefix() == "ranges"
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gdc"}, clear=True):
-            assert get_range_state_key_prefix() == "gcp/gdc-ranges"
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gce"}, clear=True):
-            assert get_range_state_key_prefix() == "gcp/gce-range-cells"
-
     def test_apply_range_dispatches_to_gce_range_cell_backend(self):
         from range_terraform.runner import apply_range
 
@@ -222,86 +194,3 @@ class TestProviderRouting:
             pytest.raises(RuntimeError, match="Missing required GCE range-cell configuration"),
         ):
             destroy_range("req-123", variables=variables, backend="gce")
-
-    def test_has_terraform_state_short_circuits_provider_native_gcp_backends(self):
-        from range_terraform.runner import has_terraform_state
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp"}, clear=True):
-            assert has_terraform_state("req-123") is False
-
-        with patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gce"}, clear=True):
-            assert has_terraform_state("req-123") is False
-
-
-class TestDestroyRange:
-    """Test destroy_range passes variables correctly.
-
-    Issue #1103: destroy() stages a writable workspace under TERRAFORM_WORKSPACE_DIR,
-    runs terraform from the staged path, and cleans the staged tree up on success and
-    failure. These tests cover the public destroy_range contract: var-file is passed
-    iff variables are supplied, and the staged workspace is removed when the call
-    returns.
-    """
-
-    @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base._run.run_terraform")
-    def test_destroy_with_variables_writes_tfvars(self, mock_run, tmp_path, monkeypatch):
-        """When variables are provided, destroy should write tfvars and pass -var-file."""
-        from range_terraform.runner import destroy_range
-
-        source = tmp_path / "src" / "modules" / "range"
-        source.mkdir(parents=True)
-        (source / "main.tf").write_text("# main\n")
-        workspace_root = tmp_path / "workspace"
-        monkeypatch.setenv("TERRAFORM_WORKSPACE_DIR", str(workspace_root))
-        monkeypatch.setenv("TF_STATE_BUCKET", "shifter-dev-pulumi-state")
-
-        variables = {"range_id": 42, "user_id": 1, "request_uuid": "req-123"}
-        destroy_range("req-123", source, variables=variables)
-
-        # Last call to run_terraform was the destroy command; assert -var-file present.
-        destroy_args = mock_run.call_args[0][0]
-        assert any("-var-file=" in arg for arg in destroy_args)
-        # The staged workspace must be cleaned up.
-        assert not (workspace_root / "req-123").exists()
-
-    @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base._run.run_terraform")
-    def test_destroy_without_variables_no_var_file(self, mock_run, tmp_path, monkeypatch):
-        """When no variables provided, destroy should not pass -var-file."""
-        from range_terraform.runner import destroy_range
-
-        source = tmp_path / "src" / "modules" / "range"
-        source.mkdir(parents=True)
-        (source / "main.tf").write_text("# main\n")
-        workspace_root = tmp_path / "workspace"
-        monkeypatch.setenv("TERRAFORM_WORKSPACE_DIR", str(workspace_root))
-        monkeypatch.setenv("TF_STATE_BUCKET", "shifter-dev-pulumi-state")
-
-        destroy_range("req-123", source)
-
-        destroy_args = mock_run.call_args[0][0]
-        assert not any("-var-file=" in arg for arg in destroy_args)
-        assert "-auto-approve" in destroy_args
-        assert not (workspace_root / "req-123").exists()
-
-    @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    def test_destroy_cleans_up_workspace_on_failure(self, tmp_path, monkeypatch):
-        """Staged workspace must be removed even when terraform destroy fails — otherwise
-        terraform.tfvars.json (which can carry secrets) would persist on the volume."""
-        from range_terraform.runner import destroy_range
-
-        source = tmp_path / "src" / "modules" / "range"
-        source.mkdir(parents=True)
-        (source / "main.tf").write_text("# main\n")
-        workspace_root = tmp_path / "workspace"
-        monkeypatch.setenv("TERRAFORM_WORKSPACE_DIR", str(workspace_root))
-        monkeypatch.setenv("TF_STATE_BUCKET", "shifter-dev-pulumi-state")
-
-        with (
-            patch("terraform_base._run.run_terraform", side_effect=RuntimeError("destroy failed")),
-            pytest.raises(RuntimeError, match="destroy failed"),
-        ):
-            destroy_range("req-123", source, variables={"range_id": 42})
-
-        assert not (workspace_root / "req-123").exists()

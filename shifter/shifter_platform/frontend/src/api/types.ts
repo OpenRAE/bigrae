@@ -6,6 +6,9 @@ export type ContentScopePage = components["schemas"]["ContentScopePage"];
 
 export type AuditLog = components["schemas"]["AuditLog"];
 export type PaginatedAuditLogList = components["schemas"]["PaginatedAuditLogList"];
+// Per-user usage totals (#325); the Engine report service is authoritative.
+export type UsageReport = components["schemas"]["UsageReport"];
+export type UsageTotals = components["schemas"]["UsageTotals"];
 export type Bootstrap = components["schemas"]["Bootstrap"];
 export type BootstrapModes = components["schemas"]["BootstrapModes"];
 export type BootstrapPermissions = components["schemas"]["BootstrapPermissions"];

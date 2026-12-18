@@ -81,3 +81,15 @@ def stage_artifacts(source: Path, destination: Path, manifest: OnpremReleaseMani
         "system-configuration.json": manifest.foundation.system_configuration,
     }
     return {name: copy_verified(source / name, destination / name, pin.digest) for name, pin in pins.items()}
+
+
+def stage_openbao_artifacts(source: Path, destination: Path, manifest: OnpremReleaseManifest) -> dict[str, Path]:
+    """Stage and digest-verify the complete OpenBao release payload before host effects."""
+    if manifest.openbao is None:
+        raise DeploymentInputError("OpenBao bootstrap requires complete OpenBao release artifacts")
+    private_workdir(destination)
+    pins = {
+        "openbao-images.tar.zst": manifest.openbao.image_archive,
+        "openbao-configuration.json": manifest.openbao.configuration,
+    }
+    return {name: copy_verified(source / name, destination / name, pin.digest) for name, pin in pins.items()}

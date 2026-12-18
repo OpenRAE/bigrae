@@ -128,7 +128,7 @@ locals {
   # roles are inherently project scoped (Firebase Auth, Pub/Sub, Artifact
   # Registry, Compute). Secret Manager payload access and Cloud Storage object
   # access are bound per named resource below, never at project scope. The
-  # check_tf_gcp_iam_resource_scope guard fails closed on any secret/storage
+  # Checkov policies CKV_SHIFTER_300 to 312 fail closed on any secret/storage
   # payload/admin role added here.
   workload_project_roles = {
     # Authority renewal uses metadata identity without application cloud roles.

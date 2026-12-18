@@ -26,6 +26,7 @@ Operators own these procedures:
 - [Validate a dedicated installation contract](validate-onprem-contract.md): local checks without deployment support.
 - [Bootstrap a dedicated platform foundation](bootstrap-onprem-foundation.md): experimental RKE2 foundation on three hosts.
 - [Install dedicated Ceph storage](install-onprem-storage.md): experimental Rook/Ceph block and RGW object storage.
+- [Install dedicated OpenBao and certificate services](install-onprem-openbao.md): experimental Raft, Shamir custody, JWT roles, and internal PKI.
 - [Register GCP range projects](register-gcp-range-projects.md).
 - [Set up an NGFW demo](ngfw-demo.md).
 - [BigRAE rename cutover](bigrae-rename-cutover.md).

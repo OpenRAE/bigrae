@@ -237,9 +237,9 @@ The first slice intentionally stays small:
   index, the exceptions, the repository identity, the dev ruleset, the
   coverage manifest, and the interface contracts. A record outside `docs/adr`, an unreadable record, and a record
   without an index entry fail the check. It also validates the closed
-  typed interface contracts required by ADR-032, ADR-039, ADR-051, ADR-054, and
-  ADR-055. Each contract is the `json` code block under the
-  `## Interface contract` heading of its ADR record. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. This is structural enforcement
+  typed interface contracts required by ADR-032, ADR-039, ADR-051, ADR-054,
+  ADR-055, and ADR-077. Each contract is the `json` code block under the
+  `## Interface contract` heading of its ADR record. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. The `performance-budget-enforcement/v1` contract pins ADR-077's Core Web Vitals targets, `mobile-slow-4g` profile, sampling, and tolerances. It also pins bundle accounting, budget changes, cadence, evidence, and the security boundary. Its exact values live in `PERFORMANCE_FIXED_SECTIONS`. This is structural enforcement
   of accepted decisions, not a substitute for their runtime, migration, IAM,
   network, browser, or manual-audit tests.
 
@@ -391,7 +391,10 @@ The first slice intentionally stays small:
 - `actionlint`
   Lints GitHub Actions workflows beyond plain YAML validation.
 
-- Django i18n/static artifact tests enforce ADR-016-R3. The owners are `tests/config/test_i18n_configuration.py` and `tests/platform/test_portal_dockerfile.py` under `shifter/shifter_platform/`. They require image builds to run `compilemessages` before `collectstatic`. They also prohibit runtime static-artifact rebuilding in `entrypoint.sh`.
+- Two checks enforce ADR-016-R3.
+  The Trivy check `SHIFTER-DS-002` in `scripts/trivy-checks/dockerfile/` requires `compilemessages` before `collectstatic` in the same image stage.
+  `shifter/shifter_platform/tests/test_entrypoint_native_sql.py` runs `entrypoint.sh` against command doubles.
+  It requires that the web start runs no `compilemessages` or `collectstatic`.
 
 - `deploy-workflow-plan-scope`
   Enforces ADR-003-R2. The `shifter_platform` change filter in
@@ -663,52 +666,60 @@ The first slice intentionally stays small:
   (`check-rds-pending-modifications-lint` / `-tests` in `_quality.yml`),
   and the applicable Ruff commit hooks. The package test suite runs in CI.
 
-- `check-tf-kms-secrets-grant`
-  Pre-commit and CI enforce the portal Secrets Manager CMK grant through `terraform-lint`. A role granting `secretsmanager:GetSecretValue` must also grant `kms:Decrypt` on that CMK. Covering wildcards include `secretsmanager:*`, `secretsmanager:Get*`, and `*`. The grant
-  must satisfy all three predicates in the SAME Statement: Action
-  covers `kms:Decrypt` (action wildcard matching is done with
-  `fnmatch`, so `kms:*` and `kms:De*` also satisfy); Resource is
-  `var.secrets_manager_kms_key_arn` or `var.secrets_kms_key_arn`
-  (both module-input names refer to the same physical portal CMK in
-  retained modules) or `"*"` / `["*"]` (accepted
-  when the same statement carries the service condition); Condition
-  `StringEquals` or `StringLike` with
-  `"kms:ViaService" = "secretsmanager.<region>.amazonaws.com"`. The
-  per-statement coexistence check matters because IAM evaluates each
-  Statement in isolation; spreading the predicates across separate
-  statements does not satisfy a single Decrypt call. Independently,
-  any IAM Statement granting `kms:Decrypt` on `Resource="*"` (or
-  `["*"]`) must carry a `kms:ViaService` condition pinning to some
-  service; unconditioned wildcard `kms:Decrypt` is too broad.
-  Existence is gated on `secretsmanager:GetSecretValue` (not file
-  layout) so unrelated roles that happen to live in the same file
-  are not forced to acquire unnecessary KMS grants. Scoped via the
-  matching CI invocation list. Retired module paths do not establish
-  current coverage. The checker and tests below define the retained rule.
+- `shifter_kms_secrets_grant` (Checkov policies CKV_SHIFTER_60 and CKV_SHIFTER_61)
+  The blocking `security-iac` CI job enforces the portal Secrets Manager CMK
+  grant. A role that grants `secretsmanager:GetSecretValue` must also grant
+  `kms:Decrypt` on that CMK. Covering wildcards include `secretsmanager:*`,
+  `secretsmanager:Get*`, and `*`. Enforces ADR-004-R10.
 
-  Because the role/grant pairing is evaluated **within a single
-  file** (cross-file aggregation is deliberately out of scope; see
-  the checker's module docstring), each role must stay in the same
-  file as its `secretsmanager` and `kms:Decrypt` policies. Splitting
-  them across siblings leaves the check passing while verifying
-  nothing. The
-  check is implemented in
-  `scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py`
-  and tested in
-  `scripts/check_tf_kms_secrets_grant/test_check_tf_kms_secrets_grant.py`
-  with stdlib `unittest` (mirrors `check_tf_iam_ec2_scope`). The checker tests run in CI. The former `check-tf-checker-tests` pre-commit hook is absent from the current configuration. Parser regressions must be checked even when current Terraform files remain valid. Enforces ADR-004-R10. This backstops the CMK-rotation failure in #52, where missing `kms:Decrypt` caused ECS secret injection to fail. The error was `AccessDeniedException: Access to KMS is not allowed`. An entrypoint `export VAR=$(fetch_runtime_secret …)` pattern had also hidden the fetch failure. See `entrypoint-lib.sh` and `tests/test_entrypoint_lib.sh` under `shifter/shifter_platform/`.
+  One Statement must hold all three predicates:
+
+  - The Action covers `kms:Decrypt`. Action matching uses `fnmatch`, so
+    `kms:*` and `kms:De*` also match.
+  - The Resource is `var.secrets_manager_kms_key_arn` or
+    `var.secrets_kms_key_arn`. Both module-input names refer to the same
+    physical portal CMK in retained modules. `"*"` or `["*"]` is accepted when
+    the same Statement has the service condition.
+  - The Condition is `StringEquals` or `StringLike` with
+    `"kms:ViaService" = "secretsmanager.<region>.amazonaws.com"`.
+
+  IAM evaluates each Statement in isolation, so predicates in separate
+  statements do not satisfy one Decrypt call. Separately, a Statement that
+  grants `kms:Decrypt` on `Resource="*"` (or `["*"]`) must have a
+  `kms:ViaService` condition for some service. An unconditioned wildcard
+  `kms:Decrypt` is too broad. Only a `secretsmanager:GetSecretValue` grant
+  makes the KMS grant necessary, so other roles in the same file do not need a
+  KMS grant.
+
+  The policies apply only to `platform/terraform/modules/provisioner-iam`. A
+  grant counts only from an `aws_iam_role_policy` in the same file that is
+  attached to the same role. Keep each role in the same file as its
+  `secretsmanager` and `kms:Decrypt` policies. If you put them in sibling
+  files, the check passes but verifies nothing.
+
+  The policies are in `scripts/checkov_policies/shifter_kms_secrets_grant.py`,
+  and their tests are in `scripts/tests/checkov_policies/test_kms_secrets_grant.py`.
+  The check backstops the CMK-rotation failure in #52, where missing
+  `kms:Decrypt` caused ECS secret injection to fail. The error was
+  `AccessDeniedException: Access to KMS is not allowed`. An entrypoint
+  `export VAR=$(fetch_runtime_secret …)` pattern had also hidden the fetch
+  failure. See `entrypoint-lib.sh` and `tests/test_entrypoint_lib.sh` under
+  `shifter/shifter_platform/`.
 
 - `check-portal-target-sg-sources`
   Pre-commit and CI require narrow portal target-service ingress for Django:8000 and Guacamole client:8080. Sources must be security-group references or `module.vpc.alb_ingress_subnet_cidrs`. The whole public tier is forbidden because standalone public workloads also use it.
   Scoped to the retained `dev` and `prod` portal roots. Enforces ADR-004-R11.
 
-- `check-tf-iam-ec2-scope`
-  Pre-commit hook AND CI step rejecting mutable EC2 instance lifecycle
-  actions (`TerminateInstances`, `StopInstances`, `StartInstances`,
-  `ModifyInstanceAttribute`, `ModifyInstanceMetadataOptions`) on a
-  wildcard resource, and requiring the BigRAE ownership resource-tag
-  conditions. The original gap was missing live-Terraform CI enforcement (#1846). Local hooks and a CI unit test alone could miss a regression after bypassed hooks. The live CI invocation closed that gap. The live CI invocation was added to
-  close that gap.
+- `shifter_iam_ec2_scope` (Checkov policies CKV_SHIFTER_30 to CKV_SHIFTER_33)
+  The blocking `security-iac` CI job checks the `ec2_provisioning` policy of
+  the provisioner. The mutable EC2 instance lifecycle actions are
+  `TerminateInstances`, `StopInstances`, `StartInstances`,
+  `ModifyInstanceAttribute`, and `ModifyInstanceMetadataOptions`. The policies
+  require these actions to be enumerated, not wildcards, and to target instance
+  ARNs. They also require the Shifter ownership resource-tag conditions and keep
+  EC2 Describe actions out of lifecycle statements. The original gap was missing
+  live-Terraform CI enforcement (#1846). Local hooks and a CI unit test alone
+  could miss a regression after bypassed hooks. The live CI scan closes that gap.
 
 - `dev-merge-queue`
   Enforces ADR-003-R9. The check runs at fast and CI levels. It reads the `dev` ruleset in `docs/adr/dev-ruleset.json` and the workflows as data.
@@ -876,6 +887,13 @@ one parser for it. The `_quality.yml` path-detection job runs
 rejects any unclassified changed path before it emits job selection (the
 fail-closed boundary). The `quality-path-ownership` check enforces ADR-004-R24 against the complete repository. It checks estate completeness, per-path lint/security/test ownership, and reachability through the real workflow.
 
+The `sonar-scope-declaration` check enforces ADR-004-R27.
+`.ground-control.yaml` declares `sonarcloud.scope`, and Ground Control accepts a skipped SonarCloud check only from that scope.
+`sonar_scope_patterns()` in `scripts/quality_ownership/contract.py` derives the scope from the contract's SonarCloud routing.
+The check fails when the declared `include` list differs from that derived list, or when `exclude` is not empty.
+It also fails for a routed glob that is not a literal path or a literal `dir/**`.
+`sonar-project.properties` is in `force_full_matrix`, so a change to the SonarCloud analysis policy runs SonarCloud.
+
 Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Each of the three standalone deployment utilities has a blocking Bandit job. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
 
 Container inputs use BuildKit checks/ShellCheck/Trivy; the root
@@ -927,7 +945,7 @@ deployment configuration only.
 
 The check is split for reuse: `scripts/adr_guard/_guard/_repository_identity.py`
 loads and validates the declaration, and
-`scripts/adr_guard/_guard/checks/repository_identity.py` runs the scan. The GCP WIF module retains a repository-name default so CKV_GCP_125 can resolve its trust subject. The identity-literals check matches owner/repository pairs and IDs, not isolated organization or repository strings. `scripts/check_tf_gcp_wif_trust` rejects a default on the
+`scripts/adr_guard/_guard/checks/repository_identity.py` runs the scan. The GCP WIF module retains a repository-name default so CKV_GCP_125 can resolve its trust subject. The identity-literals check matches owner/repository pairs and IDs, not isolated organization or repository strings. The Checkov policy CKV_SHIFTER_420 rejects a default on the
 immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Design Constraints
@@ -940,6 +958,39 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Guardrail maintenance log
 
+- **Terraform Checkov policies (#2878)**: Shifter custom Checkov policies in
+  `scripts/checkov_policies/` replace the repo-native `scripts/check_tf_*`
+  Terraform checkers and their pre-commit hooks and CI steps. The blocking
+  `security-iac` job runs the policies and their tests. The shared parser
+  helper is `scripts/checkov_policies/shifter_terraform_source.py`.
+  `scripts/terraform/validation_inventory.py` replaces `check_tf_roots` with the
+  same behavior. `scripts/bootstrap/gcp_resolved_plan.py` is now the GCP
+  resolved-plan verifier.
+- **Retired Terraform checks (#2878)**: the legacy AWS range module
+  `shifter/engine/provisioner/terraform/modules/range` and its VPN NLB and VPN
+  gateway were removed. Thus `check_tf_sg_cidrs`, `check_tf_iam_ssm_scope`, and
+  the VPN NLB and VPN gateway parts of the ELB scope and role-naming checks are
+  retired. No rule replaces them, because their only subject was removed.
+- **Infrastructure rules at their tool owners (#2877)**: the platform (Django) suite no longer asserts on the text of infrastructure files.
+  `quality-path-ownership` now also rejects a responsibility job that has a step with `continue-on-error`.
+  Such a step lets the job pass when its check fails.
+  `test_deploy_workflow.py` evaluates the `run_stack_smoke` input for each change signal.
+  It also requires that no `_quality.yml` job requests an OIDC token.
+  It requires that the OpenFGA conformance and browser gate steps always run the OpenFGA harness, and that conformance coverage reaches Sonar.
+  `container-images-lint-security` runs the repository Trivy checks `SHIFTER-DS-001` and `SHIFTER-DS-002` on each Dockerfile, and it tests those checks.
+  The `portal_image_context` unit now owns the portal Dockerfile, and the new `container_policy` unit owns `scripts/trivy-checks/**`.
+  Both checks classify a command by the program that it runs, not by the words in its arguments.
+  A prerequisite counts only in the same RUN as its consumer, joined only by `&&`.
+  `stack-smoke-lint-security` runs the syntax-tree harness rules in `scripts/stack-smoke/lint_harness.py`.
+  One rule requires `stack_smoke.sh` to run each security operation under strict mode as a command that can fail the run.
+  The lane also runs each required harness helper and the worker loop against a docker double.
+  The stack smoke and `gcp-deployer-image` check that each distribution in the built image is in the production export.
+  The stack smoke also checks the compiled message catalogs.
+  The new `local_compose` unit routes the Compose file to the Compose contract in `container-images-lint-security`.
+  The `gcp_scripts` unit now owns `scripts/smoke-test-gcp.sh`, and its tests run the wrapper against a kubectl double.
+  `admission-apiserver` also runs the rendered admission policy cases, so a policy-only change runs them.
+  `test_deploy_workflow.py` finds these smoke and check steps by their command.
+  Each such step must run only that one command, with no shell control flow, and with no condition.
 - **MCP npm workspace (#3062)**: the MCP packages are one npm workspace with one lock and one ESLint configuration.
   The quality contract has one `mcp` unit. `mcp-lint` and `mcp-tests` each install once and do not use a matrix.
   The contract rejects the retired `mcp` unit key and the `matrix` job selector.
@@ -1212,7 +1263,8 @@ These guardrails changed with it:
 
 - `release-workflow-provenance` (described above) guards the release
   workflow that builds the images and the deployer image.
-- `scripts/check_tf_gcp_wif_trust` runs in the Terraform lint job. No `release`
+- The `shifter_gcp_wif_trust` Checkov policies run in the blocking
+  `security-iac` job. No `release`
   purpose exists, because the release workflow publishes to the public
   registry with the workflow token (#2659). Each token-creator or act-as grant
   outside the build self-grants must use the single `impersonation`

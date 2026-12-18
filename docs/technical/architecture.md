@@ -523,6 +523,12 @@ The legacy `management.models.ActivityLog` table retains historical activity rec
 Engine capacity decisions use the shared capacity-assessment audit vocabulary
 and the same validated, append-only store as other administrative events.
 
+Engine owns the per-user usage ledger (`engine_usage_interval`).
+The operation result applier writes it in the transaction that applies a range or NGFW result.
+Owner, scope, and workspace moves split open intervals in the move transaction.
+Holders of `installation.read_usage` read the totals through the
+[usage metering report](shifter_platform/usage-metering.md).
+
 Backup existence is not evidence of a successful restore rehearsal.
 
 ### Disposable VM workers

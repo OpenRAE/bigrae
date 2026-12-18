@@ -13,6 +13,7 @@ import logging
 import os
 from typing import Any
 
+from cloud.exceptions import CloudProviderNotImplementedError
 from db.state import _get_cloud_provider
 from executors.base import CommandExecutor
 from executors.factory import GuestExecutionContext, build_guest_execution_context
@@ -170,18 +171,24 @@ def _run_dc_setup(
     xdr_required: bool = False,
     agent_sha256: str = "",
 ) -> bool:
-    """Run setup for a DC instance."""
+    """Run setup for a DC instance on a legacy-plan GCP range.
+
+    AWS ranges use the native ``ec2`` backend, so this path refuses AWS and
+    every other non-GCP provider before it opens a guest transport.
+    """
+    provider = _get_cloud_provider()
+    if provider != "gcp":
+        raise CloudProviderNotImplementedError(provider)
     logger.info("DC instance_fp=%s starting setup...", safe_log_fingerprint(instance_id))
     domain_name = dc_config.get("domain_name", "")
     netbios_name = dc_config.get("netbios_name", "")
     logger.info("Domain: %s, NetBIOS: %s", domain_name, netbios_name)
 
-    provider = _get_cloud_provider()
     execution = build_guest_execution_context(instance_data, os_type="windows", role="dc")
     executor = execution.executor
     orchestrator = SetupOrchestrator(executor=executor)
 
-    # Wait up to 30 min for the DC AMI's sysprep reboot cycles to settle.
+    # Wait up to 30 min for the DC image's sysprep reboot cycles to settle.
     logger.info("Waiting for %s connectivity on DC %s...", execution.transport_name, execution.target)
     execution.wait_for_ready(timeout_seconds=1800)
     logger.info("DC instance_fp=%s ready via %s", safe_log_fingerprint(instance_id), execution.transport_name)

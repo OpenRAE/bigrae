@@ -1,10 +1,9 @@
 """Terraform variable builders for Shifter range provisioning.
 
-Maps a hydrated
-range spec into the inputs the Terraform range module expects:
-per-instance dicts, per-subnet nested config, NGFW attachment
-resolution, AWS-only AMI / instance-profile / Secrets Manager CMK
-variables, and the top-level ``_build_range_terraform_variables``.
+Maps a hydrated range spec into the inputs of the legacy-plan GCP range
+backends: per-instance dicts, per-subnet nested config, NGFW attachment
+resolution, and the top-level ``_build_range_terraform_variables``. AWS ranges
+use the native ``ec2`` backend, so these builders refuse AWS.
 """
 
 from __future__ import annotations
@@ -16,12 +15,6 @@ from typing import Any
 
 from shared.contracts.range_cells import build_gcp_vm_range_cell_request
 
-from catalog.instances import (
-    _get_dc_instance_type,
-    _get_kali_instance_type,
-    _get_victim_instance_type,
-    _get_windows_instance_type,
-)
 from cloud.exceptions import CloudProviderNotImplementedError
 from config import (
     generate_presigned_url,
@@ -34,7 +27,6 @@ from config import (
 from db import get_user_ngfw_data
 from db.state import _get_cloud_provider
 from executors.factory import get_sftp_root_directory
-from range_terraform.ami import get_ami_id
 
 logger = logging.getLogger(__name__)
 
@@ -50,41 +42,25 @@ def _resolve_tf_os_type(role: str, os_type: str) -> str:
     return resolved
 
 
-def _resolve_instance_type(role: str, tf_os_type: str, override: str | None) -> str:
-    """Pick the EC2 instance type: per-instance override wins; otherwise role/OS defaults.
+def _resolve_instance_type(override: str | None) -> str:
+    """Return the per-instance type override, or an empty string.
 
-    The EC2 instance type is only consumed by the AWS ``aws_instance`` path. GDC
-    ranges size VMs from vCPU/memory/disk profiles (``GDC_*_VCPUS`` / ``MEMORY`` /
-    ``DISK_SIZE_GIB``) via the VM Runtime asset builder, so the AWS
-    ``*_INSTANCE_TYPE`` env vars are intentionally absent on GCP. Don't require
-    them there — return the explicit override if any, otherwise an empty string.
+    GDC ranges size VMs from vCPU/memory/disk profiles (``GDC_*_VCPUS`` /
+    ``MEMORY`` / ``DISK_SIZE_GIB``) through the VM Runtime asset builder, so no
+    role or OS default applies on this path.
     """
-    if override:
-        return override
     provider = resolve_cloud_provider()
-    if provider == "gcp":
-        return ""
-    if provider == "aws":
-        if role == "attacker":
-            resolved = _get_kali_instance_type()
-        elif role == "dc":
-            resolved = _get_dc_instance_type()
-        elif tf_os_type == "windows":
-            resolved = _get_windows_instance_type()
-        else:
-            resolved = _get_victim_instance_type()
-        return resolved
-    raise CloudProviderNotImplementedError(provider)
+    if provider != "gcp":
+        raise CloudProviderNotImplementedError(provider)
+    return override or ""
 
 
 def _range_egress_mode() -> str:
-    """Return the validated AWS runtime egress mode from the task environment.
+    """Return the validated deployment egress mode from the task environment.
 
-    This is the deployment baseline (the operator-declared ``settings.range_egress``
-    rendered onto the provisioner env). It is authoritative only for a range that
-    pinned ``status-quo`` (inherit the baseline); a range that pinned an explicit
-    egress decision uses that decision, never this env (ADR-017-R5 anti-pattern:
-    the deployment env must not override a pinned decision).
+    The value is the deployment baseline (``settings.range_egress`` on the
+    provisioner env). Only a range that pinned ``status-quo`` uses it. A range that
+    pinned an explicit decision uses that decision (ADR-017-R5).
     """
     mode = os.environ.get("RANGE_EGRESS_MODE", "allowlist").strip().lower()
     if mode not in {"allowlist", "none"}:
@@ -93,16 +69,16 @@ def _range_egress_mode() -> str:
 
 
 def _resolve_range_egress_mode(pinned_mode: str) -> str:
-    """Map the pinned effective range egress mode to the AWS runtime route-table bridge.
+    """Map the pinned range egress posture to the ``range_egress_mode`` variable.
 
-    The pinned value is the canonical ``installation.range_egress.RangeEgressMode``
-    posture decided at create (PLAT-238):
+    The pinned value is the ``installation.range_egress.RangeEgressMode`` posture
+    set at create (PLAT-238):
 
-    * ``none``       -> ``none``: no participant default route, NAT, or IGW path.
-    * ``status-quo`` -> inherit the deployment baseline from the provisioner env.
-    * ``deny-all`` / ``allowlist`` -> ``allowlist``: both keep a routed, firewall-
-      enforced egress path in the AWS runtime bridge (the deny-all firewall lanes
-      are applied by the stable range VPC, not the runtime route table).
+    * ``none`` -> ``none``.
+    * ``status-quo`` -> the deployment baseline from the provisioner env.
+    * ``deny-all`` and ``allowlist`` -> ``allowlist``.
+
+    An unknown posture raises ``ValueError``.
     """
     normalized = (pinned_mode or "status-quo").strip().lower()
     if normalized == "none":
@@ -110,10 +86,8 @@ def _resolve_range_egress_mode(pinned_mode: str) -> str:
     if normalized == "status-quo":
         return _range_egress_mode()
     if normalized in {"deny-all", "allowlist"}:
-        # Both keep a routed, firewall-enforced egress path in the AWS runtime bridge.
         return "allowlist"
-    # Fail closed: an unrecognized pinned posture must never silently resolve to a
-    # routed (egress-capable) bridge. A malformed value is a wire/contract error.
+    # Fail closed: an unknown posture must not resolve to an egress-capable mode.
     raise ValueError(f"Unknown pinned range egress mode: {pinned_mode!r}")
 
 
@@ -143,18 +117,16 @@ def _resolve_agent_presigned_url(inst: dict[str, Any], egress_mode: str | None =
 
 
 def _resolve_instance_sftp_root(inst: dict[str, Any], os_type: str, role: str) -> str:
-    """Return the operator-owned Guacamole SFTP root for this AWS instance (#375).
+    """Return the operator-owned Guacamole SFTP root for this instance (#375).
 
     The root is image metadata, never scenario-author input: an instance
     specification is tenant-controlled and may not widen the guest SFTP root, so
     the ``sftp_root_directory`` key is deliberately not read from ``inst``.
 
-    A per-instance ``ami_key`` selects an *overridden* AMI that has no
-    operator-owned root source, so it retains no root (empty) and the connection
-    layer disables SFTP — the built-in per-OS root is not a safe guess for an
-    arbitrary custom image. The base class AMI (no override) is the operator's
-    reference image for that OS and keeps its reference root, atomic with the same
-    ``os_type`` -> AMI pairing the module already uses.
+    A per-instance ``ami_key`` selects a custom image with no operator-owned root.
+    The function then returns an empty root, and the connection layer disables
+    SFTP. Without an override, the instance uses the operator reference image for
+    its OS and keeps the reference root.
     """
     if inst.get("ami_key"):
         return ""
@@ -166,8 +138,7 @@ def _build_tf_instance(inst: dict[str, Any], egress_mode: str | None = None) -> 
     os_type = inst.get("os_type", "ubuntu")
     role = inst.get("role", "victim")
     tf_os_type = _resolve_tf_os_type(role, os_type)
-    instance_type = _resolve_instance_type(role, tf_os_type, inst.get("instance_type"))
-    ami_key = inst.get("ami_key")
+    instance_type = _resolve_instance_type(inst.get("instance_type"))
     return {
         "uuid": inst.get("uuid", ""),
         "name": inst.get("name", ""),
@@ -177,7 +148,6 @@ def _build_tf_instance(inst: dict[str, Any], egress_mode: str | None = None) -> 
         "instance_type": instance_type,
         "agent_presigned_url": _resolve_agent_presigned_url(inst, egress_mode),
         "join_domain": inst.get("join_domain", False),
-        "ami_id": get_ami_id(ami_key) if ami_key else "",
         "sftp_root_directory": _resolve_instance_sftp_root(inst, os_type, role),
     }
 
@@ -200,9 +170,9 @@ def _build_tf_subnets(spec_subnets: list[dict[str, Any]], egress_mode: str | Non
 def _resolve_ngfw_for_range(user_id: int, range_id: int) -> tuple[str, dict[str, Any] | None]:
     """Resolve the user's NGFW attachment for an NGFW-enabled range.
 
-    Returns ``(data_eni_id, attachment_block)``; the attachment block is the
-    GCP-specific NGFW config or ``None`` for AWS. Raises ``ValueError`` if the
-    user has no provisioned/attachable NGFW.
+    Returns ``(data_attachment_id, attachment_block)``. The attachment block is
+    the NGFW attachment config. Raises ``ValueError`` if the user has no
+    provisioned or attachable NGFW.
     """
     ngfw_data = get_user_ngfw_data(user_id)
     if not ngfw_data:
@@ -234,21 +204,6 @@ def _resolve_ngfw_for_range(user_id: int, range_id: int) -> tuple[str, dict[str,
     return attachment.data_attachment_id, attachment_block
 
 
-def _build_aws_extra_tf_variables() -> dict[str, Any]:
-    """AWS-only Terraform variables: per-OS AMI IDs + instance profile + Secrets Manager CMK."""
-    return {
-        "kali_ami_id": get_ami_id("kali"),
-        "victim_ami_id": get_ami_id("victim"),
-        "windows_ami_id": get_ami_id("windows"),
-        "dc_ami_id": get_ami_id("dc"),
-        "instance_profile_name": os.environ.get("RANGE_INSTANCE_PROFILE_NAME", ""),
-        "secrets_kms_key_arn": os.environ["SECRETS_KMS_KEY_ARN"],
-        "vpn_edge_subnet_id": os.environ.get("RANGE_VPN_EDGE_SUBNET_ID", ""),
-        "vpn_provider_endpoint_security_group_id": os.environ.get("RANGE_VPN_PROVIDER_ENDPOINT_SECURITY_GROUP_ID", ""),
-        "vpn_gateway_permissions_boundary_arn": os.environ.get("RANGE_VPN_GATEWAY_PERMISSIONS_BOUNDARY_ARN", ""),
-    }
-
-
 def _build_range_terraform_variables(
     request_id: str,
     range_id: int,
@@ -258,11 +213,10 @@ def _build_range_terraform_variables(
 ) -> dict[str, Any]:
     """Build Terraform variables dict from range spec and the pinned egress decision.
 
-    ``pinned_egress_mode`` is the effective posture pinned on the range at create
-    (PLAT-238); it resolves to the AWS runtime route-table bridge via
-    :func:`_resolve_range_egress_mode`, so a ``none`` range gets no participant
-    default route/NAT/IGW regardless of the deployment env, while ``status-quo``
-    inherits the deployment baseline.
+    ``pinned_egress_mode`` is the posture pinned on the range at create
+    (PLAT-238). :func:`_resolve_range_egress_mode` maps it to the
+    ``range_egress_mode`` variable. Only GCP is supported; other providers raise
+    ``CloudProviderNotImplementedError``.
     """
     # Resolve the effective posture first so the per-instance agent-delivery
     # decision follows the pinned range mode, not the deployment env (PLAT-238).
@@ -296,10 +250,6 @@ def _build_range_terraform_variables(
     if provider == "gcp":
         if ngfw_attachment:
             variables["ngfw_attachment"] = ngfw_attachment
-        return variables
-
-    if provider == "aws":
-        variables.update(_build_aws_extra_tf_variables())
         return variables
 
     raise CloudProviderNotImplementedError(provider)
@@ -362,19 +312,16 @@ def build_range_variables(
 ) -> dict[str, Any]:
     """Return backend-appropriate range variables.
 
-    Routes to the closed GCE range-cell shape when the GCE backend is
-    active, otherwise the AWS Terraform variables. This is the single seam the
-    range provision/destroy paths call so the GCE backend never receives
-    AWS-translated instance shapes.
+    Returns the closed GCE range-cell request when the GCE backend is active.
+    Otherwise it returns the legacy-plan variables, which only GCP supports. The
+    range provision and destroy paths call this function only.
 
     ``context`` carries the per-operation binding (backend, scenario artifact,
     pinned egress mode). ``context.backend`` is the #1666
     ownership binding: when supplied it selects the shape from the persisted
     binding (so a bound destroy builds the right variables even after the deploy
     selector flips); ``None`` falls back to the deploy-wide env selector.
-    ``context.egress_mode`` is the effective posture pinned at create (PLAT-238);
-    the AWS branch resolves it to the runtime route-table bridge so a ``none``
-    range gets no NAT/default route independent of the deployment env.
+    ``context.egress_mode`` is the posture pinned at create (PLAT-238).
     """
     ctx = context or RangeVariableContext()
     backend = ctx.backend

@@ -7,8 +7,8 @@
 # dedicated runner VPC (platform/terraform/modules/github-runner-network) and the
 # GCP range VPC isolation idiom (platform/terraform/gcp/modules/range/vpc), and
 # satisfies ADR-008-R2/R4 (private operator access; explicit least-privilege
-# firewall; SSH never opened to the world). The check_tf_gcp_runner_network guard
-# pins the custom-VPC + IAP-only-SSH invariants.
+# firewall; SSH never opened to the world). Checkov policies CKV_SHIFTER_10 to 12
+# pin the custom-VPC + IAP-only-SSH invariants.
 
 locals {
   # Google's fixed IAP TCP-forwarding relay range. Hardcoded (not a variable) so

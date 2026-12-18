@@ -12,6 +12,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from django.db import transaction
+from django.utils import timezone
 
 from engine.models import InterruptState, ProvisionerLaunchIntent, ProvisionerLaunchStatus, Range
 from engine.services._common import EngineError, _persist_task_arn
@@ -27,6 +28,7 @@ from engine.services._range.custody import (
     range_owner_reassignment_available_by_request,
 )
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range, revoke_receipt_verifier
+from engine.services._usage.capture import split_range_usage
 from shared.credentials import CredentialContext
 from shared.enums import ResourceStatus
 from shared.identity_scope import PrincipalRef
@@ -277,6 +279,7 @@ def rebind_range_workspace_by_request(
             range_obj.scope_kind, range_obj.account_id, range_obj.organization_id = new_ancestry
             fields.extend(("scope_kind", "account_id", "organization_id"))
         range_obj.save(update_fields=fields)
+        split_range_usage(range_obj, timezone.now())
         logger.info(
             "rebind_range_workspace_by_request: request_id=%s rebound workspace_id %s -> %s",
             logged_request_id,

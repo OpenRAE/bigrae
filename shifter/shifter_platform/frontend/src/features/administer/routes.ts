@@ -15,6 +15,8 @@ export const platformSettingsPath = (): string => `${ADMINISTER_BASE}/settings`;
 // Administrator audit / activity history (#1947, PLAT-240). Deployment-global and
 // policy-gated; deliberately a top-level Administer surface, not workspace-scoped.
 export const auditPath = (): string => `${ADMINISTER_BASE}/audit`;
+// Per-user usage totals (#325). Installation-wide and policy-gated.
+export const usagePath = (): string => `${ADMINISTER_BASE}/usage`;
 
 /**
  * Organization/workspace admin console (#1938, PLAT-231). The console shell hangs

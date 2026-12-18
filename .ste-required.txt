@@ -136,6 +136,9 @@ docs/reference/faq.md
 docs/how-to/index.md
 docs/architecture/user-documentation-boundary-2805.md
 docs/architecture/user-guide-entry-paths-2805.md
+docs/architecture/on-prem-openbao-services.md
+docs/how-to/install-onprem-openbao.md
+docs/technical/dev/onprem-openbao-services.md
 docs/features/access-credentials.md
 docs/features/account-administration.md
 docs/features/admin-audit-activity.md

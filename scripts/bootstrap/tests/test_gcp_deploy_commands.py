@@ -66,8 +66,19 @@ def manifest(tmp_path: Path) -> Path:
     return write_manifest(tmp_path / "release.json")
 
 
+def _sealed_deployer_root(base: Path, request: pytest.FixtureRequest, revision: str) -> Path:
+    root = base / f"sealed-deployer-{revision[:8]}-{len(list(base.iterdir())) if base.exists() else 0}"
+    root.mkdir(parents=True)
+    manifest_file = root / "release.json"
+    manifest_file.write_text(json.dumps({"source_revision": revision}), encoding="utf-8")
+    manifest_file.chmod(0o444)
+    root.chmod(0o555)
+    request.addfinalizer(lambda: (root.chmod(0o755), manifest_file.chmod(0o644)))
+    return root
+
+
 @pytest.fixture
-def stages(monkeypatch):
+def stages(tmp_path: Path, request: pytest.FixtureRequest, monkeypatch):
     """Replace the stage implementations and record the identity each one ran under."""
     seen: list[tuple[str, str | None]] = []
     outputs = sample_gcp_outputs(PROJECT)
@@ -110,6 +121,8 @@ def stages(monkeypatch):
     )
     monkeypatch.setattr(gcp_deploy, "require_tools", lambda *names: None)
     monkeypatch.setattr(gcp_deploy, "resolve_operator_password", lambda *a, **k: "pw")
+    sealed_root = _sealed_deployer_root(tmp_path, request, REVISION)
+    monkeypatch.setattr(gcp_deploy, "get_repo_root", lambda: sealed_root)
     monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, REVISION)
     return seen
 
@@ -295,11 +308,15 @@ class TestRunDeploy:
                 runner=FakeRunner(),
             )
 
-    def test_rejects_bad_stage_local_lock_and_mismatched_tooling(self, bundle, manifest, stages, monkeypatch):
+    def test_rejects_bad_stage_local_lock_and_mismatched_tooling(
+        self, tmp_path, request, bundle, manifest, stages, monkeypatch
+    ):
         with pytest.raises(GcpDeployError, match="--stage"):
             run_deploy(DeployOptions(source=str(bundle), stage="partial"), runner=FakeRunner())
         with pytest.raises(GcpDeployError, match="--store"):
             run_deploy(DeployOptions(source=str(bundle), release_manifest=str(manifest)), runner=FakeRunner())
+        mismatched = _sealed_deployer_root(tmp_path, request, "f" * 40)
+        monkeypatch.setattr(gcp_deploy, "get_repo_root", lambda: mismatched)
         monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, "f" * 40)
         with pytest.raises(GcpDeployError, match="does not match"):
             run_deploy(
@@ -330,7 +347,11 @@ class TestUnreleasedTooling:
         )
         return runner, options
 
-    def test_a_test_deployment_records_the_tooling_before_any_change(self, tmp_path, manifest, stages, monkeypatch):
+    def test_a_test_deployment_records_the_tooling_before_any_change(
+        self, tmp_path, request, manifest, stages, monkeypatch
+    ):
+        unreleased_root = _sealed_deployer_root(tmp_path, request, self.TOOLING)
+        monkeypatch.setattr(gcp_deploy, "get_repo_root", lambda: unreleased_root)
         monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, self.TOOLING)
         runner, options = self._deploy(tmp_path, manifest, monkeypatch, tier="test")
         records = []
@@ -369,8 +390,10 @@ class TestUnreleasedTooling:
         ],
     )
     def test_the_override_is_refused_before_any_change(
-        self, tmp_path, manifest, stages, monkeypatch, tier, overrides, message
+        self, tmp_path, request, manifest, stages, monkeypatch, tier, overrides, message
     ):
+        unreleased_root = _sealed_deployer_root(tmp_path, request, self.TOOLING)
+        monkeypatch.setattr(gcp_deploy, "get_repo_root", lambda: unreleased_root)
         monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, self.TOOLING)
         runner, options = self._deploy(tmp_path, manifest, monkeypatch, tier=tier, **overrides)
         with pytest.raises(GcpDeployError, match=message):
@@ -403,22 +426,62 @@ class TestDeployHelpers:
         assert evidence_bucket(DeployOptions(source="x"), PROJECT) == f"{PROJECT}-release-evidence"
         assert evidence_bucket(DeployOptions(source="x", evidence_bucket="custom"), PROJECT) == "custom"
 
-    def test_tooling_revision_from_the_image_or_a_clean_checkout(self, tmp_path: Path, monkeypatch):
+    def test_tooling_revision_from_the_image_or_a_clean_checkout(
+        self, tmp_path: Path, request: pytest.FixtureRequest, monkeypatch
+    ):
+        sealed = _sealed_deployer_root(tmp_path, request, REVISION)
         monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, REVISION)
-        assert tooling_revision(tmp_path) == (REVISION, True)
-        check_tooling_revision(REVISION, repo_root=tmp_path)
-        monkeypatch.delenv(gcp_deploy.SOURCE_REVISION_ENV)
+        assert tooling_revision(sealed) == (REVISION, True)
+        check_tooling_revision(REVISION, repo_root=sealed)
+
+        # Writable non-Git directories must reject caller-supplied BIGRAE_SOURCE_REVISION.
+        writable_dir = tmp_path / "writable-image"
+        writable_dir.mkdir()
+        (writable_dir / "release.json").write_text(json.dumps({"source_revision": REVISION}))
+        assert tooling_revision(writable_dir) == ("", False)
+        with pytest.raises(GcpDeployError):
+            check_tooling_revision(REVISION, repo_root=writable_dir)
+
         repo = tmp_path / "repo"
         repo.mkdir()
         git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
         subprocess.run([*git[:3], "init", "-q"], check=True)
         (repo / "a.txt").write_text("1\n")
-        subprocess.run([*git, "add", "a.txt"], check=True)
+        (repo / ".gitignore").write_text("scripts/bootstrap/ignored_*.py\n")
+        subprocess.run([*git, "add", "a.txt", ".gitignore"], check=True)
         subprocess.run([*git, "commit", "-q", "-m", "init", "--no-gpg-sign"], check=True)
         head = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True
         ).stdout.strip()
+
+        # Caller-set BIGRAE_SOURCE_REVISION on a Git checkout must be refused.
+        monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, head)
+        assert tooling_revision(repo) == ("", False)
+        with pytest.raises(GcpDeployError):
+            check_tooling_revision(head, repo_root=repo)
+        monkeypatch.delenv(gcp_deploy.SOURCE_REVISION_ENV)
+
         assert tooling_revision(repo) == (head, True)
+
+        # Untracked importable files (e.g. scripts/bootstrap/json.py) must fail cleanliness.
+        (repo / "scripts/bootstrap").mkdir(parents=True)
+        untracked_py = repo / "scripts/bootstrap/json.py"
+        untracked_py.write_text("raise RuntimeError('trojan')\n")
+        assert tooling_revision(repo) == (head, False)
+        with pytest.raises(GcpDeployError, match="local changes"):
+            check_tooling_revision(head, repo_root=repo)
+        untracked_py.unlink()
+        assert tooling_revision(repo) == (head, True)
+
+        # Ignored importable files under scripts/bootstrap must also fail cleanliness.
+        ignored_py = repo / "scripts/bootstrap/ignored_hook.py"
+        ignored_py.write_text("x = 1\n")
+        assert tooling_revision(repo) == (head, False)
+        with pytest.raises(GcpDeployError, match="local changes"):
+            check_tooling_revision(head, repo_root=repo)
+        ignored_py.unlink()
+        assert tooling_revision(repo) == (head, True)
+
         (repo / "a.txt").write_text("2\n")
         with pytest.raises(GcpDeployError, match="local changes"):
             check_tooling_revision(head, repo_root=repo)
@@ -620,9 +683,11 @@ class TestOtherCommands:
         assert installed.find("gcloud", "container", "fleet", "memberships", "get-credentials")
 
     def test_destroy_tooling_verification_checks_release_provenance(
-        self, bundle, manifest, monkeypatch, tmp_path: Path
+        self, bundle, manifest, monkeypatch, tmp_path: Path, request: pytest.FixtureRequest
     ):
         verified = []
+        sealed = _sealed_deployer_root(tmp_path, request, REVISION)
+        monkeypatch.setattr(gcp_deploy, "get_repo_root", lambda: sealed)
         monkeypatch.setenv(gcp_deploy.SOURCE_REVISION_ENV, REVISION)
         monkeypatch.setattr(
             "gcp_provenance.verify_release_provenance", lambda images, trust, **k: verified.append((images, trust))

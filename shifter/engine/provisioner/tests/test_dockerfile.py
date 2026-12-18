@@ -318,8 +318,12 @@ class TestDockerfileNonRootUser:
 
     def test_bakes_terraform_provider_mirror(self):
         content = _read_dockerfile()
-        assert "terraform -chdir=terraform/modules/range providers mirror /opt/terraform-providers" in content
         assert "terraform -chdir=terraform/modules/ngfw providers mirror /opt/terraform-providers" in content
+        assert (
+            "terraform -chdir=terraform/modules/registered-gcp-project providers mirror /opt/terraform-providers"
+            in content
+        )
+        assert "terraform/modules/range" not in content
 
     def test_sets_terraform_cli_config_file(self):
         content = _read_dockerfile()

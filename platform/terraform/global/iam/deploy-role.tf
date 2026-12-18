@@ -113,19 +113,10 @@ resource "aws_iam_policy" "ci_role_permissions_boundary" {
         # do not populate iam:PassedToService, so StringNotEquals matches on the
         # absent key — all non-PassRole IAM mutation) stays denied. The service
         # list mirrors the deploy role's own IAMPassRole grant above.
-        Sid    = "DenyIamEscalation"
-        Effect = "Deny"
-        Action = "iam:*"
-        # Carve the exact runtime-managed role/profile namespaces OUT of this
-        # blanket IAM deny so the provisioner can create them at range provision
-        # time. Each CreateRole grant requires THIS boundary and neither runtime
-        # path can strip it. The explicit tamper denies below keep that cap in
-        # place as defense-in-depth. These are namespace exceptions to a deny,
-        # not grants; the provisioner identity policy remains the allow boundary.
-        NotResource = [
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-${var.environment}-*-vpn-gateway",
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/shifter-${var.environment}-*-vpn-gateway"
-        ]
+        Sid      = "DenyIamEscalation"
+        Effect   = "Deny"
+        Action   = "iam:*"
+        Resource = "*"
         Condition = {
           StringNotEquals = {
             "iam:PassedToService" = [
@@ -141,18 +132,6 @@ resource "aws_iam_policy" "ci_role_permissions_boundary" {
             ]
           }
         }
-      },
-      {
-        # The VPN role and instance-profile namespaces are excluded from the
-        # blanket IAM deny only so the provisioner can manage request-owned
-        # gateways. Keep the role's mandatory boundary immutable after create.
-        Sid    = "DenyVpnGatewayBoundaryTamper"
-        Effect = "Deny"
-        Action = [
-          "iam:PutRolePermissionsBoundary",
-          "iam:DeleteRolePermissionsBoundary"
-        ]
-        Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-${var.environment}-*-vpn-gateway"
       }
     ]
   })
@@ -757,7 +736,7 @@ resource "aws_iam_policy" "data" {
 # and size of inline policies outweigh need for pure least privilege. Risk accepted.
 # IAM statements stay restricted to shifter-* naming after #253 role standardization.
 # Every iam:PassRole grant here names a role namespace and a target service;
-# check_tf_iam_role_naming enforces that. See ADR-004-R11 exception
+# Checkov policy CKV_SHIFTER_201 enforces that. See ADR-004-R11 exception
 # passrole-scoped-grants.
 #trivy:ignore:AWS-0342:exp:2027-11-25
 resource "aws_iam_policy" "security" {
@@ -1000,7 +979,7 @@ resource "aws_iam_policy" "security" {
 # character document limit; the deploy role remains at the repository's
 # six-attachment cap.
 # Every iam:PassRole grant here names a role namespace and a target service;
-# check_tf_iam_role_naming enforces that. See ADR-004-R11 exception
+# Checkov policy CKV_SHIFTER_201 enforces that. See ADR-004-R11 exception
 # passrole-scoped-grants.
 #trivy:ignore:AWS-0342:exp:2027-11-25
 resource "aws_iam_policy" "eks" {

@@ -14,6 +14,7 @@ from installation.settings_onprem import OnpremSettings
 from gcp_inputs import DeploymentInputError
 from onprem_access import HostAccess
 from onprem_config import RKE2_FIREWALL_DEPENDENCY
+from onprem_openbao_kube import OPENBAO_HOST_PRINCIPAL
 from onprem_types import JsonObject
 
 # These are mount points whose backing is inspected, never temporary-file destinations.
@@ -251,20 +252,22 @@ def verify_host(
     mtu: int,
     retained_disks: Mapping[str, Mapping[str, object]] | None = None,
     allow_confirmed_luks_resume: bool = False,
+    require_unused_data_disk: bool = True,
 ) -> None:
     """Fail with value-free errors; observations never authorize formatting."""
     _verify_identity(host, observed)
     _verify_rke2_inputs(observed)
     _verify_prerequisites(observed)
     retained = (retained_disks or {}).get(host.name)
-    _verify_data_disk(
-        host,
-        observed,
-        installation_id=installation_id,
-        retained_disk=retained,
-        allow_confirmed_luks_resume=allow_confirmed_luks_resume,
-    )
-    _verify_encryption(observed, allow_kubelet_rbd=retained is not None)
+    if require_unused_data_disk:
+        _verify_data_disk(
+            host,
+            observed,
+            installation_id=installation_id,
+            retained_disk=retained,
+            allow_confirmed_luks_resume=allow_confirmed_luks_resume,
+        )
+    _verify_encryption(observed, allow_kubelet_rbd=(retained is not None or not require_unused_data_disk))
     _verify_platform_interface(host, observed, mtu)
     _verify_ownership(host, observed, installation_id)
     _verify_machine_id(observed)
@@ -277,6 +280,7 @@ def verify_all_hosts(
     installation_id: str,
     retained_disks: Mapping[str, Mapping[str, object]] | None = None,
     allow_confirmed_luks_resume: bool = False,
+    require_unused_data_disk: bool = True,
 ) -> None:
     """Require complete readback and independent installed machine identities."""
     hosts = settings.inventory.platform_hosts
@@ -292,9 +296,76 @@ def verify_all_hosts(
             mtu=settings.foundation.mtu,
             retained_disks=retained_disks,
             allow_confirmed_luks_resume=allow_confirmed_luks_resume,
+            require_unused_data_disk=require_unused_data_disk,
         )
     if len({observations[host.name]["machine_id"] for host in hosts}) != 3:
         raise DeploymentInputError("platform hosts must have independent installed machine identities")
+
+
+def _verify_openbao_principal_reservation(observed: Mapping[str, object]) -> None:
+    """Require the dedicated OpenBao host UID and GID to be unassigned or reserved solely for bigrae-openbao."""
+    uid_principals = observed.get("openbao_uid_principals")
+    gid_principals = observed.get("openbao_gid_principals")
+    if (
+        not isinstance(uid_principals, list)
+        or not isinstance(gid_principals, list)
+        or any(
+            not isinstance(item, str) or item != OPENBAO_HOST_PRINCIPAL for item in (*uid_principals, *gid_principals)
+        )
+    ):
+        raise DeploymentInputError(
+            "OpenBao dedicated storage UID or GID is unavailable or assigned to another host principal"
+        )
+
+
+def _verify_single_openbao_host(
+    host: PlatformHost,
+    ordinal: int,
+    observed: Mapping[str, object],
+    *,
+    installation_id: str,
+    required_fresh_bytes: int,
+) -> None:
+    """Verify P02 ownership, dedicated UID/GID availability, member claim, and encrypted free space on one host."""
+    _verify_openbao_principal_reservation(observed)
+    expected_foundation_owner = {"installation_id": installation_id, "hardware_id": host.hardware_id}
+    if observed.get("owner") != expected_foundation_owner or observed.get("cluster_initialized") is not True:
+        raise DeploymentInputError("OpenBao requires an initialized P02 platform cluster owned by this installation")
+    expected_member_owner = {**expected_foundation_owner, "node_id": f"openbao-{ordinal}"}
+    raft_present = observed.get("openbao_raft_initialized") is True
+    member_owner = observed.get("openbao_owner")
+    if member_owner is not None and member_owner != expected_member_owner:
+        raise DeploymentInputError("OpenBao member storage ownership does not match this host or installation")
+    if raft_present and member_owner is None:
+        raise DeploymentInputError("refusing to adopt unowned OpenBao Raft state")
+    free_bytes = observed.get("var_lib_free_bytes")
+    needed = 2 * (1024**3) if raft_present else required_fresh_bytes
+    if type(free_bytes) is not int or free_bytes < needed:
+        raise DeploymentInputError("platform host lacks verified encrypted storage capacity for OpenBao")
+
+
+def verify_openbao_hosts(
+    settings: OnpremSettings, observations: Mapping[str, Mapping[str, object]], *, installation_id: str
+) -> None:
+    """Require an owned P02 cluster, LUKS-backed free storage capacity, and exact member volume ownership."""
+    if settings.openbao is None:
+        raise DeploymentInputError("OpenBao bootstrap requires explicit OpenBao settings")
+    verify_all_hosts(
+        settings,
+        observations,
+        installation_id=installation_id,
+        require_unused_data_disk=False,
+    )
+    hosts = sorted(settings.inventory.platform_hosts, key=lambda item: item.name)
+    required_fresh_bytes = (settings.openbao.data_size_gib + settings.openbao.audit_size_gib + 2) * (1024**3)
+    for index, host in enumerate(hosts):
+        _verify_single_openbao_host(
+            host,
+            index,
+            observations[host.name],
+            installation_id=installation_id,
+            required_fresh_bytes=required_fresh_bytes,
+        )
 
 
 def _holds_vip(target: HostAccess, host: PlatformHost, vip: IPv4Address) -> bool:

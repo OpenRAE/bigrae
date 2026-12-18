@@ -138,11 +138,12 @@ inputs and compositions; static effective-permission tests and live API probes
 under the real workload identities must cover direct, binding/policy, local-map,
 IAM-condition, cross-project, equivalent custom-role, positive, and negative
 shapes; parent-scoped create inside the dedicated project must not be
-misreported as prefix-restricted. The check is implemented in
-`scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py` and
-wired as a blocking CI step in `.github/workflows/_quality.yml`, with its
-unittest + effective-permission oracle suite included in the `check_tf_*`
-checker tests. The implementation removes the former portal
+misreported as prefix-restricted. The Checkov policies CKV_SHIFTER_300 to
+CKV_SHIFTER_312 in `scripts/checkov_policies/shifter_gcp_iam_resource_scope.py`
+implement the check. The blocking `security-iac` job in
+`.github/workflows/_quality.yml` runs them. The job also runs their tests and
+the effective-permission oracle. These are in
+`scripts/tests/checkov_policies/test_gcp_iam_resource_scope.py`. The implementation removes the former portal
 `roles/secretmanager.secretAccessor` and provisioner `roles/secretmanager.admin`
 platform-project residuals; the guard admits only the named migration and
 dedicated-project bindings and has no permanent residual exemption. The
@@ -173,18 +174,22 @@ and #2320.
 
 ### ADR-008-R8
 
-The GCP-native self-hosted GitHub Actions runner (issue #1546) must live in a
-dedicated, custom-mode VPC (never the project default network) with the instance
-private-only (no external IP), SSH ingress admitted only from Google's IAP relay
-range (35.235.240.0/20) and targeted at the runner service account, and Cloud
-NAT for egress. This mirrors the AWS ADR-004-R20 default-VPC guard for GCP so
-the runner cannot be silently placed on a shared or default network. The
-runner-specific network invariants (dedicated custom VPC + IAP-scoped SSH, which
-Checkov does not assert) are enforced by
-`scripts/check_tf_gcp_runner_network/check_tf_gcp_runner_network.py`, wired as a
-blocking CI step in `.github/workflows/_quality.yml`, with its unittest included
-in the `check_tf_*` checker tests; the external-IP and world-open-SSH invariants
-are covered generically by Checkov. Recorded by the architecture preflight for #1546.
+The GCP-native self-hosted GitHub Actions runner (issue #1546) must be in a
+dedicated custom-mode VPC, never in the project default network. The instance
+must be private-only, with no external IP. SSH ingress must come only from the
+Google IAP relay range (35.235.240.0/20) and must target the runner service
+account. Cloud NAT supplies egress. This rule mirrors the AWS ADR-004-R20
+default-VPC guard for GCP, so that the runner cannot go on a shared or default
+network without notice.
+
+The built-in Checkov policies do not assert the runner-specific network
+invariants. The Shifter Checkov policies CKV_SHIFTER_10 to CKV_SHIFTER_12 in
+`scripts/checkov_policies/shifter_gcp_runner_network.py` enforce them: the
+dedicated custom VPC, IAP-scoped SSH, and no runner firewall ingress from
+`0.0.0.0/0`. The blocking `security-iac` job in `.github/workflows/_quality.yml`
+runs them. The built-in Checkov policies cover the external-IP and
+world-open-SSH invariants. The architecture preflight for #1546 records this
+rule.
 
 ### ADR-008-R9
 
@@ -246,13 +251,13 @@ WAF-inspected.
 - [GCP range-secret project boundary preflight (#1586)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-secret-project-boundary-preflight-1586.md)
 - [GCP native identity and operator authority preflight (#2320)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-native-identity-authority-preflight-2320.md)
 - [GCP range-host artifact delivery preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-host-artifact-delivery-preflight-1644.md)
-- `scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py`
+- `scripts/checkov_policies/shifter_gcp_iam_resource_scope.py`
 - [GCP GCS CMEK Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-gcs-cmek-preflight.md)
 - `docs/architecture/gcp-gcs-cmek-design-2564.md`
 - `platform/terraform/gcp/modules/gcs-cmek/main.tf`
 - `scripts/bootstrap/gcp_storage_cmek.py`
 - [GCP Redis AUTH/TLS Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-redis-auth-tls-preflight.md)
-- `scripts/check_tf_gcp_runner_network/check_tf_gcp_runner_network.py`
+- `scripts/checkov_policies/shifter_gcp_runner_network.py`
 - `platform/terraform/gcp/modules/github-runner-network/main.tf`
 - `platform/terraform/gcp/global/github-runner/main.tf`
 - [GCP-Native GitHub Runner Preflight (#1546)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-native-github-runner-preflight-1546.md)

@@ -60,7 +60,7 @@ resource "google_project_iam_member" "runner_metric_writer" {
 # The dedicated custom VPC is mandatory and non-bypassable (ADR-008-R8): there is
 # no "use an existing subnet" opt-out, so a runner can never land in a default or
 # shared network with arbitrary firewall policy. The runner-network module is the
-# single source of the runner's network; it is guarded by check_tf_gcp_runner_network.
+# single source of the runner's network; Checkov policies CKV_SHIFTER_10 to 12 guard it.
 module "runner_network" {
   source = "../../modules/github-runner-network"
 

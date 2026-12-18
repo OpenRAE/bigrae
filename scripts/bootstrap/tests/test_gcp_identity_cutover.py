@@ -126,7 +126,9 @@ state=json.loads(path.read_text())
 record={"argv":args}
 if args[:2]==["apply","-f"]:
     source=sys.stdin.read() if args[2]=="-" else Path(args[2]).read_text()
-    record["applied"]=[{"kind":doc["kind"],"name":doc["metadata"]["name"]} for doc in yaml.safe_load_all(source) if doc]
+    docs=[doc for doc in yaml.safe_load_all(source) if doc]
+    docs=[item for doc in docs for item in (doc.get("items",[]) if doc["kind"]=="List" else [doc])]
+    record["applied"]=[{"kind":doc["kind"],"name":doc["metadata"]["name"]} for doc in docs]
 with open(os.environ["CLUSTER_CALLS"],"a") as out: out.write(json.dumps(record)+"\\n")
 if args[0]=="get":
     rows=[]
@@ -312,6 +314,48 @@ def test_nonregular_fact_file_is_rejected_without_waiting_for_a_writer(tmp_path,
     )
     assert result.returncode != 0
     assert "regular private 0600" in result.stderr
+
+
+def _migration_inputs(tmp_path):
+    values = tmp_path / "migration-values.json"
+    values.write_text(
+        json.dumps(
+            {
+                "images": {"platform": "example.invalid/platform@sha256:" + "1" * 64},
+                "runtimeEnv": {"DB_MIGRATION_SECRET_ID": "projects/synthetic-project/secrets/migration"},
+            }
+        )
+    )
+    outputs = {
+        "workload_service_accounts": {"value": {"migrator": "migrator@synthetic-project.iam.gserviceaccount.com"}}
+    }
+    return outputs, values
+
+
+def test_migration_applies_the_rendered_job_and_waits_for_completion(cluster, tmp_path):
+    """The deploy command applies the canonical migration Job, then waits for it (#2571)."""
+    from gcp_control_plane import run_gcp_database_migrations
+
+    _, _, history = cluster
+    run_gcp_database_migrations(*_migration_inputs(tmp_path))
+    calls = history()
+    applied = [item for call in calls for item in call.get("applied", [])]
+    assert {"kind": "Job", "name": "platform-migrate"} in applied
+    apply_job = next(
+        i for i, call in enumerate(calls) if {"kind": "Job", "name": "platform-migrate"} in call.get("applied", [])
+    )
+    wait = next(i for i, call in enumerate(calls) if call["argv"][0] == "wait")
+    assert apply_job < wait
+    assert calls[wait]["argv"][:3] == ["wait", "--for=condition=complete", "job/platform-migrate"]
+
+
+def test_failed_migration_job_fails_the_deploy(cluster, tmp_path):
+    from gcp_control_plane import run_gcp_database_migrations
+
+    _, configure, _ = cluster
+    configure(fail="job/platform-migrate")
+    with pytest.raises(RuntimeError, match="GCP database migration Job failed"):
+        run_gcp_database_migrations(*_migration_inputs(tmp_path))
 
 
 def test_prior_migration_job_delete_failure_cannot_reuse_a_completed_job(cluster, tmp_path):

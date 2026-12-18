@@ -23,7 +23,7 @@ Ranges are the core infrastructure product of Shifter. If the platform deploys o
 
 - IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/components/instance.py` (Instance component - creates AWS EC2 instances with AMIs, no GCP Compute Engine support)
 - IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/components/network/` (Network component - creates AWS VPC subnets/security groups/route tables)
-- IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/executors/ssm_executor.py` (SSM Executor - uses AWS SSM for remote command execution on range VMs)
+- IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/executors/guest_ssh/` (Guest SSH executors - run remote commands on GCE and GDC range VMs)
 - IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/config/` (Provisioner config - RangeConfig uses AWS-specific fields (AMI IDs, VPC ID, instance profiles))
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#672` (PLAT-003: GCP Range Provisioning)
 - DOCUMENTS → DOCUMENTATION `docs/technical/platform_infrastructure/networking.md` (Networking architecture - GCP platform and range connectivity)

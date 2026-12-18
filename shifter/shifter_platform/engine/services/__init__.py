@@ -92,6 +92,7 @@ from engine.services._runtime_plugin.participant_validation import (
     validate_participant_configurations as validate_participant_configurations,
 )
 from engine.services._runtime_plugin_operations import operations as _api_runtime_plugin_operations
+from engine.services._usage import report as _api_usage_report
 from engine.services._vpn import errors as _api_vpn_errors
 from engine.services._vpn import profile_access as _api_vpn
 from engine.services._vpn import sessions as _api_vpn_sessions
@@ -409,3 +410,9 @@ reserve_warm_generation = _api_warm_pool_admission.reserve_warm_generation
 
 WarmRecoveryProgress = _api_warm_pool_sweep.WarmRecoveryProgress
 reconcile_retained_warm_generations = _api_warm_pool_sweep.reconcile_retained_warm_generations
+
+UsagePeriodError = _api_usage_report.UsagePeriodError
+UsageReadDenied = _api_usage_report.UsageReadDenied
+UsageReport = _api_usage_report.UsageReport
+UsageTotals = _api_usage_report.UsageTotals
+usage_report = _api_usage_report.usage_report

@@ -3,19 +3,35 @@
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from gcp_inputs import DeploymentInputError
 from onprem_types import JsonObject
+
+_OPENBAO_STATE_KEYS = {
+    "schema",
+    "installation_id",
+    "cluster_id",
+    "share_sha256s",
+    "listener_ca_sha256",
+    "listener_cert_not_after",
+    "root_token_revoked",
+    "jwks_kids",
+    "csr_sha256",
+    "active_issuer_serial",
+    "previous_issuer_serial",
+    "rotations",
+}
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _private(descriptor: int, mode: int) -> None:
@@ -110,52 +126,183 @@ class FoundationState:
         """Return the last recorded bootstrap stage."""
         return self.value["stage"]
 
-    def checkpoint(self, stage: str, *, contracts_sha256: str | None = None) -> None:
+    def checkpoint(
+        self,
+        stage: str,
+        *,
+        contracts_sha256: str | None = None,
+        binding: str | None = None,
+    ) -> None:
         """Persist intent before an effect, preserving interrupted-operation evidence."""
         if _read(self.path) != self.value:
             raise DeploymentInputError("foundation journal generation changed; reconciliation is required")
         next_value = {**self.value, "generation": self.generation + 1, "stage": stage}
         if contracts_sha256 is not None:
             next_value["contracts_sha256"] = contracts_sha256
+        if binding is not None:
+            next_value["binding"] = binding
         _write(self.path, next_value)
         self.value = next_value
 
 
-def _rebind_foundation_predecessor(
-    path: Path, value: JsonObject, *, binding: str, allowed_predecessors: set[str]
-) -> JsonObject:
-    """Advance a completed P02 journal to a storage-extended configuration without relearning contracts."""
+def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allowed_predecessors: set[str]) -> None:
+    """Advance a completed foundation journal to a storage-extended configuration without relearning contracts."""
     from onprem_contract_custody import ContractCustody
 
-    if value["binding"] not in allowed_predecessors or value["stage"] != "ready" or value["contracts_sha256"] is None:
+    if (
+        state.value["binding"] not in allowed_predecessors
+        or (state.stage != "ready" and not state.stage.startswith("openbao-"))
+        or state.value["contracts_sha256"] is None
+    ):
         raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
-    state = FoundationState(path, value)
     custody = ContractCustody(state)
     if custody.value["complete"] is not True:
         raise DeploymentInputError("foundation bootstrap must reach readiness before storage installation")
-    rebound_contracts = {**custody.value, "binding": binding}
-    encoded = json.dumps(rebound_contracts, sort_keys=True).encode()
-    digest = hashlib.sha256(encoded).hexdigest()
-    contract_path = custody.directory / (digest + ".json")
-    if contract_path.exists() or contract_path.is_symlink():
-        if read_private_bytes(contract_path) != encoded:
-            raise DeploymentInputError("foundation contract content address was changed")
-    else:
-        _write(contract_path, rebound_contracts)
-    next_value = {
-        **value,
-        "binding": binding,
-        "generation": value["generation"] + 1,
-        "stage": "storage-bound",
-        "contracts_sha256": digest,
-    }
-    _write(path, next_value)
-    return next_value
+    new_contracts_sha = custody.authorize_binding_transition(binding)
+    state.checkpoint("storage-bound", contracts_sha256=new_contracts_sha, binding=binding)
+
+
+def _optional_hex64(candidate: object) -> bool:
+    """Return True when `candidate` is None or a 64-character lowercase SHA-256 hex digest."""
+    return candidate is None or (isinstance(candidate, str) and _HEX64.fullmatch(candidate) is not None)
+
+
+def _optional_str(candidate: object) -> bool:
+    """Return True when `candidate` is None or a string."""
+    return candidate is None or isinstance(candidate, str)
+
+
+def _valid_openbao_lists(shares: object, kids: object) -> bool:
+    """Validate Shamir share digest list and bounded JWKS key-identifier list."""
+    if not isinstance(shares, list) or not isinstance(kids, list) or len(shares) not in (0, 3):
+        return False
+    shares_ok = all(isinstance(item, str) and _HEX64.fullmatch(item) is not None for item in shares)
+    kids_ok = all(isinstance(item, str) and 1 <= len(item) <= 128 for item in kids)
+    return shares_ok and kids_ok
+
+
+def _valid_openbao_optional_fields(value: dict[str, object]) -> bool:
+    """Validate optional string and SHA-256 metadata fields in `openbao-state.json`."""
+    strings_ok = (
+        _optional_str(value["cluster_id"])
+        and _optional_str(value["listener_cert_not_after"])
+        and _optional_str(value["active_issuer_serial"])
+        and _optional_str(value["previous_issuer_serial"])
+    )
+    digests_ok = _optional_hex64(value["listener_ca_sha256"]) and _optional_hex64(value["csr_sha256"])
+    return strings_ok and digests_ok
+
+
+def _valid_openbao_state(value: object, installation_id: str) -> bool:
+    """Validate safe, value-free OpenBao state metadata; never admit raw secrets."""
+    if not isinstance(value, dict) or set(value) != _OPENBAO_STATE_KEYS:
+        return False
+    return (
+        value["schema"] == "bigrae.openbao-state.v1"
+        and value["installation_id"] == installation_id
+        and type(value["root_token_revoked"]) is bool
+        and isinstance(value["rotations"], dict)
+        and _valid_openbao_lists(value["share_sha256s"], value["jwks_kids"])
+        and _valid_openbao_optional_fields(value)
+    )
+
+
+@dataclass
+class OpenbaoCustodyState:
+    """Value-free OpenBao lifecycle metadata persisted under the exclusive foundation lock."""
+
+    state: FoundationState
+    path: Path
+    value: JsonObject
+
+    @classmethod
+    def load(cls, state: FoundationState) -> OpenbaoCustodyState:
+        """Load or initialize safe OpenBao state metadata bound to ``state.installation_id``."""
+        path = state.path.parent / "openbao-state.json"
+        if path.exists() or path.is_symlink():
+            try:
+                value = json.loads(read_private_bytes(path, limit=65536))
+                if not _valid_openbao_state(value, state.installation_id):
+                    raise ValueError
+            except (OSError, ValueError, TypeError):
+                raise DeploymentInputError("OpenBao custody state is unsafe, malformed, or foreign") from None
+        else:
+            value = {
+                "schema": "bigrae.openbao-state.v1",
+                "installation_id": state.installation_id,
+                "cluster_id": None,
+                "share_sha256s": [],
+                "listener_ca_sha256": None,
+                "listener_cert_not_after": None,
+                # Boolean revocation status in value-free state metadata, not a token value.
+                "root_token_revoked": False,  # nosec B105
+                "jwks_kids": [],
+                "csr_sha256": None,
+                "active_issuer_serial": None,
+                "previous_issuer_serial": None,
+                "rotations": {},
+            }
+            _write(path, value)
+        return cls(state=state, path=path, value=value)
+
+    def update(self, stage: str, **fields: object) -> None:
+        """Atomically persist updated value-free OpenBao metadata and advance the journal."""
+        candidate = {**self.value, **fields}
+        if not _valid_openbao_state(candidate, self.state.installation_id):
+            raise DeploymentInputError("OpenBao custody update failed schema validation")
+        _write(self.path, candidate)
+        self.state.checkpoint(stage)
+        self.value = candidate
+
+    def record_initialized(self, *, share_sha256s: list[str], cluster_id: str | None) -> None:
+        """Record verified Shamir share digests without storing any share payload."""
+        if len(set(share_sha256s)) != 3:
+            raise DeploymentInputError("OpenBao initialization requires three distinct share digests")
+        self.update("openbao-initialized", share_sha256s=list(share_sha256s), cluster_id=cluster_id)
+
+
+def _transition_foundation_binding(state: FoundationState, new_binding: str) -> None:
+    """Authorize the narrow P02-to-P04 binding upgrade without discarding completed P02 contracts."""
+    from onprem_contract_custody import ContractCustody
+
+    if (
+        state.stage != "ready"
+        and not state.stage.startswith("openbao-")
+        and state.stage != "transitioned-openbao-binding"
+    ):
+        raise DeploymentInputError("foundation bootstrap must reach ready before extending the journal binding")
+    if state.value["contracts_sha256"] is None:
+        raise DeploymentInputError("foundation contracts are missing; refusing binding transition")
+    custody = ContractCustody(state)
+    new_contracts_sha = custody.authorize_binding_transition(new_binding)
+    state.checkpoint("transitioned-openbao-binding", contracts_sha256=new_contracts_sha, binding=new_binding)
+
+
+def _apply_journal_binding_transition(
+    state: FoundationState,
+    binding: str,
+    storage_predecessors: set[str],
+    openbao_predecessors: Sequence[str],
+) -> None:
+    current = state.value["binding"]
+    if current == binding:
+        return
+    if storage_predecessors:
+        _rebind_foundation_predecessor(state, binding=binding, allowed_predecessors=storage_predecessors)
+        return
+    if current in openbao_predecessors:
+        _transition_foundation_binding(state, binding)
+        return
+    raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
 
 
 @contextmanager
 def foundation_state(
-    root: Path, *, binding: str, predecessor_binding: str | set[str] | frozenset[str] | None = None
+    root: Path,
+    *,
+    binding: str,
+    predecessor_binding: str | set[str] | frozenset[str] | None = None,
+    allowed_predecessor_bindings: Sequence[str] = (),
 ) -> Iterator[FoundationState]:
     """Never unlink the lock inode or repair permissions on untrusted custody."""
     allowed_predecessors = (
@@ -180,13 +327,8 @@ def foundation_state(
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path = root / "journal.json"
         if path.exists() or path.is_symlink():
-            value = _read(path)
-            if value["binding"] != binding:
-                if not allowed_predecessors:
-                    raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
-                value = _rebind_foundation_predecessor(
-                    path, value, binding=binding, allowed_predecessors=allowed_predecessors
-                )
+            state = FoundationState(path, _read(path))
+            _apply_journal_binding_transition(state, binding, allowed_predecessors, allowed_predecessor_bindings)
         else:
             if allowed_predecessors:
                 raise DeploymentInputError("storage installation requires an existing ready foundation journal")
@@ -199,7 +341,8 @@ def foundation_state(
                 "contracts_sha256": None,
             }
             _write(path, value)
-        yield FoundationState(path, value)
+            state = FoundationState(path, value)
+        yield state
     except OSError:
         raise DeploymentInputError("foundation custody is unsafe or another operation holds the lock") from None
     finally:

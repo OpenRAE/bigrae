@@ -1,7 +1,7 @@
 """SSH command executor for PAN-OS devices.
 
 SSHExecutor uses SSH to execute CLI commands on PAN-OS devices (VM-Series).
-Provides same interface as SSMExecutor for use with SetupOrchestrator.
+It implements the CommandExecutor protocol for use with SetupOrchestrator.
 """
 
 import builtins
@@ -36,7 +36,7 @@ class SSHExecutor:
     """SSH command executor for PAN-OS devices.
 
     Executes CLI commands on VM-Series via SSH using paramiko.
-    Same interface as SSMExecutor for orchestrator compatibility.
+    It implements the CommandExecutor protocol for the orchestrator.
     """
 
     DEFAULT_USERNAME = "admin"
@@ -108,7 +108,7 @@ class SSHExecutor:
         instance_id: str,
         script: str,
         timeout_seconds: int = 300,
-        # Unused, for Protocol compatibility with SSMExecutor
+        # Unused. The CommandExecutor protocol requires it.
         document_name: str = "",
         stdin_input: str | None = None,
     ) -> CommandResult:
@@ -117,8 +117,8 @@ class SSHExecutor:
         Uses paramiko invoke_shell() to send commands to the PAN-OS CLI.
 
         Args:
-            instance_id: Target IP address or hostname. Named for SetupOrchestrator
-                compatibility (SSM uses EC2 instance ID, SSH uses IP address).
+            instance_id: Target IP address or hostname. The name comes from
+                the CommandExecutor protocol.
             script: PAN-OS CLI command to execute
             timeout_seconds: Maximum time to wait for completion
             document_name: Ignored. For SetupOrchestrator compatibility.
@@ -415,7 +415,7 @@ class SSHExecutor:
         self,
         instance_id: str,
         timeout_seconds: int = 1800,
-        # Unused, for Protocol compatibility with SSMExecutor
+        # Unused. The CommandExecutor protocol requires it.
         document_name: str = "",
     ) -> bool:
         """Reboot PAN-OS device and wait for it to come back.
@@ -423,7 +423,7 @@ class SSHExecutor:
         Args:
             instance_id: Target IP address (named for Protocol compatibility)
             timeout_seconds: Maximum time to wait for device to return
-            document_name: Unused, for Protocol compatibility with SSMExecutor
+            document_name: Unused. The CommandExecutor protocol requires it.
 
         Returns:
             True if device is back online

@@ -32,4 +32,5 @@ Manual scheduler startup is a deployment hazard, if someone deploys the applicat
 - IMPLEMENTS → CONFIG `platform/charts/shifter/values.yaml` (Helm ctfScheduler service account value)
 - TESTS → TEST `shifter/shifter_platform/tests/platform/test_ctf_scheduler_startup.py` (CTF scheduler startup deployment invariants)
 - TESTS → TEST `shifter/shifter_platform/tests/platform/test_gcp_job_launcher_manifests.py` (GCP job-launcher token and RBAC invariants)
+- TESTS → TEST `scripts/compose-checks/test_local_compose.py` (Docker Compose ctf-scheduler service contract)
 - IMPLEMENTS → GITHUB_ISSUE `539` (Issue #539 - automated coverage and Ground Control TESTS trace links for active CTF requirements)

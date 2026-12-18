@@ -306,3 +306,10 @@ class TestBootstrapCommand:
         monkeypatch.setattr("cms.services._inbox_catalog.SHIPPED_INBOX_MANIFEST", tmp_path / "missing.yaml")
         with pytest.raises(CommandError, match="initialization incomplete"):
             call_command("bootstrap_inbox_catalog", "--credential-file", credential_file)
+
+
+def test_environment_packs_have_one_canonical_source() -> None:
+    """Retired pack locations hold no maintained copies (#2550)."""
+    repo_root = Path(__file__).resolve().parents[4]
+    retired = [repo_root / "scenario-dev", *(path for path in SHIPPED_INBOX_MANIFEST.parent.iterdir() if path.is_dir())]
+    assert [str(path.relative_to(repo_root)) for path in retired if path.exists()] == []

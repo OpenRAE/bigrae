@@ -243,12 +243,14 @@ resource "google_project_iam_custom_role" "image_export_policy_reader" {
   permissions = ["orgpolicy.policy.get"]
 }
 
+# The constructed role name is known at plan time, so the saved-plan verifier
+# can check the role (#2878). It equals the custom role's name attribute.
 resource "google_project_iam_member" "image_export_policy_reader" {
   count      = local.build_enabled ? 1 : 0
   project    = var.project_id
-  role       = google_project_iam_custom_role.image_export_policy_reader[0].name
+  role       = "projects/${var.project_id}/roles/${replace(var.name_prefix, "-", "_")}_image_export_policy_reader"
   member     = "serviceAccount:${local.service_account_emails.build}"
-  depends_on = [google_service_account.packer_build]
+  depends_on = [google_service_account.packer_build, google_project_iam_custom_role.image_export_policy_reader]
 }
 
 # Build inputs are granted by their owning bucket, not through project-wide

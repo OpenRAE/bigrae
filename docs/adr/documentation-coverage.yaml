@@ -299,6 +299,13 @@
       "technical_docs": ["technical/shifter_platform/admin-audit-activity.md"]
     },
     {
+      "id": "usage-metering",
+      "title": "Usage metering",
+      "requirement": "GEN-001",
+      "user_docs": ["features/usage-metering.md"],
+      "technical_docs": ["technical/shifter_platform/usage-metering.md"]
+    },
+    {
       "id": "user-lifecycle-administration",
       "title": "User lifecycle administration",
       "requirement": "PLAT-236",
@@ -398,9 +405,24 @@
         "technical/dev/onprem-storage.md"
       ],
       "drift_sources": [
-        "scripts/bootstrap/onprem_storage*.py",
-        "shifter/installation/settings_onprem.py",
-        "shifter/installation/onprem_release.py"
+        "scripts/bootstrap/onprem_storage*.py"
+      ]
+    },
+    {
+      "id": "dedicated-openbao-services",
+      "title": "Dedicated OpenBao and internal certificate services",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-openbao.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-openbao-services.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_openbao*.py",
+        "scripts/bootstrap/verified-deploy.sh",
+        "scripts/bootstrap/onprem/openbao.yaml",
+        "scripts/bootstrap/onprem/roles/openbao_host/**"
       ]
     }
   ]

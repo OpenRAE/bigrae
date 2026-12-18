@@ -221,7 +221,7 @@ class _SetupOrchestratorPanOSMixin:
             instance_id: Target instance (IP for SSH)
             job_id: PAN-OS job ID to poll
             timeout_seconds: Maximum time to wait for job completion
-            document_name: SSM document name
+            document_name: Shell family name for the executor
             poll_interval: Seconds between poll attempts
 
         Returns:

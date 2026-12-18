@@ -75,6 +75,13 @@ class StorageArtifacts(_ContractModel):
     storage_configuration: ArtifactPin
 
 
+class OpenbaoArtifacts(_ContractModel):
+    """Verified OpenBao container archive and reviewed server configuration."""
+
+    image_archive: ArtifactPin
+    configuration: ArtifactPin
+
+
 class OnpremReleaseManifest(_ContractModel):
     """Release-owned pins, independent of operator host intent and qualification."""
 
@@ -86,6 +93,7 @@ class OnpremReleaseManifest(_ContractModel):
     components: DedicatedComponents
     foundation: FoundationArtifacts | None = None
     storage: StorageArtifacts | None = None
+    openbao: OpenbaoArtifacts | None = None
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:

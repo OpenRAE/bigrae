@@ -11,6 +11,9 @@ Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
 Original evidence and paths remain available for traceability.
 
+The [Terraform Checkov policy preflight (#2878)](terraform-checkov-policy-preflight-2878.md)
+records rule parity, scan coverage, and deployment authorization boundaries before checker retirement.
+
 The [#3050 retirement boundary](design-record-retirement-boundary-3050.md) explains the proposed cleanup of retired design records.
 It records constraints, not completed removal decisions.
 
@@ -26,6 +29,7 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | --- | --- |
 | How does the current system work? | [Current architecture](../technical/architecture.md): maintained explanation with source and qualification limits |
 | Which design boundary applies? | [External runtime design](external-scenario-runtime-design.md): durable explanation; runtime support still needs evidence |
+| Where should infrastructure rules run? | [Infrastructure policy preflight (#2877)](infrastructure-policy-preflight-2877.md): tool ownership, preserved behavior tests, and migration boundaries |
 | Which decision is accepted? | [ADR-070](../adr/070-github-less-gcp-deployment.md): release-based GCP deployment decision |
 | Which decision was superseded? | [ADR-067](../adr/067-model-access-enforcement-optional.md) links its replacement, [ADR-068](../adr/068-model-access-broker-parked.md) |
 | What is required? | [Requirement reference](../requirements/README.md): normative statements and traceability; `ACTIVE` does not mean delivered |
@@ -54,7 +58,19 @@ The [storage preflight (#3095)](on-prem-storage-preflight-3095.md)
 records P03 disk ownership, admission, credential, recovery, and consumer boundaries.
 The [dedicated Ceph storage](on-prem-storage.md) explanation defines the P03 block, object, custody, and admission design.
 
+The [OpenBao preflight (#3096)](on-prem-openbao-preflight-3096.md)
+records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting validation boundaries for P04.
+The [OpenBao and certificate explanation](on-prem-openbao-services.md)
+defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
+
 ## Find implementation history
+
+The [performance budget preflight (#717)](performance-budget-preflight-717.md)
+records measurement semantics, bundle accounting, existing browser infrastructure, and security boundaries for ADR-077.
+The [performance budget design (#717)](performance-budget-design-717.md)
+records the measurement architecture, data flows, and security analysis for ADR-077.
+
+The [usage metering preflight (#325)](usage-metering-preflight-325.md) records measurement meanings, attribution, evidence ownership, and report security boundaries before implementation.
 
 The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
 records the existing AWS/GCP boundaries and conditions for the pending deployment decision.

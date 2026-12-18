@@ -122,7 +122,8 @@ def _check_page(base: str, path: str, session: str, cookie_name: str, failures: 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # No abbreviations: "--session <value>" must not resolve to --session-file.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--base", required=True, help="e.g. http://127.0.0.1:18000")
     # The session value is read from a file (its path is the argument) rather
     # than passed on argv, so the key never appears in process listings, shell
