@@ -113,6 +113,13 @@ The [platform foundation preflight](../architecture/on-prem-platform-foundation-
 It identifies existing contract and deployment helpers, missing platform-network bindings, storage ownership, and effective admission boundaries.
 P02 must deliver the scoped ADR-006 amendment with its controls and verification; this preflight grants no active exception.
 
+## P04 OpenBao and certificate services
+
+Issue #3096 delivers the three-member OpenBao Raft cluster, Shamir unseal custody, scoped workload JWT roles, internal PKI intermediate lifecycle, token renewal, and overlap-verified rotation.
+OpenBao runs under `restricted` Pod Security on verified LUKS-backed local volumes without Ceph, Keycloak, database, or ADR-006 privilege dependencies.
+The [OpenBao preflight](../architecture/on-prem-openbao-preflight-3096.md) and [service explanation](../architecture/on-prem-openbao-services.md) define the boundaries and controls.
+Runtime backend capabilities and application projections remain closed for P10, P11, and P18.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -139,3 +146,5 @@ support is introduced.
 - `docs/architecture/on-prem-deployment-design-3083.md`
 - `docs/architecture/on-prem-deployment-delivery-3083.md`
 - `docs/architecture/on-prem-platform-foundation-preflight-3094.md`
+- `docs/architecture/on-prem-openbao-preflight-3096.md`
+- `docs/architecture/on-prem-openbao-services.md`

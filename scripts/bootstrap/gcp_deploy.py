@@ -64,6 +64,22 @@ STAGES = ("all", "infrastructure", "rollout")
 DEFAULT_RELEASE_MANIFEST_ENV = "BIGRAE_RELEASE_MANIFEST"
 SOURCE_REVISION_ENV = "BIGRAE_SOURCE_REVISION"
 TOOLING_OVERRIDE_EVIDENCE = "tooling-override.json"
+_CACHE_DIR_NAMES = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
+_UNSAFE_IGNORED_SUFFIXES = (
+    ".py",
+    ".pth",
+    ".so",
+    ".dll",
+    ".dylib",
+    ".tf",
+    ".tfvars",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".sh",
+    ".j2",
+    ".tpl",
+)
 
 
 class GcpDeployError(RuntimeError):
@@ -136,25 +152,86 @@ def new_run_id(now: datetime | None = None) -> str:
     return f"{moment}-{secrets.token_hex(4)}"
 
 
+def _has_unsafe_ignored_files(paths: list[str]) -> bool:
+    """Return True when gitignored checkout files include importable code or deployment templates."""
+    for raw in paths:
+        entry = raw.strip()
+        if not entry:
+            continue
+        parts = Path(entry).parts
+        if any(part in _CACHE_DIR_NAMES for part in parts):
+            continue
+        if entry.endswith(".pyc") and "__pycache__" not in parts:
+            return True
+        if entry.endswith(_UNSAFE_IGNORED_SUFFIXES):
+            return True
+    return False
+
+
+def _is_immutable_file_and_root(repo_root: Path, manifest_path: Path) -> bool:
+    """Return True when `repo_root` has no `.git` marker and both `repo_root` and `manifest_path` are read-only."""
+    git_marker = repo_root / ".git"
+    if git_marker.exists() or git_marker.is_symlink() or os.access(repo_root, os.W_OK):
+        return False
+    return manifest_path.is_file() and not manifest_path.is_symlink() and not os.access(manifest_path, os.W_OK)
+
+
+def _is_sealed_deployer_root(repo_root: Path, embedded: str) -> bool:
+    """Accept BIGRAE_SOURCE_REVISION only inside a read-only non-Git deployer image matching release.json."""
+    manifest_path = repo_root / "release.json"
+    valid_sha = len(embedded) == 40 and all(ch in "0123456789abcdef" for ch in embedded)
+    payload: object = None
+    if valid_sha and _is_immutable_file_and_root(repo_root, manifest_path):
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+    return isinstance(payload, dict) and payload.get("source_revision") == embedded
+
+
 def tooling_revision(repo_root: Path) -> tuple[str, bool]:
-    """Return the tooling source revision and whether the tooling is unmodified."""
+    """Return the tooling source revision and whether the tooling tree is completely unmodified."""
     embedded = os.environ.get(SOURCE_REVISION_ENV, "").strip()
     if embedded:
-        return embedded, True
+        return (embedded, True) if _is_sealed_deployer_root(repo_root, embedded) else ("", False)
     git = shutil.which("git")
     if git is None:
         return "", False
     # Fixed git argv from shutil.which; no shell and no operator input.
     head = subprocess.run(  # nosec B603
-        [git, "-C", str(repo_root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+        [git, "-C", str(repo_root), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, check=False
     )
     status = subprocess.run(  # nosec B603
-        [git, "-C", str(repo_root), "status", "--porcelain", "--untracked-files=no"],
+        [git, "-C", str(repo_root), "status", "--porcelain", "--untracked-files=all"],
         capture_output=True,
         text=True,
         check=False,
     )
-    clean = head.returncode == 0 and status.returncode == 0 and not status.stdout.strip()
+    ignored = subprocess.run(  # nosec B603
+        [
+            git,
+            "-C",
+            str(repo_root),
+            "ls-files",
+            "--others",
+            "-i",
+            "--exclude-standard",
+            "--",
+            "scripts",
+            "platform",
+            "shifter",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    clean = (
+        head.returncode == 0
+        and status.returncode == 0
+        and ignored.returncode == 0
+        and not status.stdout.strip()
+        and not _has_unsafe_ignored_files(ignored.stdout.splitlines())
+    )
     return head.stdout.strip(), clean
 
 
