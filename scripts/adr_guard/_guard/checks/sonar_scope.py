@@ -59,6 +59,7 @@ def check_sonar_scope_declaration(repo_root: Path, files: list[str] | None) -> l
     del files
 
     def viol(path: str, message: str) -> Violation:
+        """Build a violation of this check for `path`."""
         return Violation(_SONAR_SCOPE_CHECK, _SONAR_SCOPE_RULE, path, message)
 
     try:

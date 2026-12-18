@@ -884,6 +884,7 @@ The `sonar-scope-declaration` check enforces ADR-004-R27.
 `sonar_scope_patterns()` in `scripts/quality_ownership/contract.py` derives the scope from the contract's SonarCloud routing.
 The check fails when the declared `include` list differs from that derived list, or when `exclude` is not empty.
 It also fails for a routed glob that is not a literal path or a literal `dir/**`.
+`sonar-project.properties` is in `force_full_matrix`, so a change to the SonarCloud analysis policy runs SonarCloud.
 
 Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Each of the three standalone deployment utilities has a blocking Bandit job. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
 
