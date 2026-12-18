@@ -99,6 +99,7 @@ def _authorize(actor: CredentialContext, provider: AuthorizationProvider) -> Non
 
 
 def _validate_period(start: datetime, end: datetime) -> None:
+    """Require aware times, ``start < end``, and at most ``MAX_PERIOD``."""
     if timezone.is_naive(start) or timezone.is_naive(end):
         raise UsagePeriodError("The period must use timezone-aware times.")
     if start >= end:
@@ -108,6 +109,7 @@ def _validate_period(start: datetime, end: datetime) -> None:
 
 
 def _metering_started_at() -> datetime | None:
+    """Return when the ledger migration was applied, or None when it is not recorded."""
     app, name = _LEDGER_MIGRATION
     return (
         MigrationRecorder(connection).migration_qs.filter(app=app, name=name).values_list("applied", flat=True).first()
@@ -131,6 +133,7 @@ def _overlaps(start: datetime, cutoff: datetime) -> QuerySet[UsageInterval, dict
 
 
 def _totals(start: datetime, cutoff: datetime) -> tuple[UsageTotals, ...]:
+    """Multiply each group's overlap by its quantity in exact microseconds, one row per owner."""
     micros: defaultdict[tuple[UUID | None, int | None], defaultdict[str, int]] = defaultdict(lambda: defaultdict(int))
     for group in _overlaps(start, cutoff):
         quantity = group["quantity"]

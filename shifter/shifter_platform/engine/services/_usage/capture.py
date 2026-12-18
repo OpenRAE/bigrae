@@ -57,6 +57,7 @@ def _attribution(row: Range | Request | None) -> _Attribution:
 
 
 def _open_interval(meter: str, resource_uuid: UUID) -> UsageInterval | None:
+    """Lock and return the open interval for one meter and resource, if any."""
     return (
         UsageInterval.objects.select_for_update()
         .filter(meter=meter, resource_uuid=resource_uuid, ended_at__isnull=True)
@@ -65,7 +66,7 @@ def _open_interval(meter: str, resource_uuid: UUID) -> UsageInterval | None:
 
 
 def _close(interval: UsageInterval, at: datetime) -> None:
-    # A late observation never produces a negative interval.
+    """End an interval at ``at``; a late observation never produces a negative interval."""
     interval.ended_at = max(at, interval.started_at)
     interval.save(update_fields=["ended_at"])
 
@@ -91,6 +92,7 @@ def _reconcile(
 
 
 def _instance_count(range_obj: Range) -> int | None:
+    """Count the realized members, or None when the range has no member projection."""
     instances = range_obj.provisioned_instances
     return len(instances) if isinstance(instances, list) and instances else None
 
