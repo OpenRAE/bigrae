@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from django.http import QueryDict
 from django.utils import timezone
@@ -31,7 +31,6 @@ from shared.audit import AuditAction, AuditEntityType, AuditTarget, audit_log_fr
 from shared.authorization import AuthorizationProviderBindingError, configured_authorization_provider
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from datetime import datetime
 
     from rest_framework.request import Request
@@ -58,7 +57,7 @@ class UsageQuerySerializer(ClosedSerializer):
     end = AwareDateTimeField()
     page = serializers.IntegerField(min_value=1, required=False)
 
-    def to_internal_value(self, data: Mapping[str, object]) -> dict[str, Any]:
+    def to_internal_value(self, data: object) -> dict[str, object]:
         """Reject a repeated query parameter before the closed-field check."""
         if isinstance(data, QueryDict) and any(len(data.getlist(name)) > 1 for name in data):
             raise serializers.ValidationError({"non_field_errors": ["Repeated field."]})

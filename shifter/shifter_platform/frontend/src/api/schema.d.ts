@@ -877,7 +877,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Total each user's usage for one period under ``installation.read_usage``. */
+        /** @description Return one page of per-user totals for the requested period. */
         get: operations["api_v1_administer_usage_retrieve"];
         put?: never;
         post?: never;
