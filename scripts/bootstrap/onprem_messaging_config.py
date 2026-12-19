@@ -165,8 +165,8 @@ def _validate_loaded_credentials(
         rabbitmq_admin_password=data["rabbitmq_admin_password"],
         rabbitmq_probe_user=data["rabbitmq_probe_user"],
         rabbitmq_probe_password=data["rabbitmq_probe_password"],
-        rabbitmq_publisher_passwords=pub_pw,
-        rabbitmq_consumer_passwords=sub_pw,
+        rabbitmq_publisher_passwords=dict(pub_pw),
+        rabbitmq_consumer_passwords=dict(sub_pw),
         redis_password=data["redis_password"],
         generation=generation,
     )
