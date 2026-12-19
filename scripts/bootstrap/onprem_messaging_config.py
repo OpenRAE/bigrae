@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -45,13 +46,8 @@ def generate_uri_safe_secret(length: int = 40) -> str:
 
 
 def sha256_hex(value: str) -> str:
-    """Return a deterministic slow PBKDF2-HMAC-SHA256 hex digest for custody drift checks."""
-    return hashlib.pbkdf2_hmac(
-        "sha256",
-        value.encode("utf-8"),
-        b"bigrae-p06-custody-digest-v1",
-        210_000,
-    ).hex()
+    """Return a deterministic HMAC-SHA256 hex digest for high-entropy custody drift checks."""
+    return hmac.new(b"bigrae-p06-custody-digest-v1", value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -123,6 +119,24 @@ def _new_credentials(messaging: MessagingSettings) -> MessagingCredentials:
     )
 
 
+def _validate_duty_passwords(
+    data: dict[str, object], expected_duties: set[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Require exact non-empty publisher and consumer password maps for every duty."""
+    pub_pw = data.get("rabbitmq_publisher_passwords")
+    sub_pw = data.get("rabbitmq_consumer_passwords")
+    if (
+        not isinstance(pub_pw, dict)
+        or set(pub_pw) != expected_duties
+        or not isinstance(sub_pw, dict)
+        or set(sub_pw) != expected_duties
+    ):
+        raise DeploymentInputError("persisted messaging credentials do not match declared queue duties")
+    if any(not isinstance(val, str) or not val for val in (*pub_pw.values(), *sub_pw.values())):
+        raise DeploymentInputError("messaging credentials custody contains an empty duty password")
+    return dict(pub_pw), dict(sub_pw)
+
+
 def _validate_loaded_credentials(
     data: object, installation_id: str, messaging: MessagingSettings
 ) -> MessagingCredentials:
@@ -131,16 +145,7 @@ def _validate_loaded_credentials(
         raise DeploymentInputError("messaging credentials custody is malformed")
     if data.get("installation_id") != installation_id:
         raise DeploymentInputError("messaging credentials custody belongs to another installation")
-    pub_pw = data.get("rabbitmq_publisher_passwords")
-    sub_pw = data.get("rabbitmq_consumer_passwords")
-    expected_duties = {duty.name for duty in messaging.rabbitmq.queue_duties}
-    if (
-        not isinstance(pub_pw, dict)
-        or set(pub_pw) != expected_duties
-        or not isinstance(sub_pw, dict)
-        or set(sub_pw) != expected_duties
-    ):
-        raise DeploymentInputError("persisted messaging credentials do not match declared queue duties")
+    pub_pw, sub_pw = _validate_duty_passwords(data, {duty.name for duty in messaging.rabbitmq.queue_duties})
     required_str_keys = (
         "erlang_cookie",
         "rabbitmq_admin_user",
@@ -151,8 +156,6 @@ def _validate_loaded_credentials(
     )
     if any(not isinstance(data.get(key), str) or not data.get(key) for key in required_str_keys):
         raise DeploymentInputError("messaging credentials custody is missing required fields")
-    if any(not isinstance(val, str) or not val for val in (*pub_pw.values(), *sub_pw.values())):
-        raise DeploymentInputError("messaging credentials custody contains an empty duty password")
     generation = data.get("generation")
     if type(generation) is not int or generation < 1:
         raise DeploymentInputError("messaging credentials generation is invalid")
@@ -162,8 +165,8 @@ def _validate_loaded_credentials(
         rabbitmq_admin_password=data["rabbitmq_admin_password"],
         rabbitmq_probe_user=data["rabbitmq_probe_user"],
         rabbitmq_probe_password=data["rabbitmq_probe_password"],
-        rabbitmq_publisher_passwords=dict(pub_pw),
-        rabbitmq_consumer_passwords=dict(sub_pw),
+        rabbitmq_publisher_passwords=pub_pw,
+        rabbitmq_consumer_passwords=sub_pw,
         redis_password=data["redis_password"],
         generation=generation,
     )
@@ -239,24 +242,118 @@ def rabbitmq_password_hash(password: str) -> str:
     return base64.b64encode(salt + digest).decode("ascii")
 
 
+def _rabbitmq_user(name: str, password: str, tags: list[str]) -> dict[str, object]:
+    """Build one RabbitMQ definitions user object using salted SHA-256."""
+    return {
+        "name": name,
+        "password_hash": rabbitmq_password_hash(password),
+        "hashing_algorithm": "rabbit_password_hashing_sha256",
+        "tags": tags,
+    }
+
+
+def _direct_exchange(name: str, vhost: str) -> dict[str, object]:
+    """Build one durable non-auto-delete direct exchange definition."""
+    return {"name": name, "vhost": vhost, "type": "direct", "durable": True, "auto_delete": False}
+
+
+def _direct_binding(source: str, vhost: str, destination: str) -> dict[str, object]:
+    """Build one direct queue binding using the destination queue name as routing key."""
+    return {
+        "source": source,
+        "vhost": vhost,
+        "destination": destination,
+        "destination_type": "queue",
+        "routing_key": destination,
+        "arguments": {},
+    }
+
+
+def _duty_definitions(
+    duty: RabbitmqQueueDuty, creds: MessagingCredentials
+) -> tuple[
+    list[dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+]:
+    """Build separated publisher/consumer/probe identities, queues, exchanges, and bindings for one duty."""
+    probe_queue = f"{duty.queue_name}.p06-probe"
+    probe_exchange = f"{duty.queue_name}.p06-probe.exchange"
+    duty_exchange = f"{duty.queue_name}.exchange"
+    esc_probe = re.escape(probe_queue)
+    esc_probe_exchange = re.escape(probe_exchange)
+    esc_queue = re.escape(duty.queue_name)
+    esc_duty_exchange = re.escape(duty_exchange)
+    pub_user = f"pub-{duty.name}"
+    sub_user = f"sub-{duty.name}"
+    users = [
+        _rabbitmq_user(pub_user, creds.rabbitmq_publisher_passwords[duty.name], []),
+        _rabbitmq_user(sub_user, creds.rabbitmq_consumer_passwords[duty.name], []),
+    ]
+    permissions = [
+        {
+            "user": creds.rabbitmq_probe_user,
+            "vhost": duty.vhost,
+            "configure": f"^{esc_probe}$",
+            "write": f"^{esc_probe_exchange}$",
+            "read": f"^{esc_probe}$",
+        },
+        {
+            "user": pub_user,
+            "vhost": duty.vhost,
+            "configure": "^$",
+            "write": f"^{esc_duty_exchange}$",
+            "read": "^$",
+        },
+        {
+            "user": sub_user,
+            "vhost": duty.vhost,
+            "configure": "^$",
+            "write": "^$",
+            "read": f"^{esc_queue}$",
+        },
+    ]
+    topology = _duty_topology(duty)
+    queues: list[dict[str, object]] = [
+        topology["queue"],  # type: ignore[list-item]
+        topology["dead_letter_queue"],  # type: ignore[list-item]
+        {
+            "name": probe_queue,
+            "vhost": duty.vhost,
+            "durable": True,
+            "auto_delete": False,
+            "arguments": {
+                "x-queue-type": "quorum",
+                "x-overflow": "reject-publish",
+                "x-max-length": 64,
+                "x-max-length-bytes": 65536,
+                "x-message-ttl": 300000,
+            },
+        },
+    ]
+    exchanges: list[dict[str, object]] = [
+        _direct_exchange(duty_exchange, duty.vhost),
+        _direct_exchange(probe_exchange, duty.vhost),
+        topology["dead_letter_exchange"],  # type: ignore[list-item]
+    ]
+    bindings = [
+        _direct_binding(duty_exchange, duty.vhost, duty.queue_name),
+        _direct_binding(probe_exchange, duty.vhost, probe_queue),
+        _direct_binding(duty.dead_letter_exchange, duty.vhost, duty.dead_letter_queue),
+    ]
+    return users, permissions, queues, exchanges, bindings
+
+
 def render_rabbitmq_definitions(settings: RabbitmqSettings, creds: MessagingCredentials) -> dict[str, object]:
     """Render least-privilege RabbitMQ definitions replacing default accounts before listeners open."""
     vhosts = sorted({duty.vhost for duty in settings.queue_duties})
-    users: list[dict[str, object]] = [
-        {
-            "name": creds.rabbitmq_admin_user,
-            "password_hash": rabbitmq_password_hash(creds.rabbitmq_admin_password),
-            "hashing_algorithm": "rabbit_password_hashing_sha256",
-            "tags": ["administrator"],
-        },
-        {
-            "name": creds.rabbitmq_probe_user,
-            "password_hash": rabbitmq_password_hash(creds.rabbitmq_probe_password),
-            "hashing_algorithm": "rabbit_password_hashing_sha256",
-            "tags": ["monitoring"],
-        },
+    users = [
+        _rabbitmq_user(creds.rabbitmq_admin_user, creds.rabbitmq_admin_password, ["administrator"]),
+        _rabbitmq_user(creds.rabbitmq_probe_user, creds.rabbitmq_probe_password, ["monitoring"]),
     ]
-    permissions: list[dict[str, object]] = [
+    permissions = [
         {"user": creds.rabbitmq_admin_user, "vhost": vhost, "configure": ".*", "write": ".*", "read": ".*"}
         for vhost in vhosts
     ]
@@ -264,127 +361,12 @@ def render_rabbitmq_definitions(settings: RabbitmqSettings, creds: MessagingCred
     exchanges: list[dict[str, object]] = []
     bindings: list[dict[str, object]] = []
     for duty in settings.queue_duties:
-        probe_queue = f"{duty.queue_name}.p06-probe"
-        probe_exchange = f"{duty.queue_name}.p06-probe.exchange"
-        duty_exchange = f"{duty.queue_name}.exchange"
-        esc_probe = re.escape(probe_queue)
-        esc_probe_exchange = re.escape(probe_exchange)
-        esc_queue = re.escape(duty.queue_name)
-        esc_duty_exchange = re.escape(duty_exchange)
-        permissions.append(
-            {
-                "user": creds.rabbitmq_probe_user,
-                "vhost": duty.vhost,
-                "configure": f"^{esc_probe}$",
-                "write": f"^{esc_probe_exchange}$",
-                "read": f"^{esc_probe}$",
-            }
-        )
-        # Separate publisher (write-only to dedicated exchange, no amq.default) and consumer (read-only).
-        pub_user = f"pub-{duty.name}"
-        users.append(
-            {
-                "name": pub_user,
-                "password_hash": rabbitmq_password_hash(creds.rabbitmq_publisher_passwords[duty.name]),
-                "hashing_algorithm": "rabbit_password_hashing_sha256",
-                "tags": [],
-            }
-        )
-        permissions.append(
-            {
-                "user": pub_user,
-                "vhost": duty.vhost,
-                "configure": "^$",
-                "write": f"^{esc_duty_exchange}$",
-                "read": "^$",
-            }
-        )
-        sub_user = f"sub-{duty.name}"
-        users.append(
-            {
-                "name": sub_user,
-                "password_hash": rabbitmq_password_hash(creds.rabbitmq_consumer_passwords[duty.name]),
-                "hashing_algorithm": "rabbit_password_hashing_sha256",
-                "tags": [],
-            }
-        )
-        permissions.append(
-            {
-                "user": sub_user,
-                "vhost": duty.vhost,
-                "configure": "^$",
-                "write": "^$",
-                "read": f"^{esc_queue}$",
-            }
-        )
-        topology = _duty_topology(duty)
-        queues.append(topology["queue"])  # type: ignore[arg-type]
-        queues.append(topology["dead_letter_queue"])  # type: ignore[arg-type]
-        # Declare isolated probe queue with bounded TTL so interrupted probes self-expire.
-        queues.append(
-            {
-                "name": probe_queue,
-                "vhost": duty.vhost,
-                "durable": True,
-                "auto_delete": False,
-                "arguments": {
-                    "x-queue-type": "quorum",
-                    "x-overflow": "reject-publish",
-                    "x-max-length": 64,
-                    "x-max-length-bytes": 65536,
-                    "x-message-ttl": 300000,
-                },
-            }
-        )
-        exchanges.append(
-            {
-                "name": duty_exchange,
-                "vhost": duty.vhost,
-                "type": "direct",
-                "durable": True,
-                "auto_delete": False,
-            }
-        )
-        exchanges.append(
-            {
-                "name": probe_exchange,
-                "vhost": duty.vhost,
-                "type": "direct",
-                "durable": True,
-                "auto_delete": False,
-            }
-        )
-        exchanges.append(topology["dead_letter_exchange"])  # type: ignore[arg-type]
-        bindings.append(
-            {
-                "source": duty_exchange,
-                "vhost": duty.vhost,
-                "destination": duty.queue_name,
-                "destination_type": "queue",
-                "routing_key": duty.queue_name,
-                "arguments": {},
-            }
-        )
-        bindings.append(
-            {
-                "source": probe_exchange,
-                "vhost": duty.vhost,
-                "destination": probe_queue,
-                "destination_type": "queue",
-                "routing_key": probe_queue,
-                "arguments": {},
-            }
-        )
-        bindings.append(
-            {
-                "source": duty.dead_letter_exchange,
-                "vhost": duty.vhost,
-                "destination": duty.dead_letter_queue,
-                "destination_type": "queue",
-                "routing_key": duty.dead_letter_queue,
-                "arguments": {},
-            }
-        )
+        d_users, d_perms, d_queues, d_exchanges, d_bindings = _duty_definitions(duty, creds)
+        users.extend(d_users)
+        permissions.extend(d_perms)
+        queues.extend(d_queues)
+        exchanges.extend(d_exchanges)
+        bindings.extend(d_bindings)
     return {
         "vhosts": [{"name": vhost} for vhost in vhosts],
         "users": users,

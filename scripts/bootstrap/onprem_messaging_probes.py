@@ -59,29 +59,34 @@ def assert_no_secret_leak(output: str, sentinels: Sequence[str]) -> None:
             raise DeploymentInputError("messaging probe output exposed a secret value")
 
 
+def _has_three_distinct_members(members: object) -> bool:
+    """Return True when ``members`` contains exactly three distinct non-empty broker names."""
+    return (
+        isinstance(members, list)
+        and len(members) == 3
+        and all(isinstance(member, str) and bool(member) for member in members)
+        and len(set(members)) == 3
+    )
+
+
 def verify_quorum_queue(transport: MessagingProbeTransport, duty: RabbitmqQueueDuty) -> bool:
     """Verify a declared queue is durable quorum replicated across three members with reject-publish."""
     info = transport.get_queue_info(duty.vhost, duty.queue_name)
-    members = info.get("members")
     arguments = info.get("arguments")
-    if (
-        not isinstance(members, list)
-        or len(members) != 3
-        or not all(isinstance(m, str) and bool(m) for m in members)
-        or len(set(members)) != 3
-    ):
+    if not _has_three_distinct_members(info.get("members")) or not isinstance(arguments, Mapping):
         return False
-    if not isinstance(arguments, Mapping):
-        return False
+    expected = {
+        "x-overflow": "reject-publish",
+        "x-dead-letter-exchange": duty.dead_letter_exchange,
+        "x-dead-letter-routing-key": duty.dead_letter_queue,
+        "x-max-length": duty.max_length,
+        "x-max-length-bytes": duty.max_length_bytes,
+        "x-delivery-limit": duty.delivery_limit,
+    }
     return (
         info.get("durable") is True
         and info.get("type") == "quorum"
-        and arguments.get("x-overflow") == "reject-publish"
-        and arguments.get("x-dead-letter-exchange") == duty.dead_letter_exchange
-        and arguments.get("x-dead-letter-routing-key") == duty.dead_letter_queue
-        and arguments.get("x-max-length") == duty.max_length
-        and arguments.get("x-max-length-bytes") == duty.max_length_bytes
-        and arguments.get("x-delivery-limit") == duty.delivery_limit
+        and all(arguments.get(k) == v for k, v in expected.items())
     )
 
 
@@ -90,22 +95,18 @@ def verify_dead_letter_queue(transport: MessagingProbeTransport, duty: RabbitmqQ
     if duty.dead_letter_queue == duty.queue_name:
         return False
     info = transport.get_queue_info(duty.vhost, duty.dead_letter_queue)
-    members = info.get("members")
     arguments = info.get("arguments")
-    if (
-        not isinstance(members, list)
-        or len(members) != 3
-        or not all(isinstance(m, str) and bool(m) for m in members)
-        or len(set(members)) != 3
-        or not isinstance(arguments, Mapping)
-    ):
+    if not _has_three_distinct_members(info.get("members")) or not isinstance(arguments, Mapping):
         return False
+    expected = {
+        "x-overflow": "reject-publish",
+        "x-max-length": duty.dead_letter_max_length,
+        "x-max-length-bytes": duty.dead_letter_max_length_bytes,
+    }
     return (
         info.get("durable") is True
         and info.get("type") == "quorum"
-        and arguments.get("x-overflow") == "reject-publish"
-        and arguments.get("x-max-length") == duty.dead_letter_max_length
-        and arguments.get("x-max-length-bytes") == duty.dead_letter_max_length_bytes
+        and all(arguments.get(k) == v for k, v in expected.items())
     )
 
 

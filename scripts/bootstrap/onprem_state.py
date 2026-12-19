@@ -292,6 +292,23 @@ def canonical_binding_dump(dumped: JsonObject) -> JsonObject:
     return dumped
 
 
+def _valid_messaging_digests_and_serials(value: dict[str, object]) -> bool:
+    """Validate optional digest and TLS serial fields in ``messaging-state.json``."""
+    digest_keys = (
+        "erlang_cookie_sha256",
+        "rabbitmq_admin_secret_sha256",
+        "redis_password_sha256",
+        "credential_set_sha256",
+    )
+    serial_keys = (
+        "rabbitmq_tls_serial",
+        "rabbitmq_previous_tls_serial",
+        "redis_tls_serial",
+        "redis_previous_tls_serial",
+    )
+    return all(_optional_hex64(value[k]) for k in digest_keys) and all(_optional_str(value[k]) for k in serial_keys)
+
+
 def _valid_messaging_state(value: object, installation_id: str) -> bool:
     """Validate safe, value-free messaging state metadata; never admit raw secrets."""
     if not isinstance(value, dict) or set(value) != _MESSAGING_STATE_KEYS:
@@ -299,18 +316,6 @@ def _valid_messaging_state(value: object, installation_id: str) -> bool:
     nodes = value["rabbitmq_node_names"]
     probes = value["verified_probes"]
     nodes_ok = isinstance(nodes, list) and len(nodes) in (0, 3) and all(isinstance(n, str) and bool(n) for n in nodes)
-    digests_ok = (
-        _optional_hex64(value["erlang_cookie_sha256"])
-        and _optional_hex64(value["rabbitmq_admin_secret_sha256"])
-        and _optional_hex64(value["redis_password_sha256"])
-        and _optional_hex64(value["credential_set_sha256"])
-    )
-    serials_ok = (
-        _optional_str(value["rabbitmq_tls_serial"])
-        and _optional_str(value["rabbitmq_previous_tls_serial"])
-        and _optional_str(value["redis_tls_serial"])
-        and _optional_str(value["redis_previous_tls_serial"])
-    )
     probes_ok = isinstance(probes, dict) and all(isinstance(k, str) and type(v) is bool for k, v in probes.items())
     return (
         value["schema"] == "bigrae.messaging-state.v1"
@@ -319,8 +324,7 @@ def _valid_messaging_state(value: object, installation_id: str) -> bool:
         and value["credential_generation"] >= 0
         and isinstance(value["rotations"], dict)
         and nodes_ok
-        and digests_ok
-        and serials_ok
+        and _valid_messaging_digests_and_serials(value)
         and probes_ok
     )
 
@@ -446,25 +450,32 @@ def _verify_openbao_prerequisite(state: FoundationState) -> None:
         raise DeploymentInputError("P04 OpenBao initialization, root revocation, and active PKI issuer must complete")
 
 
-def verify_messaging_prerequisites(state: FoundationState, *, expected_hosts: Sequence[str] = ()) -> None:
-    """Validate completed P02 contracts, P03 storage custody/contracts, and P04 OpenBao custody."""
-    from onprem_contract_custody import ContractCustody
+def _verify_storage_prerequisite(state: FoundationState, expected_hosts: Sequence[str]) -> None:
+    """Require complete P03 storage custody, host coverage, and completed storage contracts."""
     from onprem_storage_custody import StorageContractCustody, StorageCustody
 
-    _recover_pending_storage_rebind(state)
     storage = StorageCustody(state)
     if not storage.path.exists() or storage.path.is_symlink():
         raise DeploymentInputError("messaging installation requires retained P03 storage-custody.json")
-    if (
+    incomplete = (
         storage.value["disks_confirmed"] is not True
         or storage.value["fsid"] is None
         or storage.value["storage_contracts_sha256"] is None
-    ):
+    )
+    if incomplete:
         raise DeploymentInputError("P03 storage custody is incomplete; finish storage installation first")
     if expected_hosts and not set(expected_hosts).issubset(storage.value["hosts"]):
         raise DeploymentInputError("P03 storage custody is missing one or more declared platform hosts")
     if StorageContractCustody(state).value["complete"] is not True:
         raise DeploymentInputError("P03 storage contracts must be complete before messaging installation")
+
+
+def verify_messaging_prerequisites(state: FoundationState, *, expected_hosts: Sequence[str] = ()) -> None:
+    """Validate completed P02 contracts, P03 storage custody/contracts, and P04 OpenBao custody."""
+    from onprem_contract_custody import ContractCustody
+
+    _recover_pending_storage_rebind(state)
+    _verify_storage_prerequisite(state, expected_hosts)
     _verify_openbao_prerequisite(state)
     if state.value["contracts_sha256"] is None or ContractCustody(state).value["complete"] is not True:
         raise DeploymentInputError("foundation contracts must be complete before messaging installation")

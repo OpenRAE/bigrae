@@ -23,6 +23,7 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 _RECOVERY_SCHEMA = "bigrae.storage-recovery.v1"
 _CUSTODY_SCHEMA = "bigrae.storage-custody.v1"
 _CONTRACTS_SCHEMA = "bigrae.storage-contracts.v1"
+_JSON_SUFFIX = ".json"
 _DISK_RECORD_KEYS = frozenset({"installation_id", "hardware_id", "data_disk_serial", "luks_uuid", "osd_id", "osd_fsid"})
 MIN_RECOVERY_MATERIAL_LENGTH = 32
 
@@ -251,6 +252,19 @@ class StorageContractCustody:
         auth_path = self.state.path.parent / "authorized-storage-binding.json"
         return storage_binding if self._authorized_pre_p12_binding(auth_path, storage_binding, expected) else expected
 
+    def _check_predecessor_match(self, value: JsonObject, *, allow_retained_predecessor: bool) -> None:
+        """Verify unchanged completed components when reading a retained predecessor contract."""
+        if not allow_retained_predecessor or value["binding"] == self.state.value["binding"]:
+            return
+        ok = (
+            hasattr(self, "value")
+            and self.value.get("complete") is True
+            and value["complete"] is True
+            and value["components"] == self.value.get("components")
+        )
+        if not ok:
+            raise ValueError
+
     def read(self, digest: str, *, allow_retained_predecessor: bool = False) -> JsonObject:
         """Read and verify one content-addressed storage contract set."""
         from onprem_storage_policy import STEADY_STORAGE_DUTIES, STORAGE_DUTIES, validate_storage_profile
@@ -258,7 +272,7 @@ class StorageContractCustody:
         try:
             if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
                 raise ValueError
-            data = read_private_bytes(self.directory / (digest + ".json"))
+            data = read_private_bytes(self.directory / (digest + _JSON_SUFFIX))
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
@@ -274,17 +288,7 @@ class StorageContractCustody:
                 steady_duties=STEADY_STORAGE_DUTIES,
             ):
                 raise ValueError
-            if (
-                allow_retained_predecessor
-                and value["binding"] != self.state.value["binding"]
-                and (
-                    not hasattr(self, "value")
-                    or self.value.get("complete") is not True
-                    or value["complete"] is not True
-                    or value["components"] != self.value.get("components")
-                )
-            ):
-                raise ValueError
+            self._check_predecessor_match(value, allow_retained_predecessor=allow_retained_predecessor)
             for component, profiles in value["components"].items():
                 self._validate(component, profiles, validate_storage_profile)
             return value
@@ -371,7 +375,7 @@ class StorageContractCustody:
         transitioned = {**copy.deepcopy(self.value), "binding": new_binding}
         encoded = json.dumps(transitioned, sort_keys=True).encode()
         digest = hashlib.sha256(encoded).hexdigest()
-        path = self.directory / (digest + ".json")
+        path = self.directory / (digest + _JSON_SUFFIX)
         if path.exists() or path.is_symlink():
             if read_private_bytes(path) != encoded:
                 raise DeploymentInputError("storage contract content address was changed")
@@ -399,7 +403,7 @@ class StorageContractCustody:
         """Write content-addressed contract JSON and update the pointer in storage custody."""
         encoded = json.dumps(value, sort_keys=True).encode()
         digest = hashlib.sha256(encoded).hexdigest()
-        path = self.directory / (digest + ".json")
+        path = self.directory / (digest + _JSON_SUFFIX)
         if path.exists() or path.is_symlink():
             if read_private_bytes(path) != encoded:
                 raise DeploymentInputError("storage contract content address was changed")

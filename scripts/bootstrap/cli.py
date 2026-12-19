@@ -517,12 +517,8 @@ _ERR_REASON_PREFIX = "Reason: "
 _ERR_STAGE_PREFIX = "Last recorded stage: "
 
 
-def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
-    """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
-    onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
-    onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
-    onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
-    onprem.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+def _add_onprem_messaging_subparser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the dedicated P06 RabbitMQ and Redis subcommand."""
     messaging = subparsers.add_parser(
         "onprem-messaging",
         help="Install dedicated RabbitMQ quorum queues and authenticated TLS Redis",
@@ -535,6 +531,15 @@ def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
         default="dedicated-ceph-block",
         help="Ceph RBD StorageClass for durable RabbitMQ and optional Redis volumes",
     )
+
+
+def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
+    """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
+    onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
+    onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
+    onprem.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    _add_onprem_messaging_subparser(subparsers)
     onprem_storage = subparsers.add_parser(
         "onprem-storage", help="Install dedicated Rook/Ceph block and RGW object storage"
     )
