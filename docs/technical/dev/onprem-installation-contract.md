@@ -107,3 +107,4 @@ Shared range-egress, warm-pool, and Mission Control lease parsing grants no on-p
 No hosts, services, networks, adapters, users, permissions, or recovery stores are created by this contract.
 Customer infrastructure integration and air-gapped deployment remain outside the selected profile.
 The [architecture explanation](../../architecture/on-prem-installation-contract.md) links the accepted security, identity, authorization, and recovery boundaries.
+P12 extends the dedicated contract with typed `settings.range_hosts`, `manifest.range_hosts`, and paired `RangeHost` transit bindings; see [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md).

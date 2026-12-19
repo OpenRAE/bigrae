@@ -1,0 +1,474 @@
+---
+- name: Verify hardware identity before host effects
+  ansible.builtin.slurp:
+    src: /sys/class/dmi/id/product_uuid
+  register: range_hardware_uuid
+
+- name: Refuse mismatched physical hardware
+  ansible.builtin.assert:
+    that:
+      - (range_hardware_uuid.content | b64decode | trim | lower) == range_hardware_id
+    fail_msg: Range host hardware identity does not match inventory.
+
+- name: Ensure /etc/bigrae directory exists with private permissions
+  ansible.builtin.file:
+    path: /etc/bigrae
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write retained installation owner record
+  ansible.builtin.copy:
+    src: "{{ range_owner_file }}"
+    dest: /etc/bigrae/range-host-owner.json
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Check existing ZFS pool state
+  ansible.builtin.command:
+    argv:
+      - zpool
+      - list
+      - -H
+      - -o
+      - name,guid,health
+      - "{{ range_zfs_pool_name }}"
+  register: range_existing_pool
+  changed_when: false
+  failed_when: false
+
+- name: Check existing ZFS unlock key file before initial pool creation
+  ansible.builtin.stat:
+    path: /etc/bigrae/zfs-unlock.key
+    checksum_algorithm: sha256
+  register: range_existing_unlock_key
+  when: range_existing_pool.rc != 0
+  no_log: true
+
+- name: Refuse unexpected stale ZFS unlock key before initial pool creation
+  ansible.builtin.assert:
+    that:
+      - not range_existing_unlock_key.stat.exists or range_existing_unlock_key.stat.checksum == range_zfs_unlock_key_sha256
+    fail_msg: Pre-existing ZFS unlock key does not match the operator-supplied key.
+  when: range_existing_pool.rc != 0
+  no_log: true
+
+- name: Install initial ZFS unlock key without overwriting an existing key file
+  ansible.builtin.copy:
+    src: "{{ range_zfs_unlock_key_file }}"
+    dest: /etc/bigrae/zfs-unlock.key
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+  no_log: true
+
+- name: Refuse unowned pre-existing ZFS pool
+  ansible.builtin.assert:
+    that:
+      - range_existing_pool.rc != 0 or (range_retained_pool_guid | default('') | length > 0 and range_retained_pool_guid in range_existing_pool.stdout)
+    fail_msg: Existing ZFS pool does not match retained installation ownership.
+
+- name: Refuse initial ZFS mirror creation without explicit disk confirmation
+  ansible.builtin.assert:
+    that:
+      - range_existing_pool.rc == 0 or (range_confirm_disks | bool)
+    fail_msg: Initial ZFS mirror creation requires explicit disk confirmation.
+
+- name: Create encrypted two-disk ZFS mirror when absent and confirmed
+  ansible.builtin.command:
+    argv:
+      - zpool
+      - create
+      - -o
+      - ashift=12
+      - -O
+      - encryption=aes-256-gcm
+      - -O
+      - keyformat=raw
+      - -O
+      - keylocation=file:///etc/bigrae/zfs-unlock.key
+      - "{{ range_zfs_pool_name }}"
+      - mirror
+      - "{{ range_mirror_devices[0] }}"
+      - "{{ range_mirror_devices[1] }}"
+  when: range_existing_pool.rc != 0 and (range_confirm_disks | bool)
+  changed_when: true
+
+- name: Check encrypted guest dataset existence
+  ansible.builtin.command:
+    argv:
+      - zfs
+      - list
+      - -H
+      - -o
+      - name,encryption
+      - "{{ range_zfs_pool_name }}/{{ range_zfs_dataset_name }}"
+  register: range_existing_dataset
+  changed_when: false
+  failed_when: false
+
+- name: Create encrypted guest ZFS dataset when absent
+  ansible.builtin.command:
+    argv:
+      - zfs
+      - create
+      - "{{ range_zfs_pool_name }}/{{ range_zfs_dataset_name }}"
+  when: range_existing_dataset.rc != 0
+  changed_when: true
+
+- name: Inspect existing Proxmox storage definitions
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - /storage
+      - --output-format
+      - json
+  register: range_storage_list
+  changed_when: false
+
+- name: Register Proxmox ZFS storage scoped to the encrypted dataset when absent
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - add
+      - zfspool
+      - "{{ range_storage_id }}"
+      - -pool
+      - "{{ range_zfs_pool_name }}/{{ range_zfs_dataset_name }}"
+      - -content
+      - images,rootdir
+      - -sparse
+      - "1"
+  when: range_storage_id not in ((range_storage_list.stdout | from_json) | map(attribute='storage') | list)
+  changed_when: true
+
+- name: Verify existing Proxmox storage matches the admitted encrypted dataset
+  ansible.builtin.assert:
+    that:
+      - item.type == 'zfspool'
+      - item.pool == (range_zfs_pool_name ~ '/' ~ range_zfs_dataset_name)
+    fail_msg: Existing Proxmox storage does not match the admitted encrypted ZFS dataset.
+  loop: "{{ (range_storage_list.stdout | from_json) | selectattr('storage', 'equalto', range_storage_id) | list }}"
+
+- name: Ensure template directory exists on encrypted guest dataset
+  ansible.builtin.file:
+    path: "/{{ range_zfs_pool_name }}/{{ range_zfs_dataset_name }}/templates"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Register Proxmox template directory storage when absent
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - add
+      - dir
+      - "{{ range_template_storage_id }}"
+      - -path
+      - "/{{ range_zfs_pool_name }}/{{ range_zfs_dataset_name }}/templates"
+      - -content
+      - iso,import
+  when: range_template_storage_id not in ((range_storage_list.stdout | from_json) | map(attribute='storage') | list)
+  changed_when: true
+
+- name: Verify existing template storage matches the encrypted dataset path
+  ansible.builtin.assert:
+    that:
+      - item.type == 'dir'
+      - item.path == ('/' ~ range_zfs_pool_name ~ '/' ~ range_zfs_dataset_name ~ '/templates')
+    fail_msg: Existing Proxmox template storage does not match the admitted encrypted dataset path.
+  loop: "{{ (range_storage_list.stdout | from_json) | selectattr('storage', 'equalto', range_template_storage_id) | list }}"
+
+- name: Inspect existing Proxmox pools, roles, and users
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - "{{ item }}"
+      - --output-format
+      - json
+  loop:
+    - /pools
+    - /access/roles
+    - /access/users
+  register: range_pve_identity_lists
+  changed_when: false
+
+- name: Ensure deployment VM resource pool exists
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - create
+      - /pools
+      - --poolid
+      - "{{ range_vm_pool_id }}"
+      - --comment
+      - "bigrae-owner:{{ range_installation_id }}"
+  when: range_vm_pool_id not in ((range_pve_identity_lists.results[0].stdout | from_json) | map(attribute='poolid') | list)
+  changed_when: true
+
+- name: Verify existing VM pool carries deployment ownership comment
+  ansible.builtin.assert:
+    that:
+      - ('bigrae-owner:' ~ range_installation_id) in (item.comment | default(''))
+    fail_msg: Existing VM pool does not carry this installation's ownership marker.
+  loop: "{{ (range_pve_identity_lists.results[0].stdout | from_json) | selectattr('poolid', 'equalto', range_vm_pool_id) | list }}"
+
+- name: Ensure custom least-privilege runtime role exists
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - role
+      - add
+      - "{{ range_runtime_role_id }}"
+      - -privs
+      - "{{ range_runtime_privileges }}"
+  when: range_runtime_role_id not in ((range_pve_identity_lists.results[1].stdout | from_json) | map(attribute='roleid') | list)
+  changed_when: true
+
+- name: Verify existing runtime role privileges match the exact allowlist
+  ansible.builtin.assert:
+    that:
+      - ((item.privs | default('')).split(',') | map('trim') | reject('equalto', '') | sort | list) == (range_runtime_privileges.split() | sort | list)
+    fail_msg: Existing runtime Proxmox role privileges diverge from the reviewed allowlist.
+  loop: "{{ (range_pve_identity_lists.results[1].stdout | from_json) | selectattr('roleid', 'equalto', range_runtime_role_id) | list }}"
+
+- name: Ensure non-root privilege-separated runtime user exists
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - user
+      - add
+      - "{{ range_runtime_user }}"
+      - --comment
+      - "bigrae-owner:{{ range_installation_id }}"
+  when: range_runtime_user not in ((range_pve_identity_lists.results[2].stdout | from_json) | map(attribute='userid') | list)
+  changed_when: true
+
+- name: Verify existing runtime user carries deployment ownership comment and no group membership
+  ansible.builtin.assert:
+    that:
+      - ('bigrae-owner:' ~ range_installation_id) in (item.comment | default(''))
+      - (item.groups | default('') | trim) == ''
+    fail_msg: Existing runtime Proxmox user must carry this installation's ownership marker and no groups.
+  loop: "{{ (range_pve_identity_lists.results[2].stdout | from_json) | selectattr('userid', 'equalto', range_runtime_user) | list }}"
+
+- name: Bind runtime user to deployment VM pool with least-privilege role
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "/pool/{{ range_vm_pool_id }}"
+      - -user
+      - "{{ range_runtime_user }}"
+      - -role
+      - "{{ range_runtime_role_id }}"
+  changed_when: true
+
+- name: Bind runtime user to encrypted ZFS storage with least-privilege role
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "/storage/{{ range_storage_id }}"
+      - -user
+      - "{{ range_runtime_user }}"
+      - -role
+      - "{{ range_runtime_role_id }}"
+  changed_when: true
+
+- name: Inspect existing runtime API tokens
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - user
+      - token
+      - list
+      - "{{ range_runtime_user }}"
+      - --output-format
+      - json
+  register: range_existing_tokens
+  changed_when: false
+
+- name: Create privilege-separated runtime API token when absent
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - user
+      - token
+      - add
+      - "{{ range_runtime_user }}"
+      - "{{ range_runtime_token_id }}"
+      - --privsep
+      - "1"
+      - --output-format
+      - json
+  register: range_token_created
+  no_log: true
+  when: range_runtime_token_id not in ((range_existing_tokens.stdout | from_json) | map(attribute='tokenid') | list)
+  changed_when: true
+
+- name: Persist newly created one-time token secret to private operator file
+  ansible.builtin.copy:
+    content: "{{ range_token_created.stdout }}"
+    dest: "/etc/bigrae/runtime-token-{{ range_runtime_token_id }}.json"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: range_token_created is changed
+
+- name: Verify private token secret file exists for the active runtime token
+  ansible.builtin.stat:
+    path: "/etc/bigrae/runtime-token-{{ range_runtime_token_id }}.json"
+  register: range_token_secret_stat
+
+- name: Fail closed when an existing runtime token lacks its private secret custody file
+  ansible.builtin.assert:
+    that:
+      - range_token_secret_stat.stat.exists
+    fail_msg: Existing runtime Proxmox API token has no private secret file; rotation is required.
+
+- name: Verify existing runtime API token preserves privilege separation
+  ansible.builtin.assert:
+    that:
+      - (item.privsep | int) == 1
+    fail_msg: Existing runtime Proxmox API token does not enforce privilege separation.
+  loop: "{{ (range_existing_tokens.stdout | from_json) | selectattr('tokenid', 'equalto', range_runtime_token_id) | list }}"
+
+- name: Bind privilege-separated runtime token to deployment VM pool
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "/pool/{{ range_vm_pool_id }}"
+      - -token
+      - "{{ range_runtime_user }}!{{ range_runtime_token_id }}"
+      - -role
+      - "{{ range_runtime_role_id }}"
+  changed_when: true
+
+- name: Bind privilege-separated runtime token to encrypted ZFS storage
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "/storage/{{ range_storage_id }}"
+      - -token
+      - "{{ range_runtime_user }}!{{ range_runtime_token_id }}"
+      - -role
+      - "{{ range_runtime_role_id }}"
+  changed_when: true
+
+- name: Inspect existing SDN zones and VNets
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - "{{ item }}"
+      - --output-format
+      - json
+  loop:
+    - /cluster/sdn/zones
+    - /cluster/sdn/vnets
+  register: range_sdn_lists
+  changed_when: false
+
+- name: Refuse unowned pre-existing SDN zone during initial bootstrap
+  ansible.builtin.assert:
+    that:
+      - (range_allow_existing_sdn | default(false) | bool) or (range_zone_name not in ((range_sdn_lists.results[0].stdout | from_json) | map(attribute='zone') | list))
+    fail_msg: Pre-existing SDN zone cannot be adopted without retained ownership.
+
+- name: Ensure Simple SDN zone exists without physical uplinks
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - create
+      - /cluster/sdn/zones
+      - --zone
+      - "{{ range_zone_name }}"
+      - --type
+      - simple
+  when: range_zone_name not in ((range_sdn_lists.results[0].stdout | from_json) | map(attribute='zone') | list)
+  changed_when: true
+
+- name: Verify existing SDN zone is a Simple zone
+  ansible.builtin.assert:
+    that:
+      - item.type == 'simple'
+    fail_msg: Existing SDN zone is not a Simple zone.
+  loop: "{{ (range_sdn_lists.results[0].stdout | from_json) | selectattr('zone', 'equalto', range_zone_name) | list }}"
+
+- name: Refuse unowned pre-existing VNets during initial bootstrap
+  ansible.builtin.assert:
+    that:
+      - (range_allow_existing_sdn | default(false) | bool) or (item not in ((range_sdn_lists.results[1].stdout | from_json) | map(attribute='vnet') | list))
+    fail_msg: Pre-existing VNet cannot be adopted without retained ownership.
+  loop: "{{ range_vnet_names }}"
+
+- name: Preallocate bounded Simple-zone VNets when absent
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - create
+      - /cluster/sdn/vnets
+      - --vnet
+      - "{{ item }}"
+      - --zone
+      - "{{ range_zone_name }}"
+  loop: "{{ range_vnet_names }}"
+  when: item not in ((range_sdn_lists.results[1].stdout | from_json) | map(attribute='vnet') | list)
+  changed_when: true
+
+- name: Verify existing VNets belong to the declared Simple zone
+  ansible.builtin.assert:
+    that:
+      - item.zone == range_zone_name
+    fail_msg: Existing VNet belongs to a different SDN zone.
+  loop: "{{ (range_sdn_lists.results[1].stdout | from_json) | selectattr('vnet', 'in', range_vnet_names) | list }}"
+
+- name: Bind runtime user to each preallocated Simple-zone VNet
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "/sdn/zones/{{ range_zone_name }}/{{ item }}"
+      - -user
+      - "{{ range_runtime_user }}"
+      - -role
+      - "{{ range_runtime_role_id }}"
+  loop: "{{ range_vnet_names }}"
+  changed_when: true
+
+- name: Bind privilege-separated runtime token to each preallocated Simple-zone VNet
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "/sdn/zones/{{ range_zone_name }}/{{ item }}"
+      - -token
+      - "{{ range_runtime_user }}!{{ range_runtime_token_id }}"
+      - -role
+      - "{{ range_runtime_role_id }}"
+  loop: "{{ range_vnet_names }}"
+  changed_when: true
+
+- name: Apply SDN configuration
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - set
+      - /cluster/sdn
+  changed_when: true

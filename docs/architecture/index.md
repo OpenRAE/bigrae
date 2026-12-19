@@ -41,6 +41,8 @@ The [deployer CI repair preflight (#3152)](deployer-ci-repair-preflight-3152.md)
 
 ## Dedicated on-premises design
 
+The [range-host preflight (#3104)](on-prem-range-host-preflight-3104.md) records Proxmox bootstrap, custody, privilege, storage, and network-slot boundaries before P12 implementation.
+
 The [installation contract](on-prem-installation-contract.md) explains the experimental P01 settings and release data.
 It grants no runtime capabilities or qualified support.
 
@@ -64,6 +66,8 @@ The [OpenBao preflight (#3096)](on-prem-openbao-preflight-3096.md)
 records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting validation boundaries for P04.
 The [OpenBao and certificate explanation](on-prem-openbao-services.md)
 defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
+The [range-host bootstrap architecture](on-prem-range-hosts.md)
+describes the P12 Proxmox VE host admission, encrypted ZFS mirror, API confinement, and slot baseline implementation.
 
 ## Find implementation history
 
