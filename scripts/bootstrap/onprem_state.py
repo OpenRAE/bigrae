@@ -309,23 +309,27 @@ def _valid_messaging_digests_and_serials(value: dict[str, object]) -> bool:
     return all(_optional_hex64(value[k]) for k in digest_keys) and all(_optional_str(value[k]) for k in serial_keys)
 
 
-def _valid_messaging_state(value: object, installation_id: str) -> bool:
-    """Validate safe, value-free messaging state metadata; never admit raw secrets."""
-    if not isinstance(value, dict) or set(value) != _MESSAGING_STATE_KEYS:
-        return False
+def _valid_messaging_nodes_and_probes(value: dict[str, object]) -> bool:
+    """Validate stable RabbitMQ node-name list and boolean probe-result mapping."""
     nodes = value["rabbitmq_node_names"]
     probes = value["verified_probes"]
     nodes_ok = isinstance(nodes, list) and len(nodes) in (0, 3) and all(isinstance(n, str) and bool(n) for n in nodes)
     probes_ok = isinstance(probes, dict) and all(isinstance(k, str) and type(v) is bool for k, v in probes.items())
+    return nodes_ok and probes_ok
+
+
+def _valid_messaging_state(value: object, installation_id: str) -> bool:
+    """Validate safe, value-free messaging state metadata; never admit raw secrets."""
+    if not isinstance(value, dict) or set(value) != _MESSAGING_STATE_KEYS:
+        return False
     return (
         value["schema"] == "bigrae.messaging-state.v1"
         and value["installation_id"] == installation_id
         and type(value["credential_generation"]) is int
         and value["credential_generation"] >= 0
         and isinstance(value["rotations"], dict)
-        and nodes_ok
+        and _valid_messaging_nodes_and_probes(value)
         and _valid_messaging_digests_and_serials(value)
-        and probes_ok
     )
 
 
