@@ -82,6 +82,14 @@ class OpenbaoArtifacts(_ContractModel):
     configuration: ArtifactPin
 
 
+class MessagingArtifacts(_ContractModel):
+    """Verified RabbitMQ and Redis image archives and reviewed configuration."""
+
+    rabbitmq_image_archive: ArtifactPin
+    redis_image_archive: ArtifactPin
+    configuration: ArtifactPin
+
+
 class OnpremReleaseManifest(_ContractModel):
     """Release-owned pins, independent of operator host intent and qualification."""
 
@@ -94,6 +102,7 @@ class OnpremReleaseManifest(_ContractModel):
     foundation: FoundationArtifacts | None = None
     storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
+    messaging: MessagingArtifacts | None = None
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:

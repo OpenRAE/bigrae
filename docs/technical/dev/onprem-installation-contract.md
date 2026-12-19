@@ -107,3 +107,5 @@ Shared range-egress, warm-pool, and Mission Control lease parsing grants no on-p
 No hosts, services, networks, adapters, users, permissions, or recovery stores are created by this contract.
 Customer infrastructure integration and air-gapped deployment remain outside the selected profile.
 The [architecture explanation](../../architecture/on-prem-installation-contract.md) links the accepted security, identity, authorization, and recovery boundaries.
+
+See also [On-premises messaging services](onprem-messaging.md) for the optional P06 `messaging` settings and release pins.

@@ -93,3 +93,16 @@ def stage_openbao_artifacts(source: Path, destination: Path, manifest: OnpremRel
         "openbao-configuration.json": manifest.openbao.configuration,
     }
     return {name: copy_verified(source / name, destination / name, pin.digest) for name, pin in pins.items()}
+
+
+def stage_messaging_artifacts(source: Path, destination: Path, manifest: OnpremReleaseManifest) -> dict[str, Path]:
+    """Stage and digest-verify RabbitMQ and Redis release archives and configuration."""
+    if manifest.messaging is None:
+        raise DeploymentInputError("messaging bootstrap requires complete messaging release artifacts")
+    private_workdir(destination)
+    pins = {
+        "rabbitmq-images.tar.zst": manifest.messaging.rabbitmq_image_archive,
+        "redis-images.tar.zst": manifest.messaging.redis_image_archive,
+        "messaging-configuration.json": manifest.messaging.configuration,
+    }
+    return {name: copy_verified(source / name, destination / name, pin.digest) for name, pin in pins.items()}

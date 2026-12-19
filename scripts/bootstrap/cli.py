@@ -523,6 +523,18 @@ def _add_onprem_subparsers(subparsers: argparse._SubParsersAction[argparse.Argum
     onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
     onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
     onprem.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    messaging = subparsers.add_parser(
+        "onprem-messaging",
+        help="Install dedicated RabbitMQ quorum queues and authenticated TLS Redis",
+    )
+    messaging.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    messaging.add_argument("--release", required=True, help="Approved complete messaging release directory")
+    messaging.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    messaging.add_argument(
+        "--storage-class",
+        default="dedicated-ceph-block",
+        help="Ceph RBD StorageClass for durable RabbitMQ and optional Redis volumes",
+    )
     onprem_storage = subparsers.add_parser(
         "onprem-storage", help="Install dedicated Rook/Ceph block and RGW object storage"
     )
@@ -852,6 +864,34 @@ def _handle_onprem_storage(args: argparse.Namespace) -> None:
     success("Dedicated Ceph block and RGW object storage checks passed; application support remains unavailable.")
 
 
+def _handle_onprem_messaging(args: argparse.Namespace) -> None:
+    """Run dedicated RabbitMQ and Redis setup and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_messaging import MessagingRunOptions, run_messaging
+
+    reasons = _onprem_failure_reasons()
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_messaging(
+            MessagingRunOptions(
+                inputs=inputs,
+                release=release,
+                state=state,
+                storage_class=args.storage_class,
+            )
+        )
+    except tuple(kind for kind, _ in reasons) as exc:
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated messaging installation failed; readiness remains closed.",
+        )
+    success("Dedicated RabbitMQ and Redis checks passed; application support remains unavailable.")
+
+
 def _handle_onprem_openbao(args: argparse.Namespace) -> None:
     """Run the dedicated OpenBao operation and report a value-free reason on refusal."""
     from onprem_access import confined_path, operator_root
@@ -908,6 +948,9 @@ def main(
         return
     if args.command == "onprem-openbao":
         _handle_onprem_openbao(args)
+        return
+    if args.command == "onprem-messaging":
+        _handle_onprem_messaging(args)
         return
     if args.command in LIFECYCLE_COMMANDS:
         # GitHub-less lifecycle commands check their own tools and never need gh or git.
