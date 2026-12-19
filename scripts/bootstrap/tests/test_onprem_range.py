@@ -730,3 +730,241 @@ def test_import_single_image_verifies_digest_and_volume(tmp_path: Path) -> None:
     bad_img.write_bytes(b"corrupted")
     with pytest.raises(DeploymentInputError, match="digest verification failed"):
         _import_single_image(FakeAccess(digest), "bigrae-templates", image, bad_img)  # type: ignore[arg-type]
+
+
+def test_read_remote_token_header_and_build_api_client(tmp_path: Path) -> None:
+    import types
+
+    from onprem_range import _build_api_client, _read_remote_token_header
+
+    class FakeAccess:
+        def __init__(self, payload: str) -> None:
+            self._payload = payload
+
+        def run(self, argv: list[str], **_kwargs: object):
+            return types.SimpleNamespace(returncode=0, stdout=self._payload)
+
+    good = json.dumps({"full-tokenid": "bigrae-runtime@pve!provisioner", "value": "secret-val"})
+    assert _read_remote_token_header(FakeAccess(good), "provisioner") == (  # type: ignore[arg-type]
+        "bigrae-runtime@pve!provisioner=secret-val"
+    )
+    with pytest.raises(DeploymentInputError, match="malformed"):
+        _read_remote_token_header(FakeAccess("{not-json"), "provisioner")  # type: ignore[arg-type]
+    with pytest.raises(DeploymentInputError, match="malformed"):
+        _read_remote_token_header(
+            FakeAccess(json.dumps({"full-tokenid": "", "value": "x"})),
+            "provisioner",  # type: ignore[arg-type]
+        )
+
+    inputs = tmp_path / "inputs"
+    trust = inputs / "trust"
+    trust.mkdir(parents=True)
+    ca_pem = "-----BEGIN CERTIFICATE-----\nSYNTHETIC\n-----END CERTIFICATE-----\n"
+    ca_file = trust / "pve-ca.pem"
+    ca_file.write_text(ca_pem, encoding="utf-8")
+    ca_file.chmod(0o600)
+    work = tmp_path / "work"
+    work.mkdir(mode=0o700)
+    settings = _settings()
+    client, ca_sha = _build_api_client(settings.inventory.range_hosts[0], settings, inputs, work, "u!t=v")
+    assert isinstance(client, ProxmoxApiClient)
+    assert ca_sha == hashlib.sha256(ca_pem.encode("utf-8")).hexdigest()
+
+
+def test_verify_and_record_baseline_and_bootstrap_all_hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    import onprem_range
+
+    settings = _settings()
+    range_cfg = settings.range_hosts
+    assert range_cfg is not None
+    host = settings.inventory.range_hosts[0]
+    post_obs: dict[str, object] = {
+        "machine_id": "a" * 32,
+        "zfs_pools": {
+            "bigrae-range": {
+                "guid": "123456",
+                "encryption_root": "bigrae-range/guests",
+                "encrypted": True,
+                "health": "ONLINE",
+                "key_status": "available",
+                "available_bytes": 40 * (1024**3),
+                "mirror_serials": ["range-1-data-a", "range-1-data-b"],
+            }
+        },
+        "proxmox_storage": {
+            "bigrae-zfs": {"type": "zfspool", "pool": "bigrae-range/guests"},
+            "bigrae-templates": {"type": "dir", "path": "/bigrae-range/guests/templates"},
+        },
+        "network_slots": {
+            "zones": {"bigrzn": {"type": "simple"}},
+            "vnets": {f"rnet{slot}": {"zone": "bigrzn"} for slot in range(host.network_slot_limit)},
+        },
+    }
+    monkeypatch.setattr(onprem_range, "_verify_exact_runtime_acls", lambda *a, **k: None)
+    monkeypatch.setattr(onprem_range, "_read_remote_token_header", lambda *a, **k: "u!t=v")
+    monkeypatch.setattr(onprem_range, "_build_api_client", lambda *a, **k: (object(), "c" * 64))
+    monkeypatch.setattr(onprem_range, "verify_runtime_token_confinement", lambda *a, **k: None)
+    monkeypatch.setattr(onprem_range, "_configure_range_host", lambda *a, **k: None)
+    monkeypatch.setattr(onprem_range, "_observe_range_hosts", lambda *a, **k: {host.name: post_obs})
+
+    state_root = tmp_path / "state"
+    with foundation_state(state_root, binding="b" * 64) as state:
+        custody = RangeHostCustodyState.load(state)
+        verify_ctx = onprem_range._BaselineContext(settings, tmp_path, tmp_path, custody, persist=False)
+        onprem_range._verify_and_record_baseline(
+            verify_ctx,
+            host,
+            object(),
+            post_obs,
+            token_id="provisioner",  # type: ignore[arg-type]
+        )
+        assert custody.retained_hosts() == {}
+
+        host_ctx = onprem_range._HostConfigContext(
+            settings,
+            state,
+            tmp_path,
+            tmp_path,
+            types.SimpleNamespace(base_env={}),  # type: ignore[arg-type]
+            confirm_disks=True,
+        )
+        onprem_range._bootstrap_all_hosts(
+            host_ctx,
+            [host],
+            {host.name: post_obs},
+            {host.name: object()},
+            custody,  # type: ignore[arg-type]
+        )
+        assert host.name in custody.retained_hosts()
+        assert custody.pending_for(host.name) is None
+
+    state_root2 = tmp_path / "state2"
+    with foundation_state(state_root2, binding="b" * 64) as state2:
+        custody2 = RangeHostCustodyState.load(state2)
+        custody2.record_pending(host.name, {"kind": "initial-bootstrap"}, stage="pending")
+        host_ctx2 = onprem_range._HostConfigContext(
+            settings,
+            state2,
+            tmp_path,
+            tmp_path,
+            types.SimpleNamespace(base_env={}),  # type: ignore[arg-type]
+            confirm_disks=True,
+        )
+        with pytest.raises(DeploymentInputError, match="interrupted initial"):
+            onprem_range._bootstrap_all_hosts(
+                host_ctx2,
+                [host],
+                {host.name: post_obs},
+                {host.name: object()},
+                custody2,  # type: ignore[arg-type]
+            )
+
+
+def test_configure_range_host_and_rotate_and_import_orchestration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    import onprem_range
+
+    settings = _settings()
+    range_cfg = settings.range_hosts
+    assert range_cfg is not None
+    host = settings.inventory.range_hosts[0]
+    inputs = tmp_path / "inputs"
+    recovery = inputs / "recovery"
+    recovery.mkdir(parents=True)
+    unlock_file = recovery / "zfs-unlock.key"
+    unlock_file.write_text("k" * 40, encoding="utf-8")
+    unlock_file.chmod(0o600)
+
+    observed = _observation(
+        disks=[
+            {"serial": "range-1-data-a", "by_id_paths": ["/dev/disk/by-id/ata-A"]},
+            {"serial": "range-1-data-b", "by_id_paths": ["/dev/disk/by-id/ata-B"]},
+        ]
+    )
+    calls: list[list[str]] = []
+
+    class FakeRunner:
+        def __init__(self) -> None:
+            self.base_env: dict[str, str] = {}
+
+        def run(self, argv: list[str], **_kwargs: object):
+            calls.append(list(argv))
+            return types.SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(onprem_range, "_resolve_ansible_playbook", lambda: "/usr/bin/ansible-playbook")
+    monkeypatch.setattr(onprem_range, "ansible_environment", lambda _w, _r: {})
+    monkeypatch.setattr(
+        onprem_range, "_mirror_by_id_devices", lambda _h, _o: ["/dev/disk/by-id/ata-A", "/dev/disk/by-id/ata-B"]
+    )
+
+    state_root = tmp_path / "state"
+    with foundation_state(state_root, binding="b" * 64) as state:
+        custody = RangeHostCustodyState.load(state)
+        ctx = onprem_range._HostConfigContext(
+            settings,
+            state,
+            tmp_path / "work",
+            inputs,
+            FakeRunner(),
+            confirm_disks=True,  # type: ignore[arg-type]
+        )
+        fake_access = types.SimpleNamespace(config=tmp_path / "ssh_config")
+        onprem_range._configure_range_host(
+            ctx,
+            host,
+            observed,
+            fake_access,  # type: ignore[arg-type]
+            active_token_id="provisioner",
+            retained_pool_guid="",
+        )
+        assert calls and calls[0][0] == "/usr/bin/ansible-playbook"
+
+        with pytest.raises(DeploymentInputError, match="existing retained"):
+            onprem_range._rotate_host_token(host, fake_access, settings, inputs, tmp_path, custody)  # type: ignore[arg-type]
+
+        record = {
+            "hardware_id": host.hardware_id,
+            "machine_id": "a" * 32,
+            "pool_guid": "123456",
+            "dataset": "bigrae-range/guests",
+            "encryption_root": "bigrae-range/guests",
+            "mirror_serials": ["range-1-data-a", "range-1-data-b"],
+            "storage_id": range_cfg.storage_id,
+            "template_storage_id": range_cfg.template_storage_id,
+            "vm_pool_id": range_cfg.vm_pool_id,
+            "runtime_token_id": "bigrae-runtime@pve!provisioner",
+            "api_ca_sha256": "c" * 64,
+            "api_cert_not_after": None,
+            "approved_images": [],
+            "network_slots": [],
+        }
+        custody.record_host(host.name, record, stage="seed")
+        monkeypatch.setattr(onprem_range, "_ensure_replacement_token", lambda *a, **k: None)
+        monkeypatch.setattr(onprem_range, "_grant_token_acls", lambda *a, **k: None)
+        monkeypatch.setattr(onprem_range, "_list_token_ids", lambda *a, **k: {"provisioner", "provisioner-rot"})
+        monkeypatch.setattr(onprem_range, "_verify_exact_runtime_acls", lambda *a, **k: None)
+        monkeypatch.setattr(onprem_range, "_read_remote_token_header", lambda *a, **k: "u!t=v")
+        monkeypatch.setattr(onprem_range, "_build_api_client", lambda *a, **k: (object(), "d" * 64))
+        monkeypatch.setattr(onprem_range, "verify_runtime_token_confinement", lambda *a, **k: None)
+        monkeypatch.setattr(onprem_range, "_revoke_old_token", lambda *a, **k: None)
+        onprem_range._rotate_host_token(host, fake_access, settings, inputs, tmp_path, custody)  # type: ignore[arg-type]
+        assert custody.retained_hosts()[host.name]["runtime_token_id"] == "bigrae-runtime@pve!provisioner-rot"
+        assert custody.pending_for(host.name) is None
+
+        img = types.SimpleNamespace(image_id="linux-base", format="qcow2")
+        manifest = types.SimpleNamespace(range_hosts=types.SimpleNamespace(approved_images=[img]))
+        monkeypatch.setattr(onprem_range, "_import_single_image", lambda *a, **k: {"image_id": "linux-base"})
+        onprem_range._import_host_images(
+            host,
+            fake_access,  # type: ignore[arg-type]
+            settings,
+            manifest,  # type: ignore[arg-type]
+            {"images/linux-base.qcow2": tmp_path / "img.qcow2"},
+            custody,
+        )
+        assert custody.retained_hosts()[host.name]["approved_images"] == [{"image_id": "linux-base"}]
