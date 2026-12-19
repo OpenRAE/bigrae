@@ -30,11 +30,11 @@ fi
 
 subcommand="$1"
 case "${subcommand}" in
-  onprem-bootstrap|onprem-storage|onprem-openbao|onprem-range)
+  onprem-bootstrap|onprem-openbao|onprem-range|onprem-storage)
     manifest_flag="--release"
     is_onprem=1
     ;;
-  gcp-deploy|gcp-destroy)
+  gcp-deploy|gcp-destroy|gcp-install)
     manifest_flag="--release-manifest"
     is_onprem=0
     ;;

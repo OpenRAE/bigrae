@@ -163,12 +163,21 @@ prove a live repository, publisher or workload-identity cutover.
 - `.ground-control.yaml` binds synchronized `/implement` runs to the root
   `make test` completion boundary. `make policy` runs ADR guard, import-linter, whitespace validation, and Vale against Markdown committed since `origin/dev`. Its documentation setup installs the pinned Vale binary and shared package through `tools/install-vale.sh`. The installer
   verifies the release archive SHA-256 before extraction.
-- Local commits run file hygiene, secret scanning, cloud identifier checks, commit-message policy, Ruff, ShellCheck, actionlint, and Terraform formatting. They also run changed-line Python quality checks and the configured fast architecture and security guards. CI runs full tests, coverage, type checks, Django checks, import checks, and ADR checks. It also owns package-wide JavaScript/CSS lint, Checkov, Bandit, Terraform validation, TFLint, and Kubernetes/chart validation. These checks are removed
-  from the commit hook, not moved to push hooks. This supersedes older references
-  to local hooks for those checks; their policies and CI gates remain in force.
-  `workflow.precommit_command` remains `pre-commit run` for staged-file hygiene.
-  Run targeted tests directly during development. `pre-commit run --all-files`
-  checks the hygiene baseline only.
+- Local commits run file hygiene, secret scanning, cloud identifier checks, commit-message policy, Ruff, ShellCheck, actionlint, and Terraform formatting.
+  They also run changed-line Python quality checks and the configured fast architecture and security guards.
+  Matching files trigger the platform ESLint and Stylelint hooks or the single MCP workspace hook (`cd mcp && npm run lint`).
+  CI retains the full test, coverage, type, Django, import, ADR, lint and infrastructure checks.
+  The `Pre-commit` job in `deploy.yml` runs only the file hygiene and secret checks.
+- The design for #2882 keeps `workflow.precommit_command` at `pre-commit run`.
+  The pinned Ruff hooks select staged files by type across packages.
+  One `ruff` hook with `--fix` precedes one `ruff-format` hook.
+  Both keep `--force-exclude` and use the nearest Ruff configuration for each file.
+  Package settings belong in the local Ruff configuration.
+  A single explicit `--config` would override package policies, including the stricter OpenVPN complexity limit.
+
+  Files without a closer configuration use the root `ruff.toml`, including scripts outside the previous package filters.
+  An explicit `pre-commit run --all-files` can therefore report existing violations and modify unrelated files.
+  The separate `sonar-rules-changed-lines` hook keeps its fixed scope and accepts no filenames.
 - CI's quality-path-ownership contract (`.github/quality-path-filters.yaml`)
   remains the authoritative lint, security, and test matrix. Checkov's invocation
   guard requires the blocking CI scan with the canonical config and external
@@ -253,6 +262,9 @@ The first slice intentionally stays small:
   while keeping each validator independently reviewable and within the static
   analysis limits enforced for guardrail code. Validator helpers have concise docstrings. The documentation check stays below the enforced file-size limit so SonarCloud can analyze guardrail changes on every PR.
 
+  The [#3152 repair preflight](../../architecture/deployer-ci-repair-preflight-3152.md) records compatibility and parser-preservation constraints for static-analysis repairs.
+  Keep shape checks visible before field access and preserve malformed-input findings when helper responsibilities change.
+  Regex simplification must preserve heading and fence behavior for all record-reader consumers.
 - `installed-apps-classified`
   Fails closed when an installed first-party Django app lacks classification in the `[shifter_layers]` section of `.importlinter`.
   Each first-party Django app has one role: domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation (`mission_control`), support/contracts (`shared`), or support/composition (`config`).

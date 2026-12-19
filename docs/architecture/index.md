@@ -25,6 +25,8 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Choose a record
 
+The [deployer CI repair preflight (#3152)](deployer-ci-repair-preflight-3152.md) records Python compatibility and ADR parser preservation boundaries.
+
 | Reader question | Route and applicability |
 | --- | --- |
 | How does the current system work? | [Current architecture](../technical/architecture.md): maintained explanation with source and qualification limits |
