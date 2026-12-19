@@ -89,3 +89,5 @@ Certificate revocation publishes updated X.509 CRLs at `/v1/pki_int/crl/pem`; co
 - `cd scripts/bootstrap && uv run pytest tests/test_onprem_openbao_live.py -m integration` (runs three real OpenBao `2.7.3` Raft servers)
 - `cd scripts/bootstrap && ADMISSION_KUBECONFIG=<kubeconfig> uv run pytest tests/test_onprem_policy_apiserver.py -m integration`
 - `python3 scripts/adr_guard/adr_guard.py --all --level ci`
+
+See also [On-premises messaging services](onprem-messaging.md) for how P06 reuses `verified-deploy.sh` and completed P04 custody checks.

@@ -65,6 +65,11 @@ records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting 
 The [OpenBao and certificate explanation](on-prem-openbao-services.md)
 defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
 
+The [messaging preflight (#3098)](on-prem-messaging-preflight-3098.md)
+defines P06 broker durability, Redis compatibility, credential custody, and cross-cutting validation boundaries.
+The [messaging services explanation](on-prem-messaging.md)
+defines the restricted RabbitMQ quorum-queue topology, authenticated TLS Redis, credential custody, and probe boundaries.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)

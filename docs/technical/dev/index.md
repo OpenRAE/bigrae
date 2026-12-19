@@ -14,6 +14,7 @@ The local contribution route does not require a cloud deployment.
 - [Dedicated platform foundation](onprem-platform-foundation.md): experimental RKE2 foundation bootstrap inputs and checks
 - [Dedicated Ceph storage](onprem-storage.md): experimental Rook/Ceph block and RGW object storage inputs and checks
 - [Dedicated OpenBao and certificate services](onprem-openbao-services.md): experimental OpenBao Raft, JWT, PKI, and rotation contracts
+- [Dedicated RabbitMQ and Redis services](onprem-messaging.md): experimental quorum-queue and TLS Redis contracts
 - [Test commands](../../dev/testing.md)
 - [Architecture rules](adr-enforcement.md)
 

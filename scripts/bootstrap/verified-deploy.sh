@@ -30,7 +30,7 @@ fi
 
 subcommand="$1"
 case "${subcommand}" in
-  onprem-bootstrap|onprem-openbao|onprem-storage)
+  onprem-bootstrap|onprem-openbao|onprem-storage|onprem-messaging)
     manifest_flag="--release"
     is_onprem=1
     ;;
