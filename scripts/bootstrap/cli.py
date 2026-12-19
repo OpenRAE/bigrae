@@ -517,7 +517,7 @@ _ERR_REASON_PREFIX = "Reason: "
 _ERR_STAGE_PREFIX = "Last recorded stage: "
 
 
-def _add_onprem_subparsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
     """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
     onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
     onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
