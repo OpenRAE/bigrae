@@ -300,7 +300,7 @@ def render_rabbitmq_manifests(
                                         "readOnly": True,
                                     },
                                     {"name": "tls", "mountPath": "/etc/rabbitmq/tls", "readOnly": True},
-                                    {"name": "tmp", "mountPath": "/tmp"},  # noqa: S108
+                                    {"name": "tmp", "mountPath": "/tmp"},  # noqa: S108  # nosec B108
                                 ],
                                 "resources": {
                                     "requests": {"cpu": "500m", "memory": "1Gi"},
@@ -369,7 +369,7 @@ def render_redis_manifests(
         {"name": "config", "mountPath": "/etc/redis", "readOnly": True},
         {"name": "tls", "mountPath": "/etc/redis/tls", "readOnly": True},
         {"name": "credentials", "mountPath": "/etc/redis/auth", "readOnly": True},
-        {"name": "tmp", "mountPath": "/tmp"},  # noqa: S108
+        {"name": "tmp", "mountPath": "/tmp"},  # noqa: S108  # nosec B108
     ]
     volumes: list[JsonObject] = [
         {"name": "config", "configMap": {"name": REDIS_CONFIGMAP}},
