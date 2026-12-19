@@ -15,7 +15,7 @@ from installation.loader import load_root_config
 from installation.onprem_inventory import RangeHost
 from installation.onprem_release import OnpremReleaseManifest
 from installation.schema import RootConfig
-from installation.settings_onprem import OnpremSettings
+from installation.settings_onprem import OnpremSettings, RangeSettings
 
 import gcp_deploy
 from bootstrap_core import get_repo_root
@@ -324,19 +324,8 @@ def _verify_acl_entries(
         raise DeploymentInputError("runtime Proxmox user or token is missing required scoped ACL grants")
 
 
-def _verify_role_and_user(access: HostAccess, runtime_user: str, role_id: str) -> None:
-    """Require exact allowlist privileges on the runtime role and a passwordless, group-free user."""
-    roles = json.loads(access.run(["pveum", "role", "list", "--output-format", "json"]).stdout)
-    role_match = [r for r in roles if isinstance(r, dict) and r.get("roleid") == role_id]
-    if len(role_match) != 1:
-        raise DeploymentInputError("runtime Proxmox role is missing or ambiguous")
-    live_privs = {item.strip() for item in str(role_match[0].get("privs", "")).split(",") if item.strip()}
-    if live_privs != set(RUNTIME_ROLE_PRIVILEGES):
-        raise DeploymentInputError("runtime Proxmox role privileges drifted from the reviewed allowlist")
-    users = json.loads(access.run(["pveum", "user", "list", "--output-format", "json"]).stdout)
-    user_match = [u for u in users if isinstance(u, dict) and u.get("userid") == runtime_user]
-    if len(user_match) != 1 or str(user_match[0].get("groups", "")).strip():
-        raise DeploymentInputError("runtime Proxmox user is missing or has group membership")
+def _verify_user_no_password(access: HostAccess, runtime_user: str) -> None:
+    """Require that the runtime Proxmox backing user has no password credential."""
     shadow_check = access.run(
         [
             "python3",
@@ -351,6 +340,22 @@ def _verify_role_and_user(access: HostAccess, runtime_user: str, role_id: str) -
     )
     if shadow_check.returncode != 0:
         raise DeploymentInputError("runtime Proxmox backing user must not hold a password credential")
+
+
+def _verify_role_and_user(access: HostAccess, runtime_user: str, role_id: str) -> None:
+    """Require exact allowlist privileges on the runtime role and a passwordless, group-free user."""
+    roles = json.loads(access.run(["pveum", "role", "list", "--output-format", "json"]).stdout)
+    role_match = [r for r in roles if isinstance(r, dict) and r.get("roleid") == role_id]
+    if len(role_match) != 1:
+        raise DeploymentInputError("runtime Proxmox role is missing or ambiguous")
+    live_privs = {item.strip() for item in str(role_match[0].get("privs", "")).split(",") if item.strip()}
+    if live_privs != set(RUNTIME_ROLE_PRIVILEGES):
+        raise DeploymentInputError("runtime Proxmox role privileges drifted from the reviewed allowlist")
+    users = json.loads(access.run(["pveum", "user", "list", "--output-format", "json"]).stdout)
+    user_match = [u for u in users if isinstance(u, dict) and u.get("userid") == runtime_user]
+    if len(user_match) != 1 or str(user_match[0].get("groups", "")).strip():
+        raise DeploymentInputError("runtime Proxmox user is missing or has group membership")
+    _verify_user_no_password(access, runtime_user)
 
 
 def _verify_token_set(access: HostAccess, runtime_user: str, token_id: str, expected_tokens: set[str]) -> None:
@@ -570,9 +575,9 @@ class _BaselineContext:
     persist: bool
 
 
-def _validate_zfs_baseline(post_obs: Mapping[str, object], range_cfg: object) -> dict[str, object]:
+def _validate_zfs_baseline(post_obs: Mapping[str, object], range_cfg: RangeSettings) -> dict[str, object]:
     """Validate observed ZFS mirror identity, health, encryption, key status, and headroom."""
-    pool_name = str(range_cfg.zfs_pool_name)  # type: ignore[attr-defined]
+    pool_name = str(range_cfg.zfs_pool_name)
     pools = post_obs.get("zfs_pools")
     pool = pools.get(pool_name) if isinstance(pools, dict) else None
     if not isinstance(pool, dict):
@@ -580,7 +585,7 @@ def _validate_zfs_baseline(post_obs: Mapping[str, object], range_cfg: object) ->
     pool_guid = str(pool.get("guid", "")).strip()
     enc_root = str(pool.get("encryption_root", "")).strip()
     avail = pool.get("available_bytes")
-    min_bytes = (range_cfg.reserve_storage_gib + range_cfg.min_free_storage_gib) * (1024**3)  # type: ignore[attr-defined]
+    min_bytes = (range_cfg.reserve_storage_gib + range_cfg.min_free_storage_gib) * (1024**3)
     invalid = (
         not pool_guid
         or not enc_root
@@ -597,35 +602,57 @@ def _validate_zfs_baseline(post_obs: Mapping[str, object], range_cfg: object) ->
     return pool
 
 
-def _validate_storage_and_sdn_baseline(host: RangeHost, post_obs: Mapping[str, object], range_cfg: object) -> list[str]:
-    """Validate observed guest/template storage backing and Simple-zone VNets."""
-    expected_dataset = f"{range_cfg.zfs_pool_name}/{range_cfg.zfs_dataset_name}"  # type: ignore[attr-defined]
+def _validate_storage_baseline(post_obs: Mapping[str, object], range_cfg: RangeSettings) -> None:
+    """Validate observed guest and template Proxmox storage backing."""
+    expected_dataset = f"{range_cfg.zfs_pool_name}/{range_cfg.zfs_dataset_name}"
     storage_map = post_obs.get("proxmox_storage")
-    guest_store = storage_map.get(range_cfg.storage_id) if isinstance(storage_map, dict) else None  # type: ignore[attr-defined]
-    tpl_store = storage_map.get(range_cfg.template_storage_id) if isinstance(storage_map, dict) else None  # type: ignore[attr-defined]
-    if (
-        not isinstance(guest_store, dict)
-        or guest_store.get("type") != "zfspool"
-        or guest_store.get("pool") != expected_dataset
-        or not isinstance(tpl_store, dict)
-        or tpl_store.get("type") != "dir"
-        or tpl_store.get("path") != f"/{expected_dataset}/templates"
-    ):
+    stores = storage_map if isinstance(storage_map, dict) else {}
+    guest_store = stores.get(range_cfg.storage_id)
+    tpl_store = stores.get(range_cfg.template_storage_id)
+    guest_ok = (
+        isinstance(guest_store, dict)
+        and guest_store.get("type") == "zfspool"
+        and guest_store.get("pool") == expected_dataset
+    )
+    tpl_ok = (
+        isinstance(tpl_store, dict)
+        and tpl_store.get("type") == "dir"
+        and tpl_store.get("path") == f"/{expected_dataset}/templates"
+    )
+    if not guest_ok or not tpl_ok:
         raise DeploymentInputError("post-effect Proxmox storage backing does not match declared encrypted dataset")
+
+
+def _vnets_match_zone(vnets: object, expected_vnets: list[str], zone_name: str) -> bool:
+    """Return whether every expected VNet exists and belongs to ``zone_name``."""
+    if not isinstance(vnets, dict):
+        return False
+    return all(isinstance(vnets.get(name), dict) and vnets[name].get("zone") == zone_name for name in expected_vnets)
+
+
+def _validate_sdn_baseline(host: RangeHost, post_obs: Mapping[str, object], range_cfg: RangeSettings) -> list[str]:
+    """Validate observed Simple SDN zone and preallocated VNet slots."""
     sdn = post_obs.get("network_slots")
-    zones = sdn.get("zones", {}) if isinstance(sdn, dict) else {}
-    zone_name = str(range_cfg.zone_name)  # type: ignore[attr-defined]
-    if not isinstance(zones, dict) or not isinstance(zones.get(zone_name), dict):
+    sdn_map = sdn if isinstance(sdn, dict) else {}
+    zones = sdn_map.get("zones")
+    zone_name = str(range_cfg.zone_name)
+    zone = zones.get(zone_name) if isinstance(zones, dict) else None
+    if not isinstance(zone, dict):
         raise DeploymentInputError("post-effect Simple SDN zone readback is missing")
-    if zones[zone_name].get("type") != "simple":
+    if zone.get("type") != "simple":
         raise DeploymentInputError("post-effect SDN zone is not a Simple zone")
-    vnets = sdn.get("vnets", {}) if isinstance(sdn, dict) else {}
-    expected_vnets = [f"{range_cfg.vnet_prefix}{slot}" for slot in range(host.network_slot_limit)]  # type: ignore[attr-defined]
-    if not isinstance(vnets, dict) or any(
-        name not in vnets or vnets[name].get("zone") != zone_name for name in expected_vnets
-    ):
+    expected_vnets = [f"{range_cfg.vnet_prefix}{slot}" for slot in range(host.network_slot_limit)]
+    if not _vnets_match_zone(sdn_map.get("vnets"), expected_vnets, zone_name):
         raise DeploymentInputError("post-effect Simple-zone VNet readback is incomplete or mismatched")
     return expected_vnets
+
+
+def _validate_storage_and_sdn_baseline(
+    host: RangeHost, post_obs: Mapping[str, object], range_cfg: RangeSettings
+) -> list[str]:
+    """Validate observed guest/template storage backing and Simple-zone VNets."""
+    _validate_storage_baseline(post_obs, range_cfg)
+    return _validate_sdn_baseline(host, post_obs, range_cfg)
 
 
 def _verify_and_record_baseline(

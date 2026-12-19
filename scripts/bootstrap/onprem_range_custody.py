@@ -60,21 +60,29 @@ _REQUIRED_STR_FIELDS = (
 )
 
 
+def _valid_mirror_serials(value: object) -> bool:
+    """Require exactly two non-empty mirror disk serial strings."""
+    return isinstance(value, list) and len(value) == 2 and all(isinstance(m, str) and m for m in value)
+
+
+def _valid_optional_sha256(value: object) -> bool:
+    """Accept ``None`` or a lowercase 64-character hex SHA-256 digest."""
+    return value is None or (isinstance(value, str) and _HEX64.fullmatch(value) is not None)
+
+
 def _valid_host_record(record: object) -> bool:
     """Validate one host's value-free metadata record."""
     if not isinstance(record, dict) or set(record) != _HOST_KEYS:
         return False
     strings_ok = all(isinstance(record[field], str) for field in _REQUIRED_STR_FIELDS)
-    mirrors = record["mirror_serials"]
-    mirrors_ok = isinstance(mirrors, list) and len(mirrors) == 2 and all(isinstance(m, str) and m for m in mirrors)
-    ca_sha = record["api_ca_sha256"]
+    not_after = record["api_cert_not_after"]
     meta_ok = (
-        (ca_sha is None or (isinstance(ca_sha, str) and _HEX64.fullmatch(ca_sha) is not None))
-        and (record["api_cert_not_after"] is None or isinstance(record["api_cert_not_after"], str))
+        _valid_optional_sha256(record["api_ca_sha256"])
+        and (not_after is None or isinstance(not_after, str))
         and isinstance(record["approved_images"], list)
         and isinstance(record["network_slots"], list)
     )
-    return strings_ok and mirrors_ok and meta_ok
+    return strings_ok and _valid_mirror_serials(record["mirror_serials"]) and meta_ok
 
 
 def _valid_range_state(value: object, installation_id: str) -> bool:
