@@ -43,6 +43,7 @@ _RELEASE_GATED_COMMANDS = frozenset(
         "gcp-install",
         "onprem-bootstrap",
         "onprem-openbao",
+        "onprem-range",
         "onprem-storage",
         "onprem-messaging",
     }

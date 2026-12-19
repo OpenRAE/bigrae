@@ -353,9 +353,9 @@ def _dedicated_settings(inputs: Path) -> tuple[RootConfig, OnpremSettings, str]:
     settings = OnpremSettings.model_validate(config.settings)
     if settings.foundation is None:
         raise DeploymentInputError("foundation bootstrap requires explicit platform and operator bindings")
-    binding = hashlib.sha256(
-        json.dumps(canonical_binding_dump(config.model_dump(mode="json")), sort_keys=True).encode()
-    ).hexdigest()
+    from onprem_state import canonical_config_binding
+
+    binding = canonical_config_binding(config)
     return config, settings, binding
 
 

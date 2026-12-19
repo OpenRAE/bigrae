@@ -1,0 +1,8 @@
+---
+- name: Prepare standalone dedicated Proxmox VE range host
+  hosts: range_hosts
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - range_host
