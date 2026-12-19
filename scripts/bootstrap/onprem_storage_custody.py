@@ -229,6 +229,29 @@ class StorageContractCustody:
             }
         )
 
+    def _expected_contract_binding(self, doc_binding: object) -> str:
+        """Return the active foundation binding, or the authorized pre-P12 storage binding."""
+        expected = self.state.value["binding"]
+        storage_binding = self.storage.value.get("binding")
+        auth_path = self.state.path.parent / "authorized-storage-binding.json"
+        if (
+            doc_binding == expected
+            or not isinstance(storage_binding, str)
+            or doc_binding != storage_binding
+            or not auth_path.exists()
+            or auth_path.is_symlink()
+        ):
+            return expected
+        auth_doc = json.loads(read_private_bytes(auth_path, limit=4096))
+        authorized = (
+            isinstance(auth_doc, dict)
+            and auth_doc.get("schema") == "bigrae.authorized-storage-binding.v1"
+            and auth_doc.get("installation_id") == self.state.installation_id
+            and auth_doc.get("storage_binding") == storage_binding
+            and auth_doc.get("foundation_binding") == expected
+        )
+        return storage_binding if authorized else expected
+
     def read(self, digest: str) -> JsonObject:
         """Read and verify one content-addressed storage contract set."""
         from onprem_storage_policy import STEADY_STORAGE_DUTIES, STORAGE_DUTIES, validate_storage_profile
@@ -240,25 +263,7 @@ class StorageContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
-            expected = self.state.value["binding"]
-            storage_binding = self.storage.value.get("binding")
-            auth_path = self.state.path.parent / "authorized-storage-binding.json"
-            if (
-                value.get("binding") != expected
-                and isinstance(storage_binding, str)
-                and value.get("binding") == storage_binding
-                and auth_path.exists()
-                and not auth_path.is_symlink()
-            ):
-                auth_doc = json.loads(read_private_bytes(auth_path, limit=4096))
-                if (
-                    isinstance(auth_doc, dict)
-                    and auth_doc.get("schema") == "bigrae.authorized-storage-binding.v1"
-                    and auth_doc.get("installation_id") == self.state.installation_id
-                    and auth_doc.get("storage_binding") == storage_binding
-                    and auth_doc.get("foundation_binding") == expected
-                ):
-                    expected = storage_binding
+            expected = self._expected_contract_binding(value.get("binding"))
             if not _valid_storage_contract_doc(
                 value,
                 expected_binding=expected,

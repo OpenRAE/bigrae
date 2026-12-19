@@ -108,7 +108,7 @@ class HttpsProxmoxTransport:
             return response.status, payload
         except DeploymentInputError:
             raise
-        except (OSError, http.client.HTTPException, ssl.SSLError):
+        except (OSError, http.client.HTTPException):
             raise DeploymentInputError("Proxmox API TLS request failed") from None
         finally:
             connection.close()
@@ -135,7 +135,7 @@ class ProxmoxApiClient:
             return status, None
         try:
             decoded = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except ValueError:
             raise DeploymentInputError("Proxmox API returned malformed JSON") from None
         if not isinstance(decoded, dict):
             raise DeploymentInputError("Proxmox API returned an unexpected payload shape")
@@ -148,7 +148,7 @@ class ProxmoxApiClient:
             return status, None
         try:
             decoded = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except ValueError:
             raise DeploymentInputError("Proxmox API returned malformed JSON") from None
         return status, decoded if isinstance(decoded, dict) else None
 

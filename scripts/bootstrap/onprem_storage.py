@@ -53,6 +53,18 @@ def verify_disk_confirmation(*, deployment_name: str, confirm_disks: str, raw_di
         raise DeploymentInputError("--confirm-disks does not match deployment.name")
 
 
+def _strip_unset_range_fields(candidate: JsonObject) -> JsonObject:
+    """Return a copy omitting default-null P12 range fields for pre-P12 predecessor matching."""
+    stripped = copy.deepcopy(candidate)
+    stripped["settings"].pop("range_hosts", None)
+    for host in stripped["settings"].get("inventory", {}).get("range_hosts", []):
+        if host.get("range_transit_address") is None:
+            host.pop("range_transit_address", None)
+        if host.get("range_interface") is None:
+            host.pop("range_interface", None)
+    return stripped
+
+
 def _storage_settings_and_bindings(inputs: Path) -> tuple[RootConfig, OnpremSettings, str, frozenset[str]]:
     """Load dedicated settings and compute current plus pre-storage foundation bindings."""
     config = load_root_config(inputs / "bigrae.yaml")
@@ -74,15 +86,9 @@ def _storage_settings_and_bindings(inputs: Path) -> tuple[RootConfig, OnpremSett
                 candidate["settings"]["storage"] = None
             else:
                 candidate["settings"].pop("storage", None)
-            if candidate["settings"].get("range_hosts") is None:
-                predecessor_candidates.append(copy.deepcopy(candidate))
-                candidate["settings"].pop("range_hosts", None)
-                for host in candidate["settings"].get("inventory", {}).get("range_hosts", []):
-                    if host.get("range_transit_address") is None:
-                        host.pop("range_transit_address", None)
-                    if host.get("range_interface") is None:
-                        host.pop("range_interface", None)
             predecessor_candidates.append(candidate)
+            if candidate["settings"].get("range_hosts") is None:
+                predecessor_candidates.append(_strip_unset_range_fields(candidate))
     predecessors = frozenset(
         hashlib.sha256(json.dumps(candidate, sort_keys=True).encode()).hexdigest()
         for candidate in predecessor_candidates

@@ -946,6 +946,14 @@ def _handle_onprem_range(args: argparse.Namespace) -> None:
     success("Dedicated range-host checks passed; qualification and application support remain unavailable.")
 
 
+_ONPREM_HANDLERS = {
+    "onprem-bootstrap": _handle_onprem_bootstrap,
+    "onprem-storage": _handle_onprem_storage,
+    "onprem-openbao": _handle_onprem_openbao,
+    "onprem-range": _handle_onprem_range,
+}
+
+
 def main(
     *,
     dependency_checker: Callable[..., None] | None = None,
@@ -953,17 +961,9 @@ def main(
 ) -> None:
     """Parse arguments and dispatch through injectable external operations."""
     args = _build_parser().parse_args()
-    if args.command == "onprem-bootstrap":
-        _handle_onprem_bootstrap(args)
-        return
-    if args.command == "onprem-storage":
-        _handle_onprem_storage(args)
-        return
-    if args.command == "onprem-openbao":
-        _handle_onprem_openbao(args)
-        return
-    if args.command == "onprem-range":
-        _handle_onprem_range(args)
+    onprem_handler = _ONPREM_HANDLERS.get(args.command)
+    if onprem_handler is not None:
+        onprem_handler(args)
         return
     if args.command in LIFECYCLE_COMMANDS:
         # GitHub-less lifecycle commands check their own tools and never need gh or git.

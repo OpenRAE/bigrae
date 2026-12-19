@@ -346,6 +346,20 @@ class OnpremSettings(_ContractModel):
         if any(not any(_usable(address, segment) for segment in trusted) for address in endpoints):
             raise ValueError("DNS and time endpoints must be usable trusted infrastructure addresses")
 
+    def _range_slot_capacity(self, range_cfg: RangeSettings, transit_addrs: list[object]) -> None:
+        """Verify aggregate network slots fit remaining transit pool and Proxmox 8-char VNet limits."""
+        occupied = sum(
+            1
+            for address in transit_addrs
+            if address is not None and self.network.range_pool_start <= address <= self.network.range_pool_end
+        )
+        pool_size = int(self.network.range_pool_end) - int(self.network.range_pool_start) + 1 - occupied
+        hosts = self.inventory.range_hosts
+        if sum(host.network_slot_limit for host in hosts) > pool_size:
+            raise ValueError("aggregate range network_slot_limit exceeds declared range transit pool")
+        if any(len(f"{range_cfg.vnet_prefix}{slot}") > 8 for host in hosts for slot in range(host.network_slot_limit)):
+            raise ValueError("generated Proxmox VNet names must be at most 8 characters")
+
     def _range_bindings(self) -> None:
         """Enforce exact mirror disks, safe aliases, transit bindings, and aggregate slot pool bounds."""
         range_cfg = self.range_hosts
@@ -370,13 +384,4 @@ class OnpremSettings(_ContractModel):
         trusted = (self.network.management_cidr, self.network.platform_cidr)
         if any(not any(_usable(address, segment) for segment in trusted) for address in endpoints):
             raise ValueError("range host DNS and time endpoints must be usable trusted infrastructure addresses")
-        occupied = sum(
-            1
-            for address in transit_addrs
-            if address is not None and self.network.range_pool_start <= address <= self.network.range_pool_end
-        )
-        pool_size = int(self.network.range_pool_end) - int(self.network.range_pool_start) + 1 - occupied
-        if sum(host.network_slot_limit for host in hosts) > pool_size:
-            raise ValueError("aggregate range network_slot_limit exceeds declared range transit pool")
-        if any(len(f"{range_cfg.vnet_prefix}{slot}") > 8 for host in hosts for slot in range(host.network_slot_limit)):
-            raise ValueError("generated Proxmox VNet names must be at most 8 characters")
+        self._range_slot_capacity(range_cfg, list(transit_addrs))

@@ -306,6 +306,25 @@ def canonical_config_binding(config: object) -> str:
     return hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
 
 
+def _record_authorized_storage_binding(state: FoundationState, new_binding: str) -> None:
+    """Record the retained Ceph binding authorization independently of later journal stages."""
+    storage_custody_path = state.path.parent / "storage-custody.json"
+    if not storage_custody_path.exists() or storage_custody_path.is_symlink():
+        return
+    storage_doc = json.loads(read_private_bytes(storage_custody_path, limit=131072))
+    storage_binding = storage_doc.get("binding")
+    if isinstance(storage_binding, str) and _HEX64.fullmatch(storage_binding) is not None:
+        _write(
+            state.path.parent / "authorized-storage-binding.json",
+            {
+                "schema": "bigrae.authorized-storage-binding.v1",
+                "installation_id": state.installation_id,
+                "storage_binding": storage_binding,
+                "foundation_binding": new_binding,
+            },
+        )
+
+
 def _transition_range_binding(state: FoundationState, new_binding: str) -> None:
     """Authorize a narrow P01/P03/P04-to-P12 binding upgrade without mutating Ceph contract custody."""
     from onprem_contract_custody import ContractCustody
@@ -322,20 +341,7 @@ def _transition_range_binding(state: FoundationState, new_binding: str) -> None:
     if not allowed:
         raise DeploymentInputError("foundation bootstrap must reach ready before range-host binding transition")
     custody = ContractCustody(state)
-    storage_custody_path = state.path.parent / "storage-custody.json"
-    if storage_custody_path.exists() and not storage_custody_path.is_symlink():
-        storage_doc = json.loads(read_private_bytes(storage_custody_path, limit=131072))
-        storage_binding = storage_doc.get("binding")
-        if isinstance(storage_binding, str) and _HEX64.fullmatch(storage_binding) is not None:
-            _write(
-                state.path.parent / "authorized-storage-binding.json",
-                {
-                    "schema": "bigrae.authorized-storage-binding.v1",
-                    "installation_id": state.installation_id,
-                    "storage_binding": storage_binding,
-                    "foundation_binding": new_binding,
-                },
-            )
+    _record_authorized_storage_binding(state, new_binding)
     new_contracts_sha = custody.authorize_binding_transition(new_binding)
     state.checkpoint("transitioned-range-binding", contracts_sha256=new_contracts_sha, binding=new_binding)
 

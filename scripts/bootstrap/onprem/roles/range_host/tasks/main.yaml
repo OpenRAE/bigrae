@@ -160,7 +160,7 @@
     state: directory
     owner: root
     group: root
-    mode: "0755"
+    mode: "0750"
 
 - name: Register Proxmox template directory storage when absent
   ansible.builtin.command:

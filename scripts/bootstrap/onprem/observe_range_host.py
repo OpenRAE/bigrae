@@ -26,6 +26,7 @@ SENSITIVE_PATHS = (
     "/var/tmp",  # noqa: S108  # nosec B108 - read-only mount point name, not a file path
 )
 REQUIRED_TOOLS = ("zpool", "zfs", "pvesh", "pveum", "pvesm", "wipefs", "findmnt", "lsblk")
+_DEV_PREFIX = "/dev/"
 OWNER_PATH = Path("/etc/bigrae/range-host-owner.json")
 
 
@@ -120,7 +121,7 @@ def _disk_inventory() -> list[Node]:
     for disk in disks:
         if disk.get("type") != "disk":
             continue
-        dev_path = "/dev/" + str(disk["name"])
+        dev_path = _DEV_PREFIX + str(disk["name"])
         disk["mountpoints"] = [value for value in (disk.get("mountpoints") or []) if value]
         disk["children"] = _clean_children(list(disk.get("children") or []))
         wipe_raw = _command("wipefs", "--json", "--no-act", "--", dev_path).stdout
@@ -162,6 +163,21 @@ def _interfaces() -> list[Node]:
     ]
 
 
+def _find_disk_serial_in_tree(nodes: list[object]) -> str | None:
+    """Walk an lsblk JSON tree and return the first whole-disk serial found."""
+    pending = list(nodes)
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        if node.get("type") == "disk" and node.get("serial"):
+            return str(node["serial"])
+        children = node.get("children")
+        if isinstance(children, list):
+            pending.extend(children)
+    return None
+
+
 def _resolve_member_serial(member_path: str, dev_to_serial: dict[str, str]) -> str:
     """Resolve a whole-disk or partition ZFS member path to its owning whole-disk serial."""
     resolved = os.path.realpath(member_path)
@@ -169,15 +185,9 @@ def _resolve_member_serial(member_path: str, dev_to_serial: dict[str, str]) -> s
         return dev_to_serial[resolved]
     ancestry = _command("lsblk", "--json", "--inverse", "--output", "TYPE,SERIAL", "--", resolved, check=False)
     if ancestry.returncode == 0 and ancestry.stdout.strip():
-        nodes = json.loads(ancestry.stdout).get("blockdevices", [])
-        pending = list(nodes)
-        while pending:
-            node = pending.pop()
-            if node.get("type") == "disk" and node.get("serial"):
-                return str(node["serial"])
-            for child in node.get("children") or []:
-                if isinstance(child, dict):
-                    pending.append(child)
+        serial = _find_disk_serial_in_tree(json.loads(ancestry.stdout).get("blockdevices", []))
+        if serial is not None:
+            return serial
     raise RuntimeError("ZFS pool member cannot be resolved to a physical disk serial")
 
 
@@ -196,7 +206,7 @@ def _inspect_zfs_pool(name: str, guid: str, health: str, dev_to_serial: dict[str
     lines = status_proc.stdout.splitlines() if status_proc.returncode == 0 else []
     tokens = [sline.strip().split()[0] for sline in lines if sline.strip()]
     has_mirror = any(tok.startswith("mirror-") for tok in tokens)
-    mirror_serials = sorted(_resolve_member_serial(tok, dev_to_serial) for tok in tokens if tok.startswith("/dev/"))
+    mirror_serials = sorted(_resolve_member_serial(tok, dev_to_serial) for tok in tokens if tok.startswith(_DEV_PREFIX))
     return {
         "guid": guid,
         "health": health,
@@ -217,7 +227,7 @@ def _zfs_pools(disks: list[Node]) -> dict[str, dict[str, object]]:
             return {}
         raise RuntimeError("zpool inspection failed")
     dev_to_serial = {
-        os.path.realpath("/dev/" + str(disk["name"])): str(disk["serial"])
+        os.path.realpath(_DEV_PREFIX + str(disk["name"])): str(disk["serial"])
         for disk in disks
         if disk.get("serial") and disk.get("name")
     }

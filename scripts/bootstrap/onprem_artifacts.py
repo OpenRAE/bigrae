@@ -95,6 +95,11 @@ def stage_openbao_artifacts(source: Path, destination: Path, manifest: OnpremRel
     return {name: copy_verified(source / name, destination / name, pin.digest) for name, pin in pins.items()}
 
 
+_RANGE_OS_ISO = "range-os.iso"
+_PROXMOX_PACKAGES = "proxmox-packages.tar.gz"
+_RANGE_HOST_CONFIG = "range-host-configuration.json"
+
+
 def stage_range_artifacts(
     source: Path,
     destination: Path,
@@ -110,17 +115,17 @@ def stage_range_artifacts(
     images_dir = private_workdir(destination / "images")
     range_artifacts = manifest.range_hosts
     staged = {
-        "range-os.iso": copy_verified(
-            source / "range-os.iso", destination / "range-os.iso", range_artifacts.range_os_iso.digest
+        _RANGE_OS_ISO: copy_verified(
+            source / _RANGE_OS_ISO, destination / _RANGE_OS_ISO, range_artifacts.range_os_iso.digest
         ),
-        "proxmox-packages.tar.gz": copy_verified(
-            source / "proxmox-packages.tar.gz",
-            destination / "proxmox-packages.tar.gz",
+        _PROXMOX_PACKAGES: copy_verified(
+            source / _PROXMOX_PACKAGES,
+            destination / _PROXMOX_PACKAGES,
             range_artifacts.proxmox_packages.digest,
         ),
-        "range-host-configuration.json": copy_verified(
-            source / "range-host-configuration.json",
-            destination / "range-host-configuration.json",
+        _RANGE_HOST_CONFIG: copy_verified(
+            source / _RANGE_HOST_CONFIG,
+            destination / _RANGE_HOST_CONFIG,
             range_artifacts.host_configuration.digest,
         ),
     }

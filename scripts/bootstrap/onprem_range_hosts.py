@@ -38,6 +38,23 @@ def _encrypted(chains: object) -> bool:
     )
 
 
+def _verify_release_versions(
+    observed: Mapping[str, object],
+    expected_os_version: str | None,
+    expected_proxmox_version: str | None,
+) -> None:
+    """Verify Debian and Proxmox versions against signed release pins."""
+    pve_version = observed.get("pve_version")
+    if not isinstance(pve_version, str) or not pve_version.strip():
+        raise DeploymentInputError("range host has no observed Proxmox VE version")
+    if expected_os_version is not None and str(observed.get("os_version", "")) != expected_os_version:
+        raise DeploymentInputError("range host OS version does not match the signed release manifest")
+    if expected_proxmox_version is not None:
+        match = re.search(r"\bpve-manager/([^\s/]+)", pve_version)
+        if match is None or match.group(1) != expected_proxmox_version:
+            raise DeploymentInputError("range host Proxmox version does not match the signed release manifest")
+
+
 def _verify_identity_and_versions(
     host: RangeHost,
     observed: Mapping[str, object],
@@ -57,15 +74,7 @@ def _verify_identity_and_versions(
     }
     if any(observed.get(key) != value for key, value in expected.items()):
         raise DeploymentInputError("range host identity, OS, boot disk, KVM, clock, or tools do not match")
-    pve_version = observed.get("pve_version")
-    if not isinstance(pve_version, str) or not pve_version.strip():
-        raise DeploymentInputError("range host has no observed Proxmox VE version")
-    if expected_os_version is not None and str(observed.get("os_version", "")) != expected_os_version:
-        raise DeploymentInputError("range host OS version does not match the signed release manifest")
-    if expected_proxmox_version is not None:
-        match = re.search(r"\bpve-manager/([^\s/]+)", pve_version)
-        if match is None or match.group(1) != expected_proxmox_version:
-            raise DeploymentInputError("range host Proxmox version does not match the signed release manifest")
+    _verify_release_versions(observed, expected_os_version, expected_proxmox_version)
     machine_id = observed.get("machine_id")
     if not isinstance(machine_id, str) or _MACHINE_ID.fullmatch(machine_id) is None:
         raise DeploymentInputError("range host has no valid machine identity")

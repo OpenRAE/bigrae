@@ -47,30 +47,34 @@ def _contains_forbidden_key(value: object) -> bool:
     return isinstance(value, list) and any(_contains_forbidden_key(item) for item in value)
 
 
+_REQUIRED_STR_FIELDS = (
+    "hardware_id",
+    "machine_id",
+    "pool_guid",
+    "dataset",
+    "encryption_root",
+    "storage_id",
+    "template_storage_id",
+    "vm_pool_id",
+    "runtime_token_id",
+)
+
+
 def _valid_host_record(record: object) -> bool:
     """Validate one host's value-free metadata record."""
     if not isinstance(record, dict) or set(record) != _HOST_KEYS:
         return False
+    strings_ok = all(isinstance(record[field], str) for field in _REQUIRED_STR_FIELDS)
     mirrors = record["mirror_serials"]
+    mirrors_ok = isinstance(mirrors, list) and len(mirrors) == 2 and all(isinstance(m, str) and m for m in mirrors)
     ca_sha = record["api_ca_sha256"]
-    return (
-        isinstance(record["hardware_id"], str)
-        and isinstance(record["machine_id"], str)
-        and isinstance(record["pool_guid"], str)
-        and isinstance(record["dataset"], str)
-        and isinstance(record["encryption_root"], str)
-        and isinstance(mirrors, list)
-        and len(mirrors) == 2
-        and all(isinstance(item, str) and bool(item) for item in mirrors)
-        and isinstance(record["storage_id"], str)
-        and isinstance(record["template_storage_id"], str)
-        and isinstance(record["vm_pool_id"], str)
-        and isinstance(record["runtime_token_id"], str)
-        and (ca_sha is None or (isinstance(ca_sha, str) and _HEX64.fullmatch(ca_sha) is not None))
+    meta_ok = (
+        (ca_sha is None or (isinstance(ca_sha, str) and _HEX64.fullmatch(ca_sha) is not None))
         and (record["api_cert_not_after"] is None or isinstance(record["api_cert_not_after"], str))
         and isinstance(record["approved_images"], list)
         and isinstance(record["network_slots"], list)
     )
+    return strings_ok and mirrors_ok and meta_ok
 
 
 def _valid_range_state(value: object, installation_id: str) -> bool:

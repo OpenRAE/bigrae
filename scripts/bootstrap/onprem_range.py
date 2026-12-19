@@ -275,6 +275,26 @@ def _grant_token_acls(host: RangeHost, access: HostAccess, settings: OnpremSetti
         )
 
 
+def _check_single_acl_entry(
+    entry: object,
+    runtime_user: str,
+    full_token: str,
+    role_id: str,
+    allowed_ugids: set[str],
+    allowed_paths: set[str],
+) -> tuple[str | None, str | None]:
+    """Validate one ACL entry and return (user_path, token_path) if it applies."""
+    if not isinstance(entry, dict):
+        return None, None
+    ugid = str(entry.get("ugid", ""))
+    if ugid != runtime_user and not ugid.startswith(f"{runtime_user}!"):
+        return None, None
+    path = str(entry.get("path", ""))
+    if ugid not in allowed_ugids or path not in allowed_paths or str(entry.get("roleid", "")) != role_id:
+        raise DeploymentInputError("runtime Proxmox user or token has undeclared ACL authority")
+    return (path if ugid == runtime_user else None), (path if ugid == full_token else None)
+
+
 def _verify_acl_entries(
     access: HostAccess,
     range_cfg: object,
@@ -293,20 +313,55 @@ def _verify_acl_entries(
     observed_user_paths: set[str] = set()
     observed_token_paths: set[str] = set()
     for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        ugid = str(entry.get("ugid", ""))
-        if ugid != runtime_user and not ugid.startswith(f"{runtime_user}!"):
-            continue
-        path = str(entry.get("path", ""))
-        if ugid not in allowed_ugids or path not in allowed_paths or str(entry.get("roleid", "")) != role_id:
-            raise DeploymentInputError("runtime Proxmox user or token has undeclared ACL authority")
-        if ugid == runtime_user:
-            observed_user_paths.add(path)
-        elif ugid == full_token:
-            observed_token_paths.add(path)
+        user_path, token_path = _check_single_acl_entry(
+            entry, runtime_user, full_token, role_id, allowed_ugids, allowed_paths
+        )
+        if user_path is not None:
+            observed_user_paths.add(user_path)
+        if token_path is not None:
+            observed_token_paths.add(token_path)
     if observed_user_paths != allowed_paths or observed_token_paths != allowed_paths:
         raise DeploymentInputError("runtime Proxmox user or token is missing required scoped ACL grants")
+
+
+def _verify_role_and_user(access: HostAccess, runtime_user: str, role_id: str) -> None:
+    """Require exact allowlist privileges on the runtime role and a passwordless, group-free user."""
+    roles = json.loads(access.run(["pveum", "role", "list", "--output-format", "json"]).stdout)
+    role_match = [r for r in roles if isinstance(r, dict) and r.get("roleid") == role_id]
+    if len(role_match) != 1:
+        raise DeploymentInputError("runtime Proxmox role is missing or ambiguous")
+    live_privs = {item.strip() for item in str(role_match[0].get("privs", "")).split(",") if item.strip()}
+    if live_privs != set(RUNTIME_ROLE_PRIVILEGES):
+        raise DeploymentInputError("runtime Proxmox role privileges drifted from the reviewed allowlist")
+    users = json.loads(access.run(["pveum", "user", "list", "--output-format", "json"]).stdout)
+    user_match = [u for u in users if isinstance(u, dict) and u.get("userid") == runtime_user]
+    if len(user_match) != 1 or str(user_match[0].get("groups", "")).strip():
+        raise DeploymentInputError("runtime Proxmox user is missing or has group membership")
+    shadow_check = access.run(
+        [
+            "python3",
+            "-c",
+            "import pathlib,sys; p=pathlib.Path('/etc/pve/priv/shadow.cfg'); "
+            "u=sys.argv[1].split('@',1)[0]+':'; "
+            "lines=p.read_text().splitlines() if p.exists() else []; "
+            "sys.exit(1 if any(l.startswith(u) for l in lines) else 0)",
+            runtime_user,
+        ],
+        check=False,
+    )
+    if shadow_check.returncode != 0:
+        raise DeploymentInputError("runtime Proxmox backing user must not hold a password credential")
+
+
+def _verify_token_set(access: HostAccess, runtime_user: str, token_id: str, expected_tokens: set[str]) -> None:
+    """Require only the expected token IDs and privsep=1 on the active token."""
+    tokens = json.loads(access.run(["pveum", "user", "token", "list", runtime_user, "--output-format", "json"]).stdout)
+    observed_token_ids = {str(t.get("tokenid")) for t in tokens if isinstance(t, dict) and t.get("tokenid")}
+    if observed_token_ids != expected_tokens:
+        raise DeploymentInputError("runtime Proxmox user has undeclared sibling API tokens")
+    tok_match = [t for t in tokens if isinstance(t, dict) and t.get("tokenid") == token_id]
+    if len(tok_match) != 1 or int(tok_match[0].get("privsep", 0)) != 1:
+        raise DeploymentInputError("runtime Proxmox API token does not enforce privsep=1")
 
 
 def _verify_exact_runtime_acls(
@@ -327,40 +382,65 @@ def _verify_exact_runtime_acls(
         *[f"/sdn/zones/{range_cfg.zone_name}/{range_cfg.vnet_prefix}{slot}" for slot in range(host.network_slot_limit)],
     }
     _verify_acl_entries(access, range_cfg, allowed_paths, token_id, expected_tokens)
-    roles = json.loads(access.run(["pveum", "role", "list", "--output-format", "json"]).stdout)
-    role_match = [r for r in roles if isinstance(r, dict) and r.get("roleid") == range_cfg.runtime_role_id]
-    if len(role_match) != 1:
-        raise DeploymentInputError("runtime Proxmox role is missing or ambiguous")
-    live_privs = {item.strip() for item in str(role_match[0].get("privs", "")).split(",") if item.strip()}
-    if live_privs != set(RUNTIME_ROLE_PRIVILEGES):
-        raise DeploymentInputError("runtime Proxmox role privileges drifted from the reviewed allowlist")
-    users = json.loads(access.run(["pveum", "user", "list", "--output-format", "json"]).stdout)
-    user_match = [u for u in users if isinstance(u, dict) and u.get("userid") == range_cfg.runtime_user]
-    if len(user_match) != 1 or str(user_match[0].get("groups", "")).strip():
-        raise DeploymentInputError("runtime Proxmox user is missing or has group membership")
-    shadow_check = access.run(
-        [
-            "python3",
-            "-c",
-            "import pathlib,sys; p=pathlib.Path('/etc/pve/priv/shadow.cfg'); "
-            "u=sys.argv[1].split('@',1)[0]+':'; "
-            "lines=p.read_text().splitlines() if p.exists() else []; "
-            "sys.exit(1 if any(l.startswith(u) for l in lines) else 0)",
-            range_cfg.runtime_user,
-        ],
-        check=False,
+    _verify_role_and_user(access, range_cfg.runtime_user, range_cfg.runtime_role_id)
+    _verify_token_set(access, range_cfg.runtime_user, token_id, expected_tokens)
+
+
+def _list_token_ids(access: HostAccess, runtime_user: str) -> set[str]:
+    """Return the set of token IDs currently registered on ``runtime_user``."""
+    raw = access.run(["pveum", "user", "token", "list", runtime_user, "--output-format", "json"]).stdout
+    return {str(item.get("tokenid")) for item in json.loads(raw) if isinstance(item, dict) and item.get("tokenid")}
+
+
+def _resolve_rotation_pair(
+    host_name: str,
+    existing: Mapping[str, object],
+    range_cfg: object,
+    custody: RangeHostCustodyState,
+) -> tuple[str, str]:
+    """Return (old_token_id, next_token_id), persisting rotation intent when starting fresh."""
+    pending = custody.pending_for(host_name)
+    if (
+        pending
+        and pending.get("kind") == "token-rotation"
+        and pending.get("target_token_id")
+        and pending.get("previous_token_id")
+    ):
+        return pending["previous_token_id"], pending["target_token_id"]
+    old_token_id = str(existing["runtime_token_id"]).split("!", 1)[-1]
+    configured_id = str(range_cfg.runtime_token_id)  # type: ignore[attr-defined]
+    next_token_id = configured_id if old_token_id == f"{configured_id}-rot" else f"{configured_id}-rot"
+    custody.record_pending(
+        host_name,
+        {"kind": "token-rotation", "target_token_id": next_token_id, "previous_token_id": old_token_id},
+        stage="range-token-rotate-intent-" + host_name,
     )
-    if shadow_check.returncode != 0:
-        raise DeploymentInputError("runtime Proxmox backing user must not hold a password credential")
-    tokens = json.loads(
-        access.run(["pveum", "user", "token", "list", range_cfg.runtime_user, "--output-format", "json"]).stdout
-    )
-    observed_token_ids = {str(t.get("tokenid")) for t in tokens if isinstance(t, dict) and t.get("tokenid")}
-    if observed_token_ids != expected_tokens:
-        raise DeploymentInputError("runtime Proxmox user has undeclared sibling API tokens")
-    tok_match = [t for t in tokens if isinstance(t, dict) and t.get("tokenid") == token_id]
-    if len(tok_match) != 1 or int(tok_match[0].get("privsep", 0)) != 1:
-        raise DeploymentInputError("runtime Proxmox API token does not enforce privsep=1")
+    return old_token_id, next_token_id
+
+
+def _ensure_replacement_token(access: HostAccess, runtime_user: str, next_token_id: str) -> None:
+    """Create the replacement privsep=1 token and persist its one-time secret privately."""
+    secret_path = f"/etc/bigrae/runtime-token-{next_token_id}.json"
+    existing_ids = _list_token_ids(access, runtime_user)
+    secret_exists = access.run(["test", "-f", secret_path], check=False).returncode == 0
+    if next_token_id in existing_ids and not secret_exists:
+        access.run(["pveum", "user", "token", "remove", runtime_user, next_token_id])
+        existing_ids.discard(next_token_id)
+    if next_token_id not in existing_ids:
+        created = access.run(
+            ["pveum", "user", "token", "add", runtime_user, next_token_id, "--privsep", "1", "--output-format", "json"]
+        ).stdout
+        access.run(["tee", secret_path], input_text=created)
+        access.run(["chmod", "0600", secret_path])
+
+
+def _revoke_old_token(access: HostAccess, runtime_user: str, old_token_id: str) -> None:
+    """Revoke ``old_token_id`` if present and confirm its removal before deleting its secret file."""
+    if old_token_id in _list_token_ids(access, runtime_user):
+        access.run(["pveum", "user", "token", "remove", runtime_user, old_token_id])
+        if old_token_id in _list_token_ids(access, runtime_user):
+            raise DeploymentInputError("previous runtime Proxmox API token could not be revoked")
+    access.run(["rm", "-f", f"/etc/bigrae/runtime-token-{old_token_id}.json"])
 
 
 def _rotate_host_token(
@@ -377,58 +457,14 @@ def _rotate_host_token(
     existing = custody.retained_hosts().get(host.name)
     if existing is None:
         raise DeploymentInputError("token rotation requires an existing retained range-host custody record")
-    pending = custody.pending_for(host.name)
-    if (
-        pending
-        and pending.get("kind") == "token-rotation"
-        and pending.get("target_token_id")
-        and pending.get("previous_token_id")
-    ):
-        next_token_id = pending["target_token_id"]
-        old_token_id = pending["previous_token_id"]
-    else:
-        old_token_id = str(existing["runtime_token_id"]).split("!", 1)[-1]
-        next_token_id = f"{range_cfg.runtime_token_id}-rot"
-        if old_token_id == next_token_id:
-            next_token_id = range_cfg.runtime_token_id
-        custody.record_pending(
-            host.name,
-            {"kind": "token-rotation", "target_token_id": next_token_id, "previous_token_id": old_token_id},
-            stage="range-token-rotate-intent-" + host.name,
-        )
-    secret_path = f"/etc/bigrae/runtime-token-{next_token_id}.json"
-    token_list_raw = access.run(
-        ["pveum", "user", "token", "list", range_cfg.runtime_user, "--output-format", "json"]
-    ).stdout
-    existing_ids = {
-        str(item.get("tokenid"))
-        for item in json.loads(token_list_raw)
-        if isinstance(item, dict) and item.get("tokenid")
-    }
-    secret_exists = access.run(["test", "-f", secret_path], check=False).returncode == 0
-    if next_token_id in existing_ids and not secret_exists:
-        # One-time secret was lost before durable write: remove and mint cleanly.
-        access.run(["pveum", "user", "token", "remove", range_cfg.runtime_user, next_token_id])
-        existing_ids.discard(next_token_id)
-    if next_token_id not in existing_ids:
-        created = access.run(
-            [
-                "pveum",
-                "user",
-                "token",
-                "add",
-                range_cfg.runtime_user,
-                next_token_id,
-                "--privsep",
-                "1",
-                "--output-format",
-                "json",
-            ]
-        ).stdout
-        access.run(["tee", secret_path], input_text=created)
-        access.run(["chmod", "0600", secret_path])
+    old_token_id, next_token_id = _resolve_rotation_pair(host.name, existing, range_cfg, custody)
+    _ensure_replacement_token(access, range_cfg.runtime_user, next_token_id)
     _grant_token_acls(host, access, settings, next_token_id)
-    allowed_tokens = {next_token_id, old_token_id} if old_token_id in existing_ids else {next_token_id}
+    allowed_tokens = (
+        {next_token_id, old_token_id}
+        if old_token_id in _list_token_ids(access, range_cfg.runtime_user)
+        else {next_token_id}
+    )
     _verify_exact_runtime_acls(host, access, settings, next_token_id, allowed_token_ids=allowed_tokens)
     token_header = _read_remote_token_header(access, next_token_id)
     client, ca_sha = _build_api_client(host, settings, inputs, workdir, token_header)
@@ -439,35 +475,63 @@ def _rotate_host_token(
         storage_id=range_cfg.storage_id,
         zone_name=range_cfg.zone_name,
     )
-    updated = {
-        **existing,
-        "runtime_token_id": f"{range_cfg.runtime_user}!{next_token_id}",
-        "api_ca_sha256": ca_sha,
-    }
+    updated = {**existing, "runtime_token_id": f"{range_cfg.runtime_user}!{next_token_id}", "api_ca_sha256": ca_sha}
     custody.record_host(host.name, updated, stage="range-token-rotated-" + host.name)
     if old_token_id != next_token_id:
-        post_list_raw = access.run(
-            ["pveum", "user", "token", "list", range_cfg.runtime_user, "--output-format", "json"]
-        ).stdout
-        post_ids = {
-            str(item.get("tokenid"))
-            for item in json.loads(post_list_raw)
-            if isinstance(item, dict) and item.get("tokenid")
-        }
-        if old_token_id in post_ids:
-            access.run(["pveum", "user", "token", "remove", range_cfg.runtime_user, old_token_id])
-            verify_raw = access.run(
-                ["pveum", "user", "token", "list", range_cfg.runtime_user, "--output-format", "json"]
-            ).stdout
-            verify_ids = {
-                str(item.get("tokenid"))
-                for item in json.loads(verify_raw)
-                if isinstance(item, dict) and item.get("tokenid")
-            }
-            if old_token_id in verify_ids:
-                raise DeploymentInputError("previous runtime Proxmox API token could not be revoked")
-        access.run(["rm", "-f", f"/etc/bigrae/runtime-token-{old_token_id}.json"])
+        _revoke_old_token(access, range_cfg.runtime_user, old_token_id)
     custody.clear_pending(host.name, stage="range-token-rotate-complete-" + host.name)
+
+
+def _import_single_image(
+    access: HostAccess,
+    template_storage_id: str,
+    image: object,
+    local_path: Path,
+) -> dict[str, object]:
+    """Stream one digest-verified guest image to template storage and verify volume readback."""
+    filename = f"{image.image_id}.{image.format}"  # type: ignore[attr-defined]
+    content = str(image.storage_content)  # type: ignore[attr-defined]
+    expected_digest = str(image.artifact.digest)  # type: ignore[attr-defined]
+    with local_path.open("rb") as handle:
+        actual_sha = hashlib.file_digest(handle, "sha256").hexdigest()
+    if "sha256:" + actual_sha != expected_digest:
+        raise DeploymentInputError("staged guest image digest verification failed before import")
+    expected_vol = f"{template_storage_id}:{content}/{filename}"
+    remote_target = access.run(["pvesm", "path", expected_vol]).stdout.strip()
+    if not remote_target.startswith("/"):
+        raise DeploymentInputError("template storage did not resolve to an absolute local volume path")
+    existing_check = access.run(["sha256sum", remote_target], check=False)
+    existing_sha = (
+        existing_check.stdout.strip().split()[0]
+        if existing_check.returncode == 0 and existing_check.stdout.strip()
+        else ""
+    )
+    if existing_sha != actual_sha:
+        remote_tmp = f"{remote_target}.bigrae-tmp"
+        access.run(["mkdir", "-p", str(Path(remote_target).parent)])
+        access.runner.run(
+            ["scp", "-F", str(access.config), str(local_path), f"{access.host}:{remote_tmp}"],
+            sensitive=True,
+            timeout=1800,
+        )
+        if access.run(["sha256sum", remote_tmp]).stdout.strip().split()[0] != actual_sha:
+            access.run(["rm", "-f", remote_tmp], check=False)
+            raise DeploymentInputError("staged remote guest image digest mismatch; active volume preserved")
+        access.run(["mv", "-f", remote_tmp, remote_target])
+    if access.run(["sha256sum", remote_target]).stdout.strip().split()[0] != actual_sha:
+        raise DeploymentInputError("installed guest image digest does not match the approved release manifest")
+    vol_list = json.loads(access.run(["pvesm", "list", template_storage_id, "--output-format", "json"]).stdout)
+    if not any(isinstance(item, dict) and item.get("volid") == expected_vol for item in vol_list):
+        raise DeploymentInputError("imported guest image is not visible through the declared template storage")
+    return {
+        "image_id": image.image_id,  # type: ignore[attr-defined]
+        "role": image.role,  # type: ignore[attr-defined]
+        "format": image.format,  # type: ignore[attr-defined]
+        "storage_content": content,
+        "artifact_digest": expected_digest,
+        "provenance_digest": image.provenance_digest,  # type: ignore[attr-defined]
+        "volume_id": expected_vol,
+    }
 
 
 def _import_host_images(
@@ -484,58 +548,15 @@ def _import_host_images(
     existing = custody.retained_hosts().get(host.name)
     if existing is None:
         raise DeploymentInputError("image import requires an existing retained range-host custody record")
-    installed_records: list[dict[str, object]] = []
-    for image in manifest.range_hosts.approved_images:
-        filename = f"{image.image_id}.{image.format}"
-        local_path = staged[f"images/{filename}"]
-        with local_path.open("rb") as handle:
-            actual_sha = hashlib.file_digest(handle, "sha256").hexdigest()
-        if "sha256:" + actual_sha != image.artifact.digest:
-            raise DeploymentInputError("staged guest image digest verification failed before import")
-        expected_vol = f"{range_cfg.template_storage_id}:{image.storage_content}/{filename}"
-        remote_target = access.run(["pvesm", "path", expected_vol]).stdout.strip()
-        if not remote_target.startswith("/"):
-            raise DeploymentInputError("template storage did not resolve to an absolute local volume path")
-        existing_check = access.run(["sha256sum", remote_target], check=False)
-        existing_sha = (
-            existing_check.stdout.strip().split()[0]
-            if existing_check.returncode == 0 and existing_check.stdout.strip()
-            else ""
+    installed_records = [
+        _import_single_image(
+            access, range_cfg.template_storage_id, image, staged[f"images/{image.image_id}.{image.format}"]
         )
-        if existing_sha != actual_sha:
-            remote_tmp = f"{remote_target}.bigrae-tmp"
-            access.run(["mkdir", "-p", str(Path(remote_target).parent)])
-            access.runner.run(
-                ["scp", "-F", str(access.config), str(local_path), f"{access.host}:{remote_tmp}"],
-                sensitive=True,
-                timeout=1800,
-            )
-            tmp_readback = access.run(["sha256sum", remote_tmp]).stdout.strip().split()[0]
-            if tmp_readback != actual_sha:
-                access.run(["rm", "-f", remote_tmp], check=False)
-                raise DeploymentInputError("staged remote guest image digest mismatch; active volume preserved")
-            access.run(["mv", "-f", remote_tmp, remote_target])
-        readback = access.run(["sha256sum", remote_target]).stdout.strip().split()[0]
-        if readback != actual_sha:
-            raise DeploymentInputError("installed guest image digest does not match the approved release manifest")
-        vol_list = json.loads(
-            access.run(["pvesm", "list", range_cfg.template_storage_id, "--output-format", "json"]).stdout
-        )
-        if not any(isinstance(item, dict) and item.get("volid") == expected_vol for item in vol_list):
-            raise DeploymentInputError("imported guest image is not visible through the declared template storage")
-        installed_records.append(
-            {
-                "image_id": image.image_id,
-                "role": image.role,
-                "format": image.format,
-                "storage_content": image.storage_content,
-                "artifact_digest": image.artifact.digest,
-                "provenance_digest": image.provenance_digest,
-                "volume_id": expected_vol,
-            }
-        )
-    updated = {**existing, "approved_images": installed_records}
-    custody.record_host(host.name, updated, stage="range-images-imported-" + host.name)
+        for image in manifest.range_hosts.approved_images
+    ]
+    custody.record_host(
+        host.name, {**existing, "approved_images": installed_records}, stage="range-images-imported-" + host.name
+    )
 
 
 @dataclass(frozen=True)
@@ -547,6 +568,64 @@ class _BaselineContext:
     workdir: Path
     custody: RangeHostCustodyState
     persist: bool
+
+
+def _validate_zfs_baseline(post_obs: Mapping[str, object], range_cfg: object) -> dict[str, object]:
+    """Validate observed ZFS mirror identity, health, encryption, key status, and headroom."""
+    pool_name = str(range_cfg.zfs_pool_name)  # type: ignore[attr-defined]
+    pools = post_obs.get("zfs_pools")
+    pool = pools.get(pool_name) if isinstance(pools, dict) else None
+    if not isinstance(pool, dict):
+        raise DeploymentInputError("post-effect ZFS pool readback is missing")
+    pool_guid = str(pool.get("guid", "")).strip()
+    enc_root = str(pool.get("encryption_root", "")).strip()
+    avail = pool.get("available_bytes")
+    min_bytes = (range_cfg.reserve_storage_gib + range_cfg.min_free_storage_gib) * (1024**3)  # type: ignore[attr-defined]
+    invalid = (
+        not pool_guid
+        or not enc_root
+        or pool.get("encrypted") is not True
+        or pool.get("health") != "ONLINE"
+        or pool.get("key_status") not in (None, "", "available")
+        or type(avail) is not int
+        or avail < min_bytes
+    )
+    if invalid:
+        raise DeploymentInputError(
+            "post-effect ZFS mirror identity, health, key status, encryption, or capacity failed"
+        )
+    return pool
+
+
+def _validate_storage_and_sdn_baseline(host: RangeHost, post_obs: Mapping[str, object], range_cfg: object) -> list[str]:
+    """Validate observed guest/template storage backing and Simple-zone VNets."""
+    expected_dataset = f"{range_cfg.zfs_pool_name}/{range_cfg.zfs_dataset_name}"  # type: ignore[attr-defined]
+    storage_map = post_obs.get("proxmox_storage")
+    guest_store = storage_map.get(range_cfg.storage_id) if isinstance(storage_map, dict) else None  # type: ignore[attr-defined]
+    tpl_store = storage_map.get(range_cfg.template_storage_id) if isinstance(storage_map, dict) else None  # type: ignore[attr-defined]
+    if (
+        not isinstance(guest_store, dict)
+        or guest_store.get("type") != "zfspool"
+        or guest_store.get("pool") != expected_dataset
+        or not isinstance(tpl_store, dict)
+        or tpl_store.get("type") != "dir"
+        or tpl_store.get("path") != f"/{expected_dataset}/templates"
+    ):
+        raise DeploymentInputError("post-effect Proxmox storage backing does not match declared encrypted dataset")
+    sdn = post_obs.get("network_slots")
+    zones = sdn.get("zones", {}) if isinstance(sdn, dict) else {}
+    zone_name = str(range_cfg.zone_name)  # type: ignore[attr-defined]
+    if not isinstance(zones, dict) or not isinstance(zones.get(zone_name), dict):
+        raise DeploymentInputError("post-effect Simple SDN zone readback is missing")
+    if zones[zone_name].get("type") != "simple":
+        raise DeploymentInputError("post-effect SDN zone is not a Simple zone")
+    vnets = sdn.get("vnets", {}) if isinstance(sdn, dict) else {}
+    expected_vnets = [f"{range_cfg.vnet_prefix}{slot}" for slot in range(host.network_slot_limit)]  # type: ignore[attr-defined]
+    if not isinstance(vnets, dict) or any(
+        name not in vnets or vnets[name].get("zone") != zone_name for name in expected_vnets
+    ):
+        raise DeploymentInputError("post-effect Simple-zone VNet readback is incomplete or mismatched")
+    return expected_vnets
 
 
 def _verify_and_record_baseline(
@@ -561,57 +640,8 @@ def _verify_and_record_baseline(
     settings, inputs, workdir, custody, persist = ctx.settings, ctx.inputs, ctx.workdir, ctx.custody, ctx.persist
     range_cfg = settings.range_hosts
     assert range_cfg is not None
-    pools = post_obs.get("zfs_pools")
-    if not isinstance(pools, dict) or range_cfg.zfs_pool_name not in pools:
-        raise DeploymentInputError("post-effect ZFS pool readback is missing")
-    pool = pools[range_cfg.zfs_pool_name]
-    pool_guid = str(pool.get("guid", "")).strip() if isinstance(pool, dict) else ""
-    enc_root = str(pool.get("encryption_root", "")).strip() if isinstance(pool, dict) else ""
-    avail = pool.get("available_bytes") if isinstance(pool, dict) else None
-    min_bytes = (range_cfg.reserve_storage_gib + range_cfg.min_free_storage_gib) * (1024**3)
-    if (
-        not pool_guid
-        or not enc_root
-        or pool.get("encrypted") is not True
-        or pool.get("health") != "ONLINE"
-        or pool.get("key_status") not in (None, "", "available")
-        or type(avail) is not int
-        or avail < min_bytes
-    ):
-        raise DeploymentInputError(
-            "post-effect ZFS mirror identity, health, key status, encryption, or capacity failed"
-        )
-    storage_map = post_obs.get("proxmox_storage")
-    if (
-        not isinstance(storage_map, dict)
-        or range_cfg.storage_id not in storage_map
-        or range_cfg.template_storage_id not in storage_map
-    ):
-        raise DeploymentInputError("post-effect Proxmox guest or template storage readback is missing")
-    expected_dataset = f"{range_cfg.zfs_pool_name}/{range_cfg.zfs_dataset_name}"
-    guest_store = storage_map[range_cfg.storage_id]
-    tpl_store = storage_map[range_cfg.template_storage_id]
-    if (
-        not isinstance(guest_store, dict)
-        or guest_store.get("type") != "zfspool"
-        or guest_store.get("pool") != expected_dataset
-        or not isinstance(tpl_store, dict)
-        or tpl_store.get("type") != "dir"
-        or tpl_store.get("path") != f"/{expected_dataset}/templates"
-    ):
-        raise DeploymentInputError("post-effect Proxmox storage backing does not match declared encrypted dataset")
-    sdn = post_obs.get("network_slots")
-    zones = sdn.get("zones", {}) if isinstance(sdn, dict) else {}
-    if not isinstance(zones, dict) or not isinstance(zones.get(range_cfg.zone_name), dict):
-        raise DeploymentInputError("post-effect Simple SDN zone readback is missing")
-    if zones[range_cfg.zone_name].get("type") != "simple":
-        raise DeploymentInputError("post-effect SDN zone is not a Simple zone")
-    vnets = sdn.get("vnets", {}) if isinstance(sdn, dict) else {}
-    expected_vnets = [f"{range_cfg.vnet_prefix}{slot}" for slot in range(host.network_slot_limit)]
-    if not isinstance(vnets, dict) or any(
-        name not in vnets or vnets[name].get("zone") != range_cfg.zone_name for name in expected_vnets
-    ):
-        raise DeploymentInputError("post-effect Simple-zone VNet readback is incomplete or mismatched")
+    pool = _validate_zfs_baseline(post_obs, range_cfg)
+    expected_vnets = _validate_storage_and_sdn_baseline(host, post_obs, range_cfg)
     _verify_exact_runtime_acls(host, access, settings, token_id)
     token_header = _read_remote_token_header(access, token_id)
     client, ca_sha = _build_api_client(host, settings, inputs, workdir, token_header)
@@ -633,9 +663,9 @@ def _verify_and_record_baseline(
     record = {
         "hardware_id": host.hardware_id,
         "machine_id": str(post_obs["machine_id"]),
-        "pool_guid": pool_guid,
+        "pool_guid": str(pool["guid"]).strip(),
         "dataset": f"{range_cfg.zfs_pool_name}/{range_cfg.zfs_dataset_name}",
-        "encryption_root": enc_root,
+        "encryption_root": str(pool["encryption_root"]).strip(),
         "mirror_serials": list(pool.get("mirror_serials", host.data_disk_serials)),
         "storage_id": range_cfg.storage_id,
         "template_storage_id": range_cfg.template_storage_id,
