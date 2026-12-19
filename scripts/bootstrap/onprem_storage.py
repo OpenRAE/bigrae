@@ -22,7 +22,7 @@ from gcp_process import ProcessRunner
 from onprem_access import HostAccess, authenticated_access, reference_value
 from onprem_artifacts import verified_manifest
 from onprem_hosts import verify_all_hosts
-from onprem_state import FoundationState, canonical_binding_dump, foundation_state
+from onprem_state import FoundationState, foundation_state
 from onprem_storage_artifacts import (
     ROOK_CHART_ARCHIVE,
     STORAGE_CONFIGURATION_FILE,

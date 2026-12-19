@@ -28,7 +28,7 @@ from onprem_artifacts import stage_artifacts, verified_manifest
 from onprem_config import RKE2_FIREWALL_DEPENDENCY, firewall_configuration, pod_security_configuration, rke2_config
 from onprem_hosts import verify_all_hosts, verify_platform_routes
 from onprem_policy import _IMAGE
-from onprem_state import FoundationState, canonical_binding_dump, foundation_state
+from onprem_state import FoundationState, foundation_state
 from onprem_types import JsonObject
 
 _STATIC_IMAGES = {

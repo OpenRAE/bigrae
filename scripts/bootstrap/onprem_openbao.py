@@ -66,7 +66,6 @@ from onprem_state import (
     FoundationState,
     OpenbaoCustodyState,
     _private,
-    canonical_binding_dump,
     foundation_state,
     read_private_bytes,
     write_private_bytes,
