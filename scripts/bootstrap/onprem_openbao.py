@@ -1281,24 +1281,29 @@ def _dedicated_openbao_settings(
     full_binding = hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
     binding = canonical_config_binding(config)
 
-    predecessors: list[str] = [full_binding] if full_binding != binding else []
+    roots = [dumped]
     if dumped.get("settings", {}).get("range_hosts") is None:
-        dumped["settings"].pop("range_hosts", None)
-        for host in dumped["settings"].get("inventory", {}).get("range_hosts", []):
+        stripped = deepcopy(dumped)
+        stripped["settings"].pop("range_hosts", None)
+        for host in stripped["settings"].get("inventory", {}).get("range_hosts", []):
             if host.get("range_transit_address") is None:
                 host.pop("range_transit_address", None)
             if host.get("range_interface") is None:
                 host.pop("range_interface", None)
-    omitted_openbao = deepcopy(dumped)
-    omitted_openbao["settings"].pop("openbao", None)
-    null_openbao = deepcopy(omitted_openbao)
-    null_openbao["settings"]["openbao"] = None
-    for base_candidate in (omitted_openbao, null_openbao):
-        predecessors.append(hashlib.sha256(json.dumps(base_candidate, sort_keys=True).encode()).hexdigest())
-        if previous_release_digest:
-            with_prev_release = deepcopy(base_candidate)
-            with_prev_release["settings"]["release_manifest_digest"] = previous_release_digest
-            predecessors.append(hashlib.sha256(json.dumps(with_prev_release, sort_keys=True).encode()).hexdigest())
+        roots.append(stripped)
+
+    predecessors: list[str] = [full_binding] if full_binding != binding else []
+    for root in roots:
+        omitted_openbao = deepcopy(root)
+        omitted_openbao["settings"].pop("openbao", None)
+        null_openbao = deepcopy(omitted_openbao)
+        null_openbao["settings"]["openbao"] = None
+        for base_candidate in (omitted_openbao, null_openbao):
+            predecessors.append(hashlib.sha256(json.dumps(base_candidate, sort_keys=True).encode()).hexdigest())
+            if previous_release_digest:
+                with_prev_release = deepcopy(base_candidate)
+                with_prev_release["settings"]["release_manifest_digest"] = previous_release_digest
+                predecessors.append(hashlib.sha256(json.dumps(with_prev_release, sort_keys=True).encode()).hexdigest())
     return config, settings, binding, tuple(predecessors)
 
 
