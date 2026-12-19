@@ -551,3 +551,182 @@ def test_storage_contract_custody_remains_readable_after_range_binding_transitio
     with_nulls["settings"]["inventory"]["range_hosts"][0]["range_transit_address"] = None
     with_nulls["settings"]["inventory"]["range_hosts"][0]["range_interface"] = None
     assert canonical_config_binding(FakeConfig(omitted)) == canonical_config_binding(FakeConfig(with_nulls))
+
+
+def test_validate_baseline_helpers_cover_zfs_storage_and_sdn() -> None:
+    from onprem_range import (
+        _validate_sdn_baseline,
+        _validate_storage_and_sdn_baseline,
+        _validate_storage_baseline,
+        _validate_zfs_baseline,
+        _vnets_match_zone,
+    )
+
+    settings = _settings()
+    range_cfg = settings.range_hosts
+    assert range_cfg is not None
+    host = settings.inventory.range_hosts[0]
+    good_pool = {
+        "guid": "123456",
+        "encryption_root": "bigrae-range/guests",
+        "encrypted": True,
+        "health": "ONLINE",
+        "key_status": "available",
+        "available_bytes": 40 * (1024**3),
+    }
+    good_obs: dict[str, object] = {
+        "zfs_pools": {"bigrae-range": good_pool},
+        "proxmox_storage": {
+            "bigrae-zfs": {"type": "zfspool", "pool": "bigrae-range/guests"},
+            "bigrae-templates": {"type": "dir", "path": "/bigrae-range/guests/templates"},
+        },
+        "network_slots": {
+            "zones": {"bigrzn": {"type": "simple"}},
+            "vnets": {f"rnet{slot}": {"zone": "bigrzn"} for slot in range(host.network_slot_limit)},
+        },
+    }
+    assert _validate_zfs_baseline(good_obs, range_cfg) == good_pool
+    _validate_storage_baseline(good_obs, range_cfg)
+    expected_vnets = _validate_storage_and_sdn_baseline(host, good_obs, range_cfg)
+    assert len(expected_vnets) == host.network_slot_limit
+    assert _vnets_match_zone("not-a-dict", ["rnet0"], "bigrzn") is False
+
+    with pytest.raises(DeploymentInputError, match="missing"):
+        _validate_zfs_baseline({"zfs_pools": {}}, range_cfg)
+    with pytest.raises(DeploymentInputError, match="capacity failed"):
+        _validate_zfs_baseline({"zfs_pools": {"bigrae-range": {**good_pool, "available_bytes": 1}}}, range_cfg)
+    with pytest.raises(DeploymentInputError, match="storage backing"):
+        _validate_storage_baseline({"proxmox_storage": {}}, range_cfg)
+    with pytest.raises(DeploymentInputError, match="zone readback is missing"):
+        _validate_sdn_baseline(host, {"network_slots": {"zones": {}, "vnets": {}}}, range_cfg)
+    with pytest.raises(DeploymentInputError, match="not a Simple zone"):
+        _validate_sdn_baseline(host, {"network_slots": {"zones": {"bigrzn": {"type": "vlan"}}, "vnets": {}}}, range_cfg)
+    with pytest.raises(DeploymentInputError, match="VNet readback is incomplete"):
+        _validate_sdn_baseline(
+            host,
+            {"network_slots": {"zones": {"bigrzn": {"type": "simple"}}, "vnets": {}}},
+            range_cfg,
+        )
+
+
+def test_token_rotation_and_acl_grant_helpers(tmp_path: Path) -> None:
+    import types
+
+    from onprem_range import (
+        _ensure_replacement_token,
+        _grant_token_acls,
+        _list_token_ids,
+        _resolve_rotation_pair,
+        _revoke_old_token,
+    )
+
+    settings = _settings()
+    range_cfg = settings.range_hosts
+    assert range_cfg is not None
+    host = settings.inventory.range_hosts[0]
+
+    class FakeAccess:
+        def __init__(self) -> None:
+            self.tokens = {"provisioner"}
+            self.secrets: dict[str, str] = {"/etc/bigrae/runtime-token-provisioner.json": '{"value":"old"}'}
+            self.commands: list[list[str]] = []
+
+        def run(self, argv: list[str], *, input_text: str | None = None, check: bool = True):
+            self.commands.append(list(argv))
+            if argv[:4] == ["pveum", "user", "token", "list"]:
+                return types.SimpleNamespace(
+                    returncode=0, stdout=json.dumps([{"tokenid": tid, "privsep": 1} for tid in sorted(self.tokens)])
+                )
+            if argv[:4] == ["pveum", "user", "token", "add"]:
+                self.tokens.add(argv[5])
+                return types.SimpleNamespace(returncode=0, stdout='{"value":"new-secret"}')
+            if argv[:4] == ["pveum", "user", "token", "remove"]:
+                self.tokens.discard(argv[5])
+                return types.SimpleNamespace(returncode=0, stdout="")
+            if argv[0] == "test":
+                return types.SimpleNamespace(returncode=0 if argv[2] in self.secrets else 1, stdout="")
+            if argv[0] == "tee" and input_text is not None:
+                self.secrets[argv[1]] = input_text
+                return types.SimpleNamespace(returncode=0, stdout="")
+            if argv[0] == "rm":
+                self.secrets.pop(argv[2], None)
+                return types.SimpleNamespace(returncode=0, stdout="")
+            return types.SimpleNamespace(returncode=0, stdout="")
+
+    access = FakeAccess()
+    _grant_token_acls(host, access, settings, "provisioner")  # type: ignore[arg-type]
+    assert any(cmd[:3] == ["pveum", "acl", "modify"] for cmd in access.commands)
+    assert _list_token_ids(access, range_cfg.runtime_user) == {"provisioner"}  # type: ignore[arg-type]
+
+    state_root = tmp_path / "state"
+    with foundation_state(state_root, binding="b" * 64) as state:
+        custody = RangeHostCustodyState.load(state)
+        existing = {"runtime_token_id": "bigrae-runtime@pve!provisioner"}
+        old_id, next_id = _resolve_rotation_pair("range-1", existing, range_cfg, custody)
+        assert (old_id, next_id) == ("provisioner", "provisioner-rot")
+        assert _resolve_rotation_pair("range-1", existing, range_cfg, custody) == ("provisioner", "provisioner-rot")
+
+    _ensure_replacement_token(access, range_cfg.runtime_user, "provisioner-rot")  # type: ignore[arg-type]
+    assert "provisioner-rot" in access.tokens
+    assert "/etc/bigrae/runtime-token-provisioner-rot.json" in access.secrets
+    _revoke_old_token(access, range_cfg.runtime_user, "provisioner")  # type: ignore[arg-type]
+    assert "provisioner" not in access.tokens
+
+
+def test_import_single_image_verifies_digest_and_volume(tmp_path: Path) -> None:
+    import types
+
+    from onprem_range import _import_single_image
+
+    content = b"synthetic-qcow2-payload"
+    digest = hashlib.sha256(content).hexdigest()
+    local_img = tmp_path / "linux-base.qcow2"
+    local_img.write_bytes(content)
+
+    image = types.SimpleNamespace(
+        image_id="linux-base",
+        role="linux",
+        format="qcow2",
+        storage_content="import",
+        provenance_digest="sha256:" + "d" * 64,
+        artifact=types.SimpleNamespace(digest="sha256:" + digest),
+    )
+
+    class FakeRunner:
+        def run(self, argv: list[str], **_kwargs: object):
+            return types.SimpleNamespace(returncode=0, stdout="")
+
+    class FakeAccess:
+        def __init__(self, remote_sha: str, vol_visible: bool = True) -> None:
+            self.remote_sha = remote_sha
+            self.vol_visible = vol_visible
+            self.config = tmp_path / "ssh_config"
+            self.host = "range-1"
+            self.runner = FakeRunner()
+
+        def run(self, argv: list[str], **_kwargs: object):
+            if argv[:2] == ["pvesm", "path"]:
+                return types.SimpleNamespace(returncode=0, stdout="/pool/templates/import/linux-base.qcow2\n")
+            if argv[0] == "sha256sum":
+                return types.SimpleNamespace(returncode=0, stdout=f"{self.remote_sha}  {argv[1]}\n")
+            if argv[:2] == ["pvesm", "list"]:
+                vols = [{"volid": "bigrae-templates:import/linux-base.qcow2"}] if self.vol_visible else []
+                return types.SimpleNamespace(returncode=0, stdout=json.dumps(vols))
+            return types.SimpleNamespace(returncode=0, stdout="")
+
+    rec = _import_single_image(FakeAccess(digest), "bigrae-templates", image, local_img)  # type: ignore[arg-type]
+    assert rec["volume_id"] == "bigrae-templates:import/linux-base.qcow2"
+    assert rec["artifact_digest"] == "sha256:" + digest
+
+    with pytest.raises(DeploymentInputError, match="not visible"):
+        _import_single_image(
+            FakeAccess(digest, vol_visible=False),
+            "bigrae-templates",
+            image,
+            local_img,  # type: ignore[arg-type]
+        )
+
+    bad_img = tmp_path / "bad.qcow2"
+    bad_img.write_bytes(b"corrupted")
+    with pytest.raises(DeploymentInputError, match="digest verification failed"):
+        _import_single_image(FakeAccess(digest), "bigrae-templates", image, bad_img)  # type: ignore[arg-type]
