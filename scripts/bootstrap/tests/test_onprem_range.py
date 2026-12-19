@@ -968,3 +968,66 @@ def test_configure_range_host_and_rotate_and_import_orchestration(
             custody,
         )
         assert custody.retained_hosts()[host.name]["approved_images"] == [{"image_id": "linux-base"}]
+
+
+def test_predecessor_bindings_and_run_range_bootstrap_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    import onprem_range
+
+    raw = yaml.safe_load((EXAMPLES / "onprem.yaml").read_text(encoding="utf-8"))
+    settings = _settings()
+    config = types.SimpleNamespace(
+        deployment=types.SimpleNamespace(name=raw["deployment"]["name"]),
+        secrets={"operator_ssh_key": "file:ssh/op.key"},
+        model_dump=lambda mode="json": json.loads(json.dumps(raw)),
+    )
+    assert onprem_range._predecessor_bindings(config, None) == ()  # type: ignore[arg-type]
+    pair = onprem_range._predecessor_bindings(config, "sha256:" + "a" * 64)  # type: ignore[arg-type]
+    assert len(pair) == 2 and all(len(item) == 64 for item in pair)
+
+    manifest = types.SimpleNamespace(
+        components=types.SimpleNamespace(
+            range_os=types.SimpleNamespace(version="12"),
+            proxmox=types.SimpleNamespace(version="8.3.0"),
+        )
+    )
+    called: list[str] = []
+    monkeypatch.setattr(onprem_range, "_dedicated_range_settings", lambda _inputs: (config, settings, "b" * 64))
+    monkeypatch.setattr(onprem_range, "_verified_range_release", lambda *a, **k: (manifest, {}))
+    monkeypatch.setattr(
+        onprem_range, "authenticated_access", lambda *a, **k: {settings.inventory.range_hosts[0].name: object()}
+    )
+    monkeypatch.setattr(
+        onprem_range, "_observe_range_hosts", lambda *a, **k: {settings.inventory.range_hosts[0].name: {}}
+    )
+    monkeypatch.setattr(onprem_range, "verify_all_range_hosts", lambda *a, **k: None)
+    monkeypatch.setattr(onprem_range, "_verify_and_record_baseline", lambda *a, **k: called.append("verify"))
+    monkeypatch.setattr(onprem_range, "_rotate_host_token", lambda *a, **k: called.append("rotate"))
+    monkeypatch.setattr(onprem_range, "_import_host_images", lambda *a, **k: called.append("import"))
+    monkeypatch.setattr(onprem_range, "_bootstrap_all_hosts", lambda *a, **k: called.append("bootstrap"))
+
+    state_root = tmp_path / "state"
+    state_root.mkdir(mode=0o700)
+    with pytest.raises(DeploymentInputError, match="unsupported"):
+        onprem_range.run_range_bootstrap(
+            onprem_range.RangeRunOptions(tmp_path, tmp_path, state_root, mode="invalid"),
+            runner=types.SimpleNamespace(base_env={}),  # type: ignore[arg-type]
+        )
+    with pytest.raises(DeploymentInputError, match="--confirm-disks"):
+        onprem_range.run_range_bootstrap(
+            onprem_range.RangeRunOptions(tmp_path, tmp_path, state_root, confirm_disks="wrong"),
+            runner=types.SimpleNamespace(base_env={}),  # type: ignore[arg-type]
+        )
+    for mode in ("verify", "rotate-token", "import-images", "bootstrap"):
+        onprem_range.run_range_bootstrap(
+            onprem_range.RangeRunOptions(
+                tmp_path,
+                tmp_path,
+                state_root,
+                mode=mode,
+                confirm_disks=raw["deployment"]["name"],
+            ),
+            runner=types.SimpleNamespace(base_env={}),  # type: ignore[arg-type]
+        )
+    assert called == ["verify", "rotate", "import", "bootstrap"]
