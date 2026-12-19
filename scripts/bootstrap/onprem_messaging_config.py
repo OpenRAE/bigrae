@@ -45,8 +45,13 @@ def generate_uri_safe_secret(length: int = 40) -> str:
 
 
 def sha256_hex(value: str) -> str:
-    """Return the lowercase SHA-256 hex digest of a UTF-8 credential string."""
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    """Return a deterministic slow PBKDF2-HMAC-SHA256 hex digest for custody drift checks."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        value.encode("utf-8"),
+        b"bigrae-p06-custody-digest-v1",
+        210_000,
+    ).hex()
 
 
 @dataclass(frozen=True)
@@ -228,7 +233,7 @@ def load_or_create_credentials(
 
 
 def rabbitmq_password_hash(password: str) -> str:
-    """Hash a RabbitMQ password using the native salted SHA-256 format."""
+    """Hash a RabbitMQ password using the native salted SHA-256 format required by RabbitMQ."""
     salt = secrets.token_bytes(4)
     digest = hashlib.sha256(salt + password.encode("utf-8")).digest()
     return base64.b64encode(salt + digest).decode("ascii")
