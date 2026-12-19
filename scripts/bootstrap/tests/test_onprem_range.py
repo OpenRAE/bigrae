@@ -1,0 +1,553 @@
+"""Unit tests for P12 dedicated Proxmox range-host admission, custody, API confinement, and staging."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+from installation.onprem_release import parse_release_manifest
+from installation.settings_onprem import OnpremSettings
+
+from gcp_inputs import DeploymentInputError
+from onprem_artifacts import stage_range_artifacts
+from onprem_range_client import (
+    FORBIDDEN_RUNTIME_PRIVILEGES,
+    RUNTIME_ROLE_PRIVILEGES,
+    ProxmoxApiClient,
+    verify_runtime_role_privileges,
+    verify_runtime_token_confinement,
+)
+from onprem_range_custody import RangeHostCustodyState
+from onprem_range_hosts import RANGE_SENSITIVE_PATHS, verify_all_range_hosts
+from onprem_state import foundation_state
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+EXAMPLES = REPO_ROOT / "shifter/installation/examples"
+
+
+def _settings() -> OnpremSettings:
+    raw = yaml.safe_load((EXAMPLES / "onprem.yaml").read_text(encoding="utf-8"))
+    settings = raw["settings"]
+    settings["inventory"]["range_hosts"][0]["range_transit_address"] = "203.0.113.10"
+    settings["inventory"]["range_hosts"][0]["range_interface"] = "ens4"
+    settings["range_hosts"] = {
+        "operator_user": "rangeops",
+        "operator_cidrs": ["192.0.2.0/28"],
+        "dns_servers": ["192.0.2.1"],
+        "time_servers": ["192.0.2.2"],
+        "mtu": 1500,
+        "zfs_pool_name": "bigrae-range",
+        "zfs_dataset_name": "guests",
+        "storage_id": "bigrae-zfs",
+        "template_storage_id": "bigrae-templates",
+        "vm_pool_id": "bigrae-ranges",
+        "runtime_user": "bigrae-runtime@pve",
+        "runtime_token_id": "provisioner",
+        "runtime_role_id": "BigraeRangeRuntime",
+        "api_port": 8006,
+        "api_ca_bundle_ref": "file:trust/pve-ca.pem",
+        "zfs_unlock_key_ref": "file:recovery/zfs-unlock.key",
+        "reserve_vcpu": 4,
+        "reserve_memory_gib": 8,
+        "reserve_storage_gib": 20,
+        "min_free_storage_gib": 10,
+        "zone_name": "bigrzn",
+        "vnet_prefix": "rnet",
+    }
+    return OnpremSettings.model_validate(settings)
+
+
+def _observation(**overrides: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "hardware_id": "synthetic-range-1",
+        "machine_id": "a" * 32,
+        "os_id": "debian",
+        "os_version": "12",
+        "pve_version": "pve-manager/8.3.0/00000000 (running kernel: 6.8.12)",
+        "kernel": "6.8.12-pve",
+        "architecture": "x86_64",
+        "kvm_supported": True,
+        "clock_synced": True,
+        "tools_ready": True,
+        "boot_serials": ["range-1-boot"],
+        "sensitive_paths": {target: [["crypt", "crypto_LUKS", "disk"]] for target in RANGE_SENSITIVE_PATHS},
+        "swap_paths": [],
+        "nested_mounts": {},
+        "disks": [
+            {
+                "serial": "range-1-data-a",
+                "type": "disk",
+                "fstype": None,
+                "mountpoints": [],
+                "children": [],
+                "signatures": [],
+            },
+            {
+                "serial": "range-1-data-b",
+                "type": "disk",
+                "fstype": None,
+                "mountpoints": [],
+                "children": [],
+                "signatures": [],
+            },
+        ],
+        "interfaces": [{"name": "ens4", "addresses": ["203.0.113.10"], "mtu": 1500}],
+        "capacity": {"total_vcpus": 32, "total_memory_gib": 128, "boot_free_gib": 40},
+        "zfs_pools": {},
+        "proxmox_storage": {},
+        "network_slots": {},
+        "owner": None,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_range_host_admission_requires_disk_confirmation_and_passes_when_confirmed() -> None:
+    settings = _settings()
+    obs = {"range-1": _observation()}
+    with pytest.raises(DeploymentInputError, match="confirm-disks"):
+        verify_all_range_hosts(settings, obs, installation_id="id-1", confirm_disks=False)
+    verify_all_range_hosts(settings, obs, installation_id="id-1", confirm_disks=True)
+
+
+def test_range_host_admission_rejects_unencrypted_etc_pve_and_foreign_pool() -> None:
+    settings = _settings()
+    bad_paths = {target: [["crypt", "crypto_LUKS", "disk"]] for target in RANGE_SENSITIVE_PATHS}
+    bad_paths["/etc/pve"] = [["disk"]]
+    with pytest.raises(DeploymentInputError, match="LUKS"):
+        verify_all_range_hosts(
+            settings, {"range-1": _observation(sensitive_paths=bad_paths)}, installation_id="id-1", confirm_disks=True
+        )
+
+    with pytest.raises(DeploymentInputError, match="unowned ZFS pool"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(zfs_pools={"bigrae-range": {"guid": "999"}})},
+            installation_id="id-1",
+            confirm_disks=True,
+        )
+
+
+def test_range_host_admission_rejects_over_capacity_and_bad_mtu() -> None:
+    settings = _settings()
+    with pytest.raises(DeploymentInputError, match="placement limits"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(capacity={"total_vcpus": 16, "total_memory_gib": 128, "boot_free_gib": 40})},
+            installation_id="id-1",
+            confirm_disks=True,
+        )
+    with pytest.raises(DeploymentInputError, match="MTU"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(interfaces=[{"name": "ens4", "addresses": ["203.0.113.10"], "mtu": 9000}])},
+            installation_id="id-1",
+            confirm_disks=True,
+        )
+
+
+def test_range_custody_persists_value_free_metadata_and_rejects_secrets(tmp_path: Path) -> None:
+    state_root = tmp_path / "state"
+    with foundation_state(state_root, binding="b" * 64) as state:
+        custody = RangeHostCustodyState.load(state)
+        record = {
+            "hardware_id": "synthetic-range-1",
+            "machine_id": "a" * 32,
+            "pool_guid": "123456",
+            "dataset": "bigrae-range/guests",
+            "encryption_root": "bigrae-range/guests",
+            "mirror_serials": ["range-1-data-a", "range-1-data-b"],
+            "storage_id": "bigrae-zfs",
+            "template_storage_id": "bigrae-templates",
+            "vm_pool_id": "bigrae-ranges",
+            "runtime_token_id": "bigrae-runtime@pve!provisioner",
+            "api_ca_sha256": "c" * 64,
+            "api_cert_not_after": "2027-01-01T00:00:00Z",
+            "approved_images": [],
+            "network_slots": [],
+        }
+        custody.record_host("range-1", record, stage="range-custody-range-1")
+        assert "range-1" in custody.retained_hosts()
+        bad = {**record, "token_value": "sentinel-secret-do-not-write"}
+        with pytest.raises(DeploymentInputError):
+            custody.record_host("range-2", bad, stage="bad")
+
+
+def test_runtime_role_and_token_confinement_probes() -> None:
+    verify_runtime_role_privileges(RUNTIME_ROLE_PRIVILEGES)
+    for forbidden in FORBIDDEN_RUNTIME_PRIVILEGES:
+        with pytest.raises(DeploymentInputError):
+            verify_runtime_role_privileges(RUNTIME_ROLE_PRIVILEGES | {forbidden})
+
+    class FakeTransport:
+        def __init__(self, responses: dict[tuple[str, str], tuple[int, bytes]]) -> None:
+            self.responses = responses
+            self.headers_seen: list[dict[str, str]] = []
+
+        def request(self, method: str, path: str, *, headers: dict[str, str], body: bytes | None = None):
+            self.headers_seen.append(dict(headers))
+            return self.responses[(method, path)]
+
+    sentinel = "bigrae-runtime@pve!provisioner=SENTINEL"
+    good = FakeTransport(
+        {
+            ("GET", "/api2/json/pools/bigrae-ranges"): (200, b'{"data":{}}'),
+            ("GET", "/api2/json/nodes/range-1/storage/bigrae-zfs/status"): (200, b'{"data":{}}'),
+            ("GET", "/api2/json/pools/bigrae-denied-pool-probe"): (403, b"denied"),
+            ("GET", "/api2/json/nodes/range-1/storage/bigrae-denied-storage-probe/status"): (403, b"denied"),
+            ("GET", "/api2/json/cluster/sdn/zones/bigrzn"): (403, b"denied"),
+            ("POST", "/api2/json/access/users"): (403, b"denied"),
+            ("POST", "/api2/json/nodes/range-1/termproxy"): (403, b"denied"),
+        }
+    )
+    verify_runtime_token_confinement(
+        ProxmoxApiClient(good, sentinel),
+        node="range-1",
+        vm_pool_id="bigrae-ranges",
+        storage_id="bigrae-zfs",
+        zone_name="bigrzn",
+    )
+    assert all(h["Authorization"] == f"PVEAPIToken={sentinel}" for h in good.headers_seen)
+
+    permissive = FakeTransport(
+        {
+            ("GET", "/api2/json/pools/bigrae-ranges"): (200, b'{"data":{}}'),
+            ("GET", "/api2/json/nodes/range-1/storage/bigrae-zfs/status"): (200, b'{"data":{}}'),
+            ("GET", "/api2/json/pools/bigrae-denied-pool-probe"): (403, b"denied"),
+            ("GET", "/api2/json/nodes/range-1/storage/bigrae-denied-storage-probe/status"): (403, b"denied"),
+            ("GET", "/api2/json/cluster/sdn/zones/bigrzn"): (403, b"denied"),
+            ("POST", "/api2/json/access/users"): (403, b"denied"),
+            ("POST", "/api2/json/nodes/range-1/termproxy"): (200, b'{"data":{}}'),
+        }
+    )
+    with pytest.raises(DeploymentInputError, match="administrative or host shell"):
+        verify_runtime_token_confinement(
+            ProxmoxApiClient(permissive, sentinel),
+            node="range-1",
+            vm_pool_id="bigrae-ranges",
+            storage_id="bigrae-zfs",
+            zone_name="bigrzn",
+        )
+
+
+def test_stage_range_artifacts_verifies_digests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    import onprem_artifacts
+
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "images").mkdir()
+    dest = tmp_path / "dest"
+    files = {
+        "range-os.iso": b"iso-bytes",
+        "proxmox-packages.tar.gz": b"pkg-bytes",
+        "range-host-configuration.json": b"{}",
+        "images/linux-base.qcow2": b"qcow2-bytes",
+    }
+    digests = {}
+    for rel, content in files.items():
+        (source / rel).write_bytes(content)
+        digests[rel] = "sha256:" + hashlib.sha256(content).hexdigest()
+    bundle_bytes = b'{"synthetic":"sigstore"}'
+    bundle_digest = "sha256:" + hashlib.sha256(bundle_bytes).hexdigest()
+    (source / "images" / "linux-base.qcow2.sigstore.json").write_bytes(bundle_bytes)
+    manifest_data = json.loads((EXAMPLES / "onprem-release.json").read_text(encoding="utf-8"))
+    manifest_data["range_hosts"] = {
+        "range_os_iso": {
+            "version": "12.0",
+            "origin": "https://releases.example.invalid/os",
+            "architecture": "amd64",
+            "digest": digests["range-os.iso"],
+        },
+        "proxmox_packages": {
+            "version": "8.3.0",
+            "origin": "https://releases.example.invalid/pve",
+            "architecture": "amd64",
+            "digest": digests["proxmox-packages.tar.gz"],
+        },
+        "host_configuration": {
+            "version": "1.0.0",
+            "origin": "https://releases.example.invalid/cfg",
+            "architecture": "amd64",
+            "digest": digests["range-host-configuration.json"],
+        },
+        "approved_images": [
+            {
+                "image_id": "linux-base",
+                "role": "linux",
+                "format": "qcow2",
+                "storage_content": "import",
+                "artifact": {
+                    "version": "1.0.0",
+                    "origin": "https://releases.example.invalid/img",
+                    "architecture": "amd64",
+                    "digest": digests["images/linux-base.qcow2"],
+                },
+                "provenance_digest": bundle_digest,
+            }
+        ],
+    }
+    manifest = parse_release_manifest(json.dumps(manifest_data))
+
+    class FakeBundle:
+        @classmethod
+        def from_json(cls, _data: bytes) -> FakeBundle:
+            return cls()
+
+    class FakeVerifier:
+        def verify_dsse(self, _bundle: object, _policy: object) -> tuple[str, bytes]:
+            stmt = {
+                "_type": "https://in-toto.io/Statement/v1",
+                "predicateType": "https://slsa.dev/provenance/v1",
+                "subject": [{"name": "linux-base.qcow2", "digest": {"sha256": digests["images/linux-base.qcow2"][7:]}}],
+            }
+            return "application/vnd.in-toto+json", json.dumps(stmt).encode("utf-8")
+
+    fake_sigstore = types.ModuleType("sigstore")
+    fake_errors = types.ModuleType("sigstore.errors")
+    fake_errors.Error = RuntimeError  # type: ignore[attr-defined]
+    fake_models = types.ModuleType("sigstore.models")
+    fake_models.Bundle = FakeBundle  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sigstore", fake_sigstore)
+    monkeypatch.setitem(sys.modules, "sigstore.errors", fake_errors)
+    monkeypatch.setitem(sys.modules, "sigstore.models", fake_models)
+    monkeypatch.setattr(onprem_artifacts, "sigstore_policy", lambda _trust: object())
+    staged = stage_range_artifacts(source, dest, manifest, settings=_settings(), verifier=FakeVerifier())  # type: ignore[arg-type]
+    assert set(staged) == set(files)
+
+    (source / "images" / "linux-base.qcow2.sigstore.json").unlink()
+    with pytest.raises(DeploymentInputError, match="provenance"):
+        stage_range_artifacts(source, tmp_path / "dest2", manifest, settings=_settings(), verifier=FakeVerifier())  # type: ignore[arg-type]
+
+
+def test_range_host_admission_enforces_manifest_versions_and_mixed_encryption_branches() -> None:
+    settings = _settings()
+    with pytest.raises(DeploymentInputError, match="OS version"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(os_version="11")},
+            installation_id="id-1",
+            confirm_disks=True,
+            expected_os_version="12",
+            expected_proxmox_version="8.3.0",
+        )
+    with pytest.raises(DeploymentInputError, match="Proxmox version"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(pve_version="pve-manager/8.2.0/0000")},
+            installation_id="id-1",
+            confirm_disks=True,
+            expected_os_version="12",
+            expected_proxmox_version="8.3.0",
+        )
+    mixed = {target: [["crypt", "crypto_LUKS", "disk"]] for target in RANGE_SENSITIVE_PATHS}
+    mixed["/var/lib"] = [["crypt", "crypto_LUKS", "disk"], ["part", "disk"]]
+    with pytest.raises(DeploymentInputError, match="LUKS"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(sensitive_paths=mixed)},
+            installation_id="id-1",
+            confirm_disks=True,
+        )
+
+
+def test_range_observer_preserves_independent_ancestry_branches_and_swaps() -> None:
+    from onprem import observe_range_host
+
+    tree = {
+        "type": "raid1",
+        "children": [
+            {"type": "crypt", "children": [{"type": "disk", "fstype": "crypto_LUKS"}]},
+            {"type": "part", "children": [{"type": "disk", "fstype": "ext4"}]},
+        ],
+    }
+    assert observe_range_host._leaves(tree) == [
+        ["raid1", "crypt", "disk", "crypto_LUKS"],
+        ["raid1", "part", "disk"],
+    ]
+    swaps = observe_range_host._swap_entries("Filename Type Size Used Priority\n/swap\\040file file 1 0 -2\n")
+    assert swaps == [{"name": "/swap file", "type": "file"}]
+
+
+def test_range_custody_enforces_256k_write_bound(tmp_path: Path) -> None:
+    state_root = tmp_path / "state"
+    with foundation_state(state_root, binding="b" * 64) as state:
+        custody = RangeHostCustodyState.load(state)
+        record = {
+            "hardware_id": "synthetic-range-1",
+            "machine_id": "a" * 32,
+            "pool_guid": "123456",
+            "dataset": "bigrae-range/guests",
+            "encryption_root": "bigrae-range/guests",
+            "mirror_serials": ["range-1-data-a", "range-1-data-b"],
+            "storage_id": "bigrae-zfs",
+            "template_storage_id": "bigrae-templates",
+            "vm_pool_id": "bigrae-ranges",
+            "runtime_token_id": "bigrae-runtime@pve!provisioner",
+            "api_ca_sha256": "c" * 64,
+            "api_cert_not_after": None,
+            "approved_images": [],
+            "network_slots": [{"slot": i, "vnet": f"rnet{i}" + "x" * 60} for i in range(4000)],
+        }
+        with pytest.raises(DeploymentInputError, match="size bound"):
+            custody.record_host("range-1", record, stage="too-big")
+
+
+def test_exact_proxmox_version_duplicate_serials_and_pending_intent(tmp_path: Path) -> None:
+    from onprem_range_hosts import resolve_mirror_disks
+
+    settings = _settings()
+    with pytest.raises(DeploymentInputError, match="Proxmox version"):
+        verify_all_range_hosts(
+            settings,
+            {"range-1": _observation(pve_version="pve-manager/8.3.10/0000")},
+            installation_id="id-1",
+            confirm_disks=True,
+            expected_os_version="12",
+            expected_proxmox_version="8.3.1",
+        )
+    dup_disks = [
+        {
+            "serial": "range-1-data-a",
+            "type": "disk",
+            "fstype": None,
+            "mountpoints": [],
+            "children": [],
+            "signatures": [],
+        },
+        {
+            "serial": "range-1-data-a",
+            "type": "disk",
+            "fstype": None,
+            "mountpoints": [],
+            "children": [],
+            "signatures": [],
+        },
+    ]
+    with pytest.raises(DeploymentInputError, match="ambiguous"):
+        resolve_mirror_disks(settings.inventory.range_hosts[0], {"disks": dup_disks})
+
+    state_root = tmp_path / "pending-state"
+    with foundation_state(state_root, binding="b" * 64) as state:
+        custody = RangeHostCustodyState.load(state)
+        custody.record_pending(
+            "range-1",
+            {"kind": "token-rotation", "target_token_id": "provisioner-rot"},
+            stage="intent",
+        )
+        assert custody.pending_for("range-1") == {"kind": "token-rotation", "target_token_id": "provisioner-rot"}
+        custody.clear_pending("range-1", stage="cleared")
+        assert custody.pending_for("range-1") is None
+
+
+def test_release_gate_names_all_onprem_commands() -> None:
+    import deploy
+
+    for cmd in ("onprem-bootstrap", "onprem-storage", "onprem-openbao", "onprem-range"):
+        assert cmd in deploy._RELEASE_GATED_COMMANDS
+    assert "onprem-foundation" not in deploy._RELEASE_GATED_COMMANDS
+
+
+def test_exact_runtime_acls_rejects_foreign_grant() -> None:
+    from onprem_range import _verify_exact_runtime_acls
+
+    settings = _settings()
+    host = settings.inventory.range_hosts[0]
+
+    class FakeResult:
+        def __init__(self, stdout: str, returncode: int = 0) -> None:
+            self.stdout = stdout
+            self.returncode = returncode
+
+    class FakeAccess:
+        def __init__(
+            self,
+            entries: list[dict[str, object]],
+            *,
+            privsep: int = 1,
+            groups: str = "",
+            token_ids: tuple[str, ...] = ("provisioner",),
+            shadow_rc: int = 0,
+        ) -> None:
+            self.entries = entries
+            self.privsep = privsep
+            self.groups = groups
+            self.token_ids = token_ids
+            self.shadow_rc = shadow_rc
+
+        def run(self, argv: list[str], **_kwargs: object) -> FakeResult:
+            if argv[:2] == ["pveum", "acl"]:
+                return FakeResult(json.dumps(self.entries))
+            if argv[:2] == ["pveum", "role"]:
+                return FakeResult(
+                    json.dumps([{"roleid": "BigraeRangeRuntime", "privs": ",".join(sorted(RUNTIME_ROLE_PRIVILEGES))}])
+                )
+            if argv[:3] == ["pveum", "user", "list"]:
+                return FakeResult(json.dumps([{"userid": "bigrae-runtime@pve", "groups": self.groups}]))
+            if argv[0] == "python3":
+                return FakeResult("", returncode=self.shadow_rc)
+            return FakeResult(json.dumps([{"tokenid": tid, "privsep": self.privsep} for tid in self.token_ids]))
+
+    expected_paths = [
+        "/pool/bigrae-ranges",
+        "/storage/bigrae-zfs",
+        *[f"/sdn/zones/bigrzn/rnet{slot}" for slot in range(host.network_slot_limit)],
+    ]
+    allowed = [
+        {"path": path, "ugid": ugid, "roleid": "BigraeRangeRuntime"}
+        for path in expected_paths
+        for ugid in ("bigrae-runtime@pve", "bigrae-runtime@pve!provisioner")
+    ]
+    _verify_exact_runtime_acls(host, FakeAccess(allowed), settings, "provisioner")  # type: ignore[arg-type]
+
+    with pytest.raises(DeploymentInputError, match="missing required scoped ACL"):
+        _verify_exact_runtime_acls(host, FakeAccess([]), settings, "provisioner")  # type: ignore[arg-type]
+
+    extra = [
+        *allowed,
+        {"path": "/pool/foreign", "ugid": "bigrae-runtime@pve!provisioner", "roleid": "BigraeRangeRuntime"},
+    ]
+    with pytest.raises(DeploymentInputError, match="undeclared ACL"):
+        _verify_exact_runtime_acls(host, FakeAccess(extra), settings, "provisioner")  # type: ignore[arg-type]
+
+    with pytest.raises(DeploymentInputError, match="sibling API tokens"):
+        _verify_exact_runtime_acls(
+            host,
+            FakeAccess(allowed, token_ids=("provisioner", "stale-sibling")),  # type: ignore[arg-type]
+            settings,
+            "provisioner",
+        )
+
+    with pytest.raises(DeploymentInputError, match="privsep=1"):
+        _verify_exact_runtime_acls(host, FakeAccess(allowed, privsep=0), settings, "provisioner")  # type: ignore[arg-type]
+
+    with pytest.raises(DeploymentInputError, match="group membership"):
+        _verify_exact_runtime_acls(host, FakeAccess(allowed, groups="admins"), settings, "provisioner")  # type: ignore[arg-type]
+
+    with pytest.raises(DeploymentInputError, match="password credential"):
+        _verify_exact_runtime_acls(host, FakeAccess(allowed, shadow_rc=1), settings, "provisioner")  # type: ignore[arg-type]
+
+
+def test_storage_contract_custody_remains_readable_after_range_binding_transition(tmp_path: Path) -> None:
+    from onprem_state import canonical_config_binding
+
+    raw = yaml.safe_load((EXAMPLES / "onprem.yaml").read_text(encoding="utf-8"))
+
+    class FakeConfig:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def model_dump(self, **_kwargs: object) -> dict[str, object]:
+            return self._payload
+
+    omitted = json.loads(json.dumps(raw))
+    with_nulls = json.loads(json.dumps(raw))
+    with_nulls["settings"]["range_hosts"] = None
+    with_nulls["settings"]["inventory"]["range_hosts"][0]["range_transit_address"] = None
+    with_nulls["settings"]["inventory"]["range_hosts"][0]["range_interface"] = None
+    assert canonical_config_binding(FakeConfig(omitted)) == canonical_config_binding(FakeConfig(with_nulls))

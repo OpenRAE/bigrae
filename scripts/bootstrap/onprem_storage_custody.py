@@ -240,9 +240,28 @@ class StorageContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
+            expected = self.state.value["binding"]
+            storage_binding = self.storage.value.get("binding")
+            auth_path = self.state.path.parent / "authorized-storage-binding.json"
+            if (
+                value.get("binding") != expected
+                and isinstance(storage_binding, str)
+                and value.get("binding") == storage_binding
+                and auth_path.exists()
+                and not auth_path.is_symlink()
+            ):
+                auth_doc = json.loads(read_private_bytes(auth_path, limit=4096))
+                if (
+                    isinstance(auth_doc, dict)
+                    and auth_doc.get("schema") == "bigrae.authorized-storage-binding.v1"
+                    and auth_doc.get("installation_id") == self.state.installation_id
+                    and auth_doc.get("storage_binding") == storage_binding
+                    and auth_doc.get("foundation_binding") == expected
+                ):
+                    expected = storage_binding
             if not _valid_storage_contract_doc(
                 value,
-                expected_binding=self.state.value["binding"],
+                expected_binding=expected,
                 allowed_duties=set(STORAGE_DUTIES),
                 steady_duties=STEADY_STORAGE_DUTIES,
             ):

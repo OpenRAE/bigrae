@@ -127,6 +127,12 @@ OpenBao runs under `restricted` Pod Security on verified LUKS-backed local volum
 The [OpenBao preflight](../architecture/on-prem-openbao-preflight-3096.md) and [service explanation](../architecture/on-prem-openbao-services.md) define the boundaries and controls.
 Runtime backend capabilities and application projections remain closed for P10, P11, and P18.
 
+## P12 dedicated Proxmox range-host bootstrap
+
+Issue #3104 delivers standalone Proxmox VE host admission, encrypted two-disk ZFS mirror verification, privilege-separated API identities, approved KVM image staging, and preallocated Simple-zone network slots.
+The [range-host preflight](../architecture/on-prem-range-host-preflight-3104.md) and [architecture explanation](../architecture/on-prem-range-hosts.md) define the trust boundaries, custody metadata, and API confinement probes.
+Guest containment qualification (P13), runtime lifecycle operations (P14), participant access (P15), and qualified deployment support (P18) remain closed.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -157,3 +163,5 @@ support is introduced.
 - `docs/architecture/on-prem-storage.md`
 - `docs/architecture/on-prem-openbao-preflight-3096.md`
 - `docs/architecture/on-prem-openbao-services.md`
+- `docs/architecture/on-prem-range-host-preflight-3104.md`
+- `docs/architecture/on-prem-range-hosts.md`

@@ -60,6 +60,8 @@ class RangeHost(Host):
     memory_gib_limit: PositiveCount
     range_limit: PositiveCount
     network_slot_limit: PositiveCount
+    range_transit_address: Address | None = None
+    range_interface: str | None = Field(default=None, pattern=r"^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$")
 
     @model_validator(mode="after")
     def separate_disks(self) -> RangeHost:
@@ -67,6 +69,13 @@ class RangeHost(Host):
         disks = [self.boot_disk_serial, *self.data_disk_serials]
         if len(set(disks)) != len(disks):
             raise ValueError("disk duties must have distinct serials")
+        return self
+
+    @model_validator(mode="after")
+    def paired_transit_binding(self) -> RangeHost:
+        """Never infer a missing range transit address or interface."""
+        if (self.range_transit_address is None) != (self.range_interface is None):
+            raise ValueError("range transit address and interface must be supplied together")
         return self
 
 

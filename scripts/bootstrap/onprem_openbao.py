@@ -1275,10 +1275,20 @@ def _dedicated_openbao_settings(
     settings = OnpremSettings.model_validate(config.settings)
     if settings.foundation is None or settings.openbao is None:
         raise DeploymentInputError("OpenBao bootstrap requires explicit foundation and OpenBao settings")
-    dumped = config.model_dump(mode="json")
-    binding = hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
+    from onprem_state import canonical_config_binding
 
-    predecessors: list[str] = []
+    dumped = config.model_dump(mode="json")
+    full_binding = hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
+    binding = canonical_config_binding(config)
+
+    predecessors: list[str] = [full_binding] if full_binding != binding else []
+    if dumped.get("settings", {}).get("range_hosts") is None:
+        dumped["settings"].pop("range_hosts", None)
+        for host in dumped["settings"].get("inventory", {}).get("range_hosts", []):
+            if host.get("range_transit_address") is None:
+                host.pop("range_transit_address", None)
+            if host.get("range_interface") is None:
+                host.pop("range_interface", None)
     omitted_openbao = deepcopy(dumped)
     omitted_openbao["settings"].pop("openbao", None)
     null_openbao = deepcopy(omitted_openbao)
