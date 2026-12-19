@@ -28,7 +28,7 @@ from onprem_artifacts import stage_artifacts, verified_manifest
 from onprem_config import RKE2_FIREWALL_DEPENDENCY, firewall_configuration, pod_security_configuration, rke2_config
 from onprem_hosts import verify_all_hosts, verify_platform_routes
 from onprem_policy import _IMAGE
-from onprem_state import FoundationState, foundation_state
+from onprem_state import FoundationState, canonical_binding_dump, foundation_state
 from onprem_types import JsonObject
 
 _STATIC_IMAGES = {
@@ -353,7 +353,9 @@ def _dedicated_settings(inputs: Path) -> tuple[RootConfig, OnpremSettings, str]:
     settings = OnpremSettings.model_validate(config.settings)
     if settings.foundation is None:
         raise DeploymentInputError("foundation bootstrap requires explicit platform and operator bindings")
-    binding = hashlib.sha256(json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+    binding = hashlib.sha256(
+        json.dumps(canonical_binding_dump(config.model_dump(mode="json")), sort_keys=True).encode()
+    ).hexdigest()
     return config, settings, binding
 
 

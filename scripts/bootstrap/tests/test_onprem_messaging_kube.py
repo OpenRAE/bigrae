@@ -150,4 +150,37 @@ def test_default_deny_network_policies_present_and_optional_redis_pvc() -> None:
     )
     assert "volumeClaimTemplates" not in redis_no_pvc["spec"]
     rendered_json = json.dumps(without_pvc)
-    assert "password" not in rendered_json.lower() or "redis-credentials" in rendered_json
+    assert "redis-credentials" in rendered_json
+    assert "--requirepass" not in rendered_json
+
+
+def test_render_messaging_secrets_creates_all_four_required_secrets() -> None:
+    from onprem_messaging_config import MessagingCredentials
+    from onprem_messaging_kube import render_messaging_secrets
+
+    creds = MessagingCredentials(
+        erlang_cookie="c" * 48,
+        rabbitmq_admin_user="bigrae-admin",
+        rabbitmq_admin_password="a" * 40,
+        rabbitmq_probe_user="bigrae-probe",
+        rabbitmq_probe_password="p" * 40,
+        rabbitmq_publisher_passwords={"provision-launch": "u" * 40},
+        rabbitmq_consumer_passwords={"provision-launch": "s" * 40},
+        redis_password="r" * 40,
+        generation=1,
+    )
+    secrets = render_messaging_secrets(
+        _settings(),
+        creds,
+        ca_pem="CA",
+        rabbitmq_cert_pem="RMQ_CERT",
+        rabbitmq_key_pem="RMQ_KEY",
+        redis_cert_pem="REDIS_CERT",
+        redis_key_pem="REDIS_KEY",
+    )
+    by_name = {obj["metadata"]["name"]: obj for obj in secrets}
+    assert set(by_name) == {"rabbitmq-credentials", "rabbitmq-tls", "redis-credentials", "redis-tls"}
+    assert "definitions.json" in by_name["rabbitmq-credentials"]["stringData"]
+    assert "erlang-cookie" in by_name["rabbitmq-credentials"]["stringData"]
+    assert "users.acl" in by_name["redis-credentials"]["stringData"]
+    assert "auth.conf" in by_name["redis-credentials"]["stringData"]

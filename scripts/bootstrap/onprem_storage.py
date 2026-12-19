@@ -22,7 +22,7 @@ from gcp_process import ProcessRunner
 from onprem_access import HostAccess, authenticated_access, reference_value
 from onprem_artifacts import verified_manifest
 from onprem_hosts import verify_all_hosts
-from onprem_state import FoundationState, foundation_state
+from onprem_state import FoundationState, canonical_binding_dump, foundation_state
 from onprem_storage_artifacts import (
     ROOK_CHART_ARCHIVE,
     STORAGE_CONFIGURATION_FILE,
@@ -61,7 +61,7 @@ def _storage_settings_and_bindings(inputs: Path) -> tuple[RootConfig, OnpremSett
     settings = OnpremSettings.model_validate(config.settings)
     if settings.foundation is None or settings.storage is None:
         raise DeploymentInputError("storage installation requires explicit foundation and storage settings")
-    full_dump = config.model_dump(mode="json")
+    full_dump = canonical_binding_dump(config.model_dump(mode="json"))
     binding = hashlib.sha256(json.dumps(full_dump, sort_keys=True).encode()).hexdigest()
     predecessor_candidates: list[JsonObject] = []
     for rec_ref in (full_dump["secrets"]["recovery_material"], "prompt"):

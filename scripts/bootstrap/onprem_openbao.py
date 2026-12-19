@@ -66,6 +66,7 @@ from onprem_state import (
     FoundationState,
     OpenbaoCustodyState,
     _private,
+    canonical_binding_dump,
     foundation_state,
     read_private_bytes,
     write_private_bytes,
@@ -1275,7 +1276,7 @@ def _dedicated_openbao_settings(
     settings = OnpremSettings.model_validate(config.settings)
     if settings.foundation is None or settings.openbao is None:
         raise DeploymentInputError("OpenBao bootstrap requires explicit foundation and OpenBao settings")
-    dumped = config.model_dump(mode="json")
+    dumped = canonical_binding_dump(config.model_dump(mode="json"))
     binding = hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
 
     predecessors: list[str] = []

@@ -523,12 +523,29 @@ def render_rabbitmq_topology(settings: RabbitmqSettings) -> dict[str, object]:
     }
 
 
+def render_redis_acl(redis_password: str) -> str:
+    """Render a least-privilege password-only Redis ACL file compatible with ``config/_redis.py``.
+
+    Restricts ``default`` to the commands, key prefixes, and Pub/Sub channels used by
+    Django Channels (DB 0), ``launch_rate_limit`` (DB 1), and the P06 isolation probe.
+    """
+    return (
+        f"user default on >{redis_password} "
+        "~asgi:* ~*mc-launch-rl* ~bigrae-p06-isolation-probe "
+        "&asgi:* "
+        "-@all +@read +@write +@pubsub +@scripting +@connection +@fast "
+        "-@dangerous -@admin -acl -scan -keys -config -debug -shutdown -module "
+        "-slaveof -replicaof -save -bgsave -bgrewriteaof -migrate -restore -flushall -flushdb\n"
+    )
+
+
 def render_redis_conf(settings: RedisSettings) -> str:
     """Render authenticated TLS Redis config compatible with ``config/_redis.py``.
 
-    Uses password-only auth (no ACL username that password-only clients cannot send),
-    TLS without mandatory client certificates, logical databases 0 (Channels) and
-    1 (admission cache), explicit ``maxmemory``, ``maxclients``, and eviction policy.
+    Uses password-only auth backed by ``/etc/redis/auth/users.acl`` (no separate ACL
+    username that password-only clients cannot send), TLS without mandatory client
+    certificates, logical databases 0 (Channels) and 1 (admission cache), explicit
+    ``maxmemory``, ``maxclients``, and eviction policy.
     """
     maxmem_bytes = settings.max_memory_mib * 1024 * 1024
     lines = [
@@ -541,6 +558,7 @@ def render_redis_conf(settings: RedisSettings) -> str:
         "tls-auth-clients no",
         'tls-protocols "TLSv1.2 TLSv1.3"',
         "protected-mode yes",
+        "aclfile /etc/redis/auth/users.acl",
         "databases 2",
         f"maxmemory {maxmem_bytes}",
         f"maxmemory-policy {settings.eviction_policy}",

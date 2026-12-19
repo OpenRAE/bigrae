@@ -30,11 +30,17 @@ from onprem_messaging_config import (  # noqa: E402
     render_rabbitmq_enabled_plugins,
     render_rabbitmq_inter_node_tls_config,
     render_rabbitmq_topology,
+    render_redis_acl,
     render_redis_conf,
 )
 from onprem_messaging_probes import assert_no_secret_leak  # noqa: E402
 from onprem_policy import DUTIES  # noqa: E402
-from onprem_state import MessagingCustodyState, foundation_state, write_private_bytes  # noqa: E402
+from onprem_state import (  # noqa: E402
+    MessagingCustodyState,
+    canonical_binding_dump,
+    foundation_state,
+    write_private_bytes,
+)
 
 
 def _messaging_settings() -> MessagingSettings:
@@ -79,9 +85,11 @@ def _messaging_settings() -> MessagingSettings:
     )
 
 
-def _seed_completed_prerequisites(state_dir: Path, binding: str) -> str:
-    """Create valid completed P02 contracts, P03 storage custody, and P04 OpenBao state."""
+def _seed_completed_prerequisites(state_dir: Path, binding: str, platform_hosts: list[dict[str, object]]) -> str:
+    """Create valid completed P02 contracts, P03 storage custody/contracts, and P04 OpenBao state."""
     from onprem_contract_custody import ContractCustody
+    from onprem_storage_custody import StorageContractCustody, StorageCustody
+    from onprem_storage_policy import STEADY_STORAGE_DUTIES, STORAGE_DUTIES
 
     with foundation_state(state_dir, binding=binding) as state:
         installation_id = state.installation_id
@@ -96,18 +104,43 @@ def _seed_completed_prerequisites(state_dir: Path, binding: str) -> str:
             contracts.retain(duty, [{"component": duty, "namespace": ns, "controller": controller, "spec": spec}])
         contracts.finish()
         state.checkpoint("ready")
-        write_private_bytes(
-            state_dir / "storage-custody.json",
-            json.dumps(
-                {
-                    "schema": "bigrae.storage-custody.v1",
-                    "installation_id": installation_id,
-                    "disks_confirmed": True,
-                    "hosts": {"node-0": {"fsid": "00000000-0000-4000-8000-000000000001"}},
-                },
-                sort_keys=True,
-            ).encode(),
-        )
+
+        storage = StorageCustody(state)
+        storage.confirm_disks()
+        storage.record_cluster("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        for idx, host in enumerate(platform_hosts):
+            storage.record_disk(
+                str(host["name"]),
+                hardware_id=str(host["hardware_id"]),
+                data_disk_serial=str(host["data_disk_serial"]),
+                luks_uuid=f"11111111-2222-3333-4444-55555555555{idx}",
+                osd_id=idx,
+                osd_fsid=f"99999999-8888-7777-6666-55555555555{idx}",
+            )
+        storage_contracts = StorageContractCustody(state)
+        for component in sorted(STEADY_STORAGE_DUTIES):
+            ns, account, controller = STORAGE_DUTIES[component]
+            storage_contracts.retain(
+                component,
+                [
+                    {
+                        "component": component,
+                        "namespace": ns,
+                        "controller": controller,
+                        "spec": {
+                            "serviceAccountName": account,
+                            "containers": [
+                                {
+                                    "name": component,
+                                    "image": f"registry.example.invalid/{component}@sha256:" + "b" * 64,
+                                }
+                            ],
+                        },
+                    }
+                ],
+            )
+        storage_contracts.finish()
+
         write_private_bytes(
             state_dir / "openbao-state.json",
             json.dumps(
@@ -254,8 +287,9 @@ def test_credentials_persisted_once_and_missing_or_replaced_refused(tmp_path: Pa
         with pytest.raises(DeploymentInputError, match="do not match committed state digests"):
             load_or_create_credentials(state, settings, custody)
 
-        # Deleting metadata file after commitment must fail closed.
+        # Deleting metadata file after commitment must fail closed even after another subsystem advances stage.
         custody.path.unlink()
+        state.checkpoint("ready")
         with pytest.raises(DeploymentInputError, match="metadata is missing after credential commitment"):
             MessagingCustodyState.load(state)
 
@@ -290,8 +324,15 @@ def test_rabbitmq_and_redis_configs_enforce_tls_and_no_known_accounts() -> None:
     assert "databases 2" in redis_conf
     assert "maxmemory-policy noeviction" in redis_conf
     assert "appendonly yes" in redis_conf
+    assert "aclfile /etc/redis/auth/users.acl" in redis_conf
     for blocked in ("ACL", "SHUTDOWN", "MODULE", "CONFIG", "FLUSHALL", "REPLICAOF"):
         assert f'rename-command {blocked} ""' in redis_conf
+    acl = render_redis_acl("synthetic-uri-safe-redis-password-1234")
+    assert "user default on >synthetic-uri-safe-redis-password-1234" in acl
+    assert "~asgi:*" in acl
+    assert "~*mc-launch-rl*" in acl
+    assert "&asgi:*" in acl
+    assert "-@dangerous -@admin -acl -scan -keys" in acl
 
 
 def test_rabbitmq_definitions_seed_separate_escaped_principals_and_probe_queue(tmp_path: Path) -> None:
@@ -382,25 +423,121 @@ def test_run_messaging_requires_completed_prerequisites_and_apply_callback(
         )
 
     state_dir = tmp_path / "state"
-    _seed_completed_prerequisites(state_dir, predecessors[0])
+    raw_inputs = yaml.safe_load((inputs_dir / "bigrae.yaml").read_text())
+    platform_hosts = raw_inputs["settings"]["inventory"]["platform_hosts"]
+    _seed_completed_prerequisites(state_dir, predecessors[0], platform_hosts)
 
-    # Without apply callback, run_messaging must refuse to report success.
-    with pytest.raises(DeploymentInputError, match="services were not installed"):
+    from onprem_storage_custody import StorageContractCustody, StorageCustody
+
+    with foundation_state(state_dir, binding=predecessors[0]) as before_state:
+        old_storage_digest = str(StorageCustody(before_state).value["storage_contracts_sha256"])
+
+    # Without probe_transport when apply_manifests is injected, run_messaging must refuse completion.
+    with pytest.raises(DeploymentInputError, match="verification transport is required"):
         run_messaging(
             MessagingRunOptions(inputs=inputs_dir, release=release_dir, state=state_dir),
             manifest_verifier=lambda src, wd, st: manifest,  # type: ignore[return-value]
+            apply_manifests=lambda manifests, staged, creds: None,
+        )
+
+    # Retained P03 storage contracts and predecessor digest remain readable after transition.
+    _, _, active_binding, _ = compute_messaging_bindings(inputs_dir)
+    with foundation_state(state_dir, binding=active_binding) as reopened:
+        sc = StorageContractCustody(reopened)
+        assert sc.value["complete"] is True
+        assert sc.read(old_storage_digest, allow_retained_predecessor=True)["complete"] is True
+
+    # Build a probe transport bound to the persisted winning credentials.
+    from onprem_messaging_probes import MessagingProbeTransport
+    from onprem_state import MessagingCustodyState as _MCS
+
+    class _HealthyTransport(MessagingProbeTransport):
+        def __init__(self, probe_pw: str, redis_pw: str) -> None:
+            self.probe_pw = probe_pw
+            self.redis_pw = redis_pw
+            self.queues: dict[tuple[str, str], list[bytes]] = {("bigrae", "provision.launch.p06-probe"): []}
+            self.redis_dbs: dict[int, dict[str, str]] = {0: {}, 1: {}}
+            self.fail_redis = False
+
+        def get_queue_info(self, vhost: str, queue: str) -> dict[str, object]:
+            if queue.endswith(".dlq"):
+                return {
+                    "durable": True,
+                    "type": "quorum",
+                    "members": ["r@0", "r@1", "r@2"],
+                    "arguments": {
+                        "x-overflow": "reject-publish",
+                        "x-max-length": 5000,
+                        "x-max-length-bytes": 52428800,
+                    },
+                }
+            return {
+                "durable": True,
+                "type": "quorum",
+                "members": ["r@0", "r@1", "r@2"],
+                "arguments": {
+                    "x-overflow": "reject-publish",
+                    "x-dead-letter-exchange": "provision.dlx",
+                    "x-dead-letter-routing-key": "provision.launch.dlq",
+                    "x-max-length": 10000,
+                    "x-max-length-bytes": 104857600,
+                    "x-delivery-limit": 5,
+                },
+            }
+
+        def publish_confirmed(
+            self, vhost: str, exchange: str, routing_key: str, payload: bytes, *, mandatory: bool = True
+        ) -> tuple[bool, bool]:
+            if (vhost, routing_key) not in self.queues:
+                return (True, False) if mandatory else (True, True)
+            self.queues[(vhost, routing_key)].append(payload)
+            return (True, True)
+
+        def consume_one(self, vhost: str, queue: str, *, ack: bool) -> bytes | None:
+            items = self.queues.get((vhost, queue), [])
+            return items.pop(0) if items and ack else (items[0] if items else None)
+
+        def auth_check_rabbitmq(self, user: str, password: str, vhost: str) -> bool:
+            return user == "bigrae-probe" and password == self.probe_pw and vhost == "bigrae"
+
+        def redis_ping(self, db: int, *, password: str, use_tls: bool) -> bool:
+            return (not self.fail_redis) and use_tls and password == self.redis_pw and db in (0, 1)
+
+        def redis_set(self, db: int, key: str, value: str, *, password: str) -> bool:
+            if password != self.redis_pw:
+                return False
+            self.redis_dbs[db][key] = value
+            return True
+
+        def redis_get(self, db: int, key: str, *, password: str) -> str | None:
+            return self.redis_dbs[db].get(key) if password == self.redis_pw else None
+
+    creds_data = json.loads((state_dir / CREDENTIALS_FILENAME).read_text())
+    failing = _HealthyTransport(creds_data["rabbitmq_probe_password"], creds_data["redis_password"])
+    failing.fail_redis = True
+    with pytest.raises(DeploymentInputError, match="verification probes failed"):
+        run_messaging(
+            MessagingRunOptions(inputs=inputs_dir, release=release_dir, state=state_dir),
+            manifest_verifier=lambda src, wd, st: manifest,  # type: ignore[return-value]
+            apply_manifests=lambda manifests, staged, creds: None,
+            probe_transport=failing,
         )
 
     applied: list[int] = []
+    healthy = _HealthyTransport(creds_data["rabbitmq_probe_password"], creds_data["redis_password"])
     result = run_messaging(
         MessagingRunOptions(inputs=inputs_dir, release=release_dir, state=state_dir),
         manifest_verifier=lambda src, wd, st: manifest,  # type: ignore[return-value]
         apply_manifests=lambda manifests, staged, creds: applied.append(len(manifests)),
+        probe_transport=healthy,
     )
     assert result["status"] == "ok"
-    assert result["stage"] == "messaging-applied"
+    assert result["stage"] == "messaging-ready"
+    assert all(result["verified_probes"].values())
     assert len(result["rabbitmq_nodes"]) == 3
     assert applied == [result["manifest_count"]]
+    with foundation_state(state_dir, binding=active_binding) as final_state:
+        assert _MCS.load(final_state).value["verified_probes"] == result["verified_probes"]
 
     # Non-OCI origin must be rejected instead of falling back to an unqualified image name.
     bad_data = manifest.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -412,3 +549,53 @@ def test_run_messaging_requires_completed_prerequisites_and_apply_callback(
             manifest_verifier=lambda src, wd, st: bad_manifest,  # type: ignore[return-value]
             apply_manifests=lambda manifests, staged, creds: None,
         )
+
+
+def test_canonical_binding_dump_preserves_pre_messaging_hash() -> None:
+    pre_change = {"backend": "onprem", "settings": {"foundation": {"mtu": 1500}}}
+    with_null = {"backend": "onprem", "settings": {"foundation": {"mtu": 1500}, "messaging": None}}
+    assert canonical_binding_dump(with_null) == pre_change
+
+
+def test_interrupted_storage_rebind_recovers_on_retry_and_preserves_policy_continuity(tmp_path: Path) -> None:
+    from onprem_state import verify_messaging_prerequisites
+    from onprem_storage_custody import StorageContractCustody, StorageCustody
+    from onprem_storage_kube import _verify_predecessor_components
+
+    examples_dir = ROOT / "shifter/installation/examples"
+    raw = yaml.safe_load((examples_dir / "onprem.yaml").read_text())
+    platform_hosts = raw["settings"]["inventory"]["platform_hosts"]
+    old_binding = "1" * 64
+    new_binding = "2" * 64
+    state_dir = tmp_path / "state"
+    _seed_completed_prerequisites(state_dir, old_binding, platform_hosts)
+
+    # Simulate interruption right after journal.json committed new_binding, before storage-custody.json updated.
+    with foundation_state(state_dir, binding=old_binding) as state:
+        old_storage_digest = str(StorageCustody(state).value["storage_contracts_sha256"])
+        new_storage_sha = StorageContractCustody(state).prepare_binding_transition(new_binding)
+        write_private_bytes(
+            state_dir / "storage-rebind-pending.json",
+            json.dumps(
+                {
+                    "schema": "bigrae.storage-rebind-pending.v1",
+                    "installation_id": state.installation_id,
+                    "new_binding": new_binding,
+                    "new_storage_sha": new_storage_sha,
+                },
+                sort_keys=True,
+            ).encode(),
+        )
+        from onprem_contract_custody import ContractCustody
+
+        new_foundation_sha = ContractCustody(state).authorize_binding_transition(new_binding)
+        state.checkpoint("messaging-bound", contracts_sha256=new_foundation_sha, binding=new_binding)
+
+    # Retrying with new_binding must automatically commit the pending storage pointer and clear the intent file.
+    with foundation_state(state_dir, binding=new_binding) as retry_state:
+        verify_messaging_prerequisites(retry_state, expected_hosts=[str(h["name"]) for h in platform_hosts])
+        assert not (state_dir / "storage-rebind-pending.json").exists()
+        sc = StorageContractCustody(retry_state)
+        assert sc.storage.value["storage_contracts_sha256"] == new_storage_sha
+        previous = sc.read(old_storage_digest, allow_retained_predecessor=True)
+        _verify_predecessor_components(previous, sc, old_storage_digest, new_storage_sha)

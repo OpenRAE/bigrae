@@ -229,7 +229,7 @@ class StorageContractCustody:
             }
         )
 
-    def read(self, digest: str) -> JsonObject:
+    def read(self, digest: str, *, allow_retained_predecessor: bool = False) -> JsonObject:
         """Read and verify one content-addressed storage contract set."""
         from onprem_storage_policy import STEADY_STORAGE_DUTIES, STORAGE_DUTIES, validate_storage_profile
 
@@ -240,11 +240,27 @@ class StorageContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
+            expected_binding = (
+                value.get("binding")
+                if allow_retained_predecessor and isinstance(value, dict)
+                else self.state.value["binding"]
+            )
             if not _valid_storage_contract_doc(
                 value,
-                expected_binding=self.state.value["binding"],
+                expected_binding=str(expected_binding),
                 allowed_duties=set(STORAGE_DUTIES),
                 steady_duties=STEADY_STORAGE_DUTIES,
+            ):
+                raise ValueError
+            if (
+                allow_retained_predecessor
+                and value["binding"] != self.state.value["binding"]
+                and (
+                    not hasattr(self, "value")
+                    or self.value.get("complete") is not True
+                    or value["complete"] is not True
+                    or value["components"] != self.value.get("components")
+                )
             ):
                 raise ValueError
             for component, profiles in value["components"].items():
@@ -323,6 +339,39 @@ class StorageContractCustody:
             raise DeploymentInputError("storage component contract set is incomplete")
         if not self.value["complete"]:
             self._commit({**self.value, "complete": True})
+
+    def prepare_binding_transition(self, new_binding: str) -> str:
+        """Write the re-bound immutable P03 storage contract file without mutating custody pointers."""
+        from onprem_storage_policy import STEADY_STORAGE_DUTIES
+
+        if not self.value["complete"] or not set(STEADY_STORAGE_DUTIES).issubset(self.value["components"]):
+            raise DeploymentInputError("storage contracts must be complete before extending the binding")
+        transitioned = {**copy.deepcopy(self.value), "binding": new_binding}
+        encoded = json.dumps(transitioned, sort_keys=True).encode()
+        digest = hashlib.sha256(encoded).hexdigest()
+        path = self.directory / (digest + ".json")
+        if path.exists() or path.is_symlink():
+            if read_private_bytes(path) != encoded:
+                raise DeploymentInputError("storage contract content address was changed")
+        else:
+            _write(path, transitioned)
+        return digest
+
+    def commit_binding_transition(self, new_binding: str, digest: str) -> None:
+        """Point storage-custody.json at the already-staged contract file after journal commit."""
+        if self.state.value["binding"] != new_binding:
+            raise DeploymentInputError("journal must commit the new binding before updating storage custody")
+        value = self.read(digest)
+        updated_storage = {**self.storage.value, "binding": new_binding, "storage_contracts_sha256": digest}
+        _write(self.storage.path, updated_storage)
+        self.storage.value = updated_storage
+        self.value = value
+
+    def authorize_binding_transition(self, new_binding: str) -> str:
+        """Prepare and commit an authorized P03 storage contract binding transition."""
+        digest = self.prepare_binding_transition(new_binding)
+        self.commit_binding_transition(new_binding, digest)
+        return digest
 
     def _commit(self, value: JsonObject) -> None:
         """Write content-addressed contract JSON and update the pointer in storage custody."""

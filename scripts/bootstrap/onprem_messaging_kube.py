@@ -17,10 +17,13 @@ from onprem_messaging_config import (
     REDIS_GID,
     REDIS_TLS_PORT,
     REDIS_UID,
+    MessagingCredentials,
     render_rabbitmq_conf,
+    render_rabbitmq_definitions,
     render_rabbitmq_enabled_plugins,
     render_rabbitmq_inter_node_tls_config,
     render_rabbitmq_topology,
+    render_redis_acl,
     render_redis_conf,
 )
 from onprem_types import JsonObject
@@ -478,6 +481,66 @@ def render_redis_manifests(
             "kind": "StatefulSet",
             "metadata": {"name": REDIS_APP, "namespace": ns, "labels": labels},
             "spec": statefulset_spec,
+        },
+    ]
+
+
+def render_messaging_secrets(
+    settings: MessagingSettings,
+    creds: MessagingCredentials,
+    *,
+    ca_pem: str,
+    rabbitmq_cert_pem: str,
+    rabbitmq_key_pem: str,
+    redis_cert_pem: str,
+    redis_key_pem: str,
+) -> list[JsonObject]:
+    """Render in-memory Kubernetes Secrets for RabbitMQ/Redis credentials, definitions, ACLs, and TLS."""
+    rmq_ns = settings.rabbitmq.namespace
+    redis_ns = settings.redis.namespace
+    definitions_json = json.dumps(render_rabbitmq_definitions(settings.rabbitmq, creds), sort_keys=True) + "\n"
+    return [
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": RABBITMQ_SECRET, "namespace": rmq_ns},
+            "type": "Opaque",
+            "stringData": {
+                "erlang-cookie": creds.erlang_cookie,
+                "definitions.json": definitions_json,
+            },
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": RABBITMQ_TLS_SECRET, "namespace": rmq_ns},
+            "type": "Opaque",
+            "stringData": {
+                "ca.crt": ca_pem,
+                "tls.crt": rabbitmq_cert_pem,
+                "tls.key": rabbitmq_key_pem,
+            },
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": REDIS_SECRET, "namespace": redis_ns},
+            "type": "Opaque",
+            "stringData": {
+                "auth.conf": f"requirepass {creds.redis_password}\n",
+                "users.acl": render_redis_acl(creds.redis_password),
+            },
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": REDIS_TLS_SECRET, "namespace": redis_ns},
+            "type": "Opaque",
+            "stringData": {
+                "ca.crt": ca_pem,
+                "tls.crt": redis_cert_pem,
+                "tls.key": redis_key_pem,
+            },
         },
     ]
 
