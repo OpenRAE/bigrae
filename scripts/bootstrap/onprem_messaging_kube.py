@@ -29,15 +29,15 @@ RABBITMQ_APP = "bigrae-rabbitmq"
 RABBITMQ_SA = "rabbitmq"
 RABBITMQ_PEER_SERVICE = "rabbitmq-nodes"
 RABBITMQ_CLIENT_SERVICE = "rabbitmq"
-RABBITMQ_TLS_SECRET = "rabbitmq-tls"  # noqa: S105
-RABBITMQ_SECRET = "rabbitmq-credentials"  # noqa: S105
+RABBITMQ_TLS_SECRET = "rabbitmq-tls"  # noqa: S105  # nosec B105
+RABBITMQ_SECRET = "rabbitmq-credentials"  # noqa: S105  # nosec B105
 RABBITMQ_CONFIGMAP = "rabbitmq-config"
 
 REDIS_APP = "bigrae-redis"
 REDIS_SA = "redis"
 REDIS_SERVICE = "redis"
-REDIS_TLS_SECRET = "redis-tls"  # noqa: S105
-REDIS_SECRET = "redis-credentials"  # noqa: S105
+REDIS_TLS_SECRET = "redis-tls"  # noqa: S105  # nosec B105
+REDIS_SECRET = "redis-credentials"  # noqa: S105  # nosec B105
 REDIS_CONFIGMAP = "redis-config"
 
 

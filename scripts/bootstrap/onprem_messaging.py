@@ -100,7 +100,8 @@ def run_messaging(
     """Validate release/custody, render restricted manifests, and record value-free state."""
     _, settings, binding, predecessors = compute_messaging_bindings(options.inputs)
     messaging = settings.messaging
-    assert messaging is not None  # validated by compute_messaging_bindings
+    if messaging is None:
+        raise DeploymentInputError("messaging settings are required")
 
     with tempfile.TemporaryDirectory(prefix="bigrae-messaging-") as tmp:
         workdir = private_workdir(Path(tmp))

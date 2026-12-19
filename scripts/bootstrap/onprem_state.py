@@ -339,8 +339,8 @@ class MessagingCustodyState:
                 "installation_id": state.installation_id,
                 "rabbitmq_node_names": [],
                 "erlang_cookie_sha256": None,
-                "rabbitmq_admin_secret_sha256": None,
-                "redis_password_sha256": None,
+                "rabbitmq_admin_secret_sha256": None,  # nosec B105
+                "redis_password_sha256": None,  # nosec B105
                 "credential_set_sha256": None,
                 "rabbitmq_tls_serial": None,
                 "rabbitmq_previous_tls_serial": None,

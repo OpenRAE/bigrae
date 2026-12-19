@@ -151,7 +151,7 @@ def verify_redis_isolation_and_auth(transport: MessagingProbeTransport, *, passw
     """Verify TLS auth, plaintext refusal, wrong-password denial, and true DB 0 / DB 1 separation."""
     auth_ok = (
         (not transport.redis_ping(0, password=password, use_tls=False))
-        and (not transport.redis_ping(0, password="invalid-redis-password", use_tls=True))  # noqa: S106
+        and (not transport.redis_ping(0, password="invalid-redis-password", use_tls=True))  # noqa: S106  # nosec B106
         and transport.redis_ping(0, password=password, use_tls=True)
         and transport.redis_ping(1, password=password, use_tls=True)
     )
