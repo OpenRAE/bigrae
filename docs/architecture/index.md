@@ -74,6 +74,10 @@ defines P06 broker durability, Redis compatibility, credential custody, and cros
 The [messaging services explanation](on-prem-messaging.md)
 defines the restricted RabbitMQ quorum-queue topology, authenticated TLS Redis, credential custody, and probe boundaries.
 
+The [RGW adapter preflight (#3100)](on-prem-rgw-preflight-3100.md)
+explains version checks, atomic writes, signed access and cleanup after competing writes in P08.
+The [RGW storage adapters](on-prem-rgw.md) explanation defines the shared `RGWObjectStorage` implementation, data flows, controls, and limits.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)
