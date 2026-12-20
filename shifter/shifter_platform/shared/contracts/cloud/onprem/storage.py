@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from io import RawIOBase
 from pathlib import Path, PurePosixPath
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Protocol
 from urllib.parse import urlsplit
 
 import boto3
@@ -255,7 +255,15 @@ def _validate_header_response(
     return content_range is not None, raw_resp_len is not None
 
 
-def _write_all(handle: BinaryIO | RawIOBase, chunk: bytes) -> None:
+class _WritableSink(Protocol):
+    """Minimal binary sink protocol accepted by bounded RGW downloads."""
+
+    def write(self, data: memoryview, /) -> int | None:
+        """Write bytes from ``data`` and return the number of bytes accepted."""
+        ...
+
+
+def _write_all(handle: _WritableSink, chunk: bytes) -> None:
     """Write every byte of ``chunk`` to ``handle``, handling short writes fail-closed."""
     view = memoryview(chunk)
     offset = 0
@@ -271,7 +279,7 @@ def _write_all(handle: BinaryIO | RawIOBase, chunk: bytes) -> None:
 
 def _copy_stream_to_handle(
     stream: BinaryIO,
-    handle: BinaryIO | RawIOBase,
+    handle: _WritableSink,
     max_bytes: int,
     declared_length: int | None,
 ) -> int:
