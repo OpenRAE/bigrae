@@ -8,9 +8,11 @@ import os
 import re
 import shlex
 import stat
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from installation.onprem_inventory import Host
 from installation.settings_onprem import ONPREM_REFERENCE_PATTERN, OnpremSettings
 
 from gcp_inputs import DeploymentInputError, write_private_file
@@ -110,44 +112,73 @@ class HostAccess:
         )
 
 
+_SAFE_SSH_ALIAS = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_SAFE_POSIX_USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+
+
+def _select_ssh_targets(
+    settings: OnpremSettings, hosts: Sequence[Host] | None, operator_user: str | None
+) -> tuple[Sequence[Host], str]:
+    """Resolve explicit or default platform SSH targets and validate alias and username safety."""
+    if hosts is None:
+        foundation = settings.foundation
+        assert foundation is not None
+        selected_hosts: Sequence[Host] = settings.inventory.platform_hosts
+        selected_user = operator_user if operator_user is not None else foundation.operator_user
+    else:
+        if operator_user is None:
+            raise DeploymentInputError("explicit host selection requires an explicit operator user")
+        selected_hosts, selected_user = hosts, operator_user
+    if not selected_hosts or _SAFE_POSIX_USER.fullmatch(selected_user) is None:
+        raise DeploymentInputError("SSH operator user or host selection is invalid")
+    if any(_SAFE_SSH_ALIAS.fullmatch(host.name) is None for host in selected_hosts):
+        raise DeploymentInputError("host name is not a safe SSH configuration alias")
+    return selected_hosts, selected_user
+
+
+def _verify_host_key(host: Host, runner: ProcessRunner) -> str:
+    """Scan one host's ed25519 key and return its known_hosts line only on exact fingerprint match."""
+    result = runner.run(
+        ["ssh-keyscan", "-T", "5", "-t", "ed25519", str(host.management_address)], sensitive=True, timeout=15
+    )
+    candidates = [line.split() for line in result.stdout.splitlines() if not line.startswith("#")]
+    if len(candidates) != 1 or len(candidates[0]) != 3 or candidates[0][1] != "ssh-ed25519":
+        raise DeploymentInputError("host has no unambiguous SSH identity")
+    address, kind, encoded = candidates[0]
+    try:
+        fingerprint = "SHA256:" + base64.b64encode(
+            hashlib.sha256(base64.b64decode(encoded, validate=True)).digest()
+        ).decode().rstrip("=")
+    except ValueError:
+        raise DeploymentInputError("host SSH identity is malformed") from None
+    if address != str(host.management_address) or fingerprint != host.ssh_host_key_sha256:
+        raise DeploymentInputError("host SSH identity does not match the admitted fingerprint")
+    return f"{address} {kind} {encoded}"
+
+
 def authenticated_access(
-    settings: OnpremSettings, root: Path, workdir: Path, key_reference: str, runner: ProcessRunner
+    settings: OnpremSettings,
+    root: Path,
+    workdir: Path,
+    key_reference: str,
+    runner: ProcessRunner,
+    *,
+    hosts: Sequence[Host] | None = None,
+    operator_user: str | None = None,
 ) -> dict[str, HostAccess]:
     """A scan supplies a candidate key; only its declared fingerprint grants trust."""
     if any(character in str(workdir) for character in ('"', "\\", "\n", "\r")):
         raise DeploymentInputError("operator custody path is unsafe for the fixed SSH configuration")
+    selected_hosts, selected_user = _select_ssh_targets(settings, hosts, operator_user)
     key = write_private_file(workdir / "operator-key", reference_value(key_reference, root))
-    known = []
-    hosts = []
-    foundation = settings.foundation
-    assert foundation is not None
-    for host in settings.inventory.platform_hosts:
-        result = runner.run(
-            ["ssh-keyscan", "-T", "5", "-t", "ed25519", str(host.management_address)],
-            sensitive=True,
-            timeout=15,
-        )
-        candidates = [line.split() for line in result.stdout.splitlines() if not line.startswith("#")]
-        if len(candidates) != 1 or len(candidates[0]) != 3 or candidates[0][1] != "ssh-ed25519":
-            raise DeploymentInputError("platform host has no unambiguous SSH identity")
-        address, kind, encoded = candidates[0]
-        try:
-            fingerprint = "SHA256:" + base64.b64encode(
-                hashlib.sha256(base64.b64decode(encoded, validate=True)).digest()
-            ).decode().rstrip("=")
-        except ValueError:
-            raise DeploymentInputError("platform SSH identity is malformed") from None
-        if address != str(host.management_address) or fingerprint != host.ssh_host_key_sha256:
-            raise DeploymentInputError("platform SSH identity does not match the admitted fingerprint")
-        known.append(f"{address} {kind} {encoded}")
-        hosts.append(host)
+    known = [_verify_host_key(host, runner) for host in selected_hosts]
     known_hosts = write_private_file(workdir / "known-hosts", "\n".join(known) + "\n")
     body = "\n".join(
-        f"Host {host.name}\n  HostName {host.management_address}\n  User {foundation.operator_user}\n" for host in hosts
+        f"Host {host.name}\n  HostName {host.management_address}\n  User {selected_user}\n" for host in selected_hosts
     )
     body += (
         "Host *\n  BatchMode yes\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  PasswordAuthentication no\n"
         f'  IdentityFile "{key}"\n  UserKnownHostsFile "{known_hosts}"\n  GlobalKnownHostsFile /dev/null\n'
     )
     config = write_private_file(workdir / "ssh-config", body)
-    return {host.name: HostAccess(runner, config, host.name) for host in hosts}
+    return {host.name: HostAccess(runner, config, host.name) for host in selected_hosts}

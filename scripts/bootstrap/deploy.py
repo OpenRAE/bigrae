@@ -37,7 +37,15 @@ from urllib import parse as urllib_parse  # noqa: E402
 from urllib import request as urllib_request  # noqa: E402
 
 _RELEASE_GATED_COMMANDS = frozenset(
-    {"gcp-deploy", "gcp-destroy", "gcp-install", "onprem-bootstrap", "onprem-openbao", "onprem-storage"}
+    {
+        "gcp-deploy",
+        "gcp-destroy",
+        "gcp-install",
+        "onprem-bootstrap",
+        "onprem-openbao",
+        "onprem-range",
+        "onprem-storage",
+    }
 )
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
 _PREIMPORT_UNSAFE_SUFFIXES = (

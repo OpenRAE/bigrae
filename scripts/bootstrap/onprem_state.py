@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -151,7 +152,12 @@ def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allo
 
     if (
         state.value["binding"] not in allowed_predecessors
-        or (state.stage != "ready" and not state.stage.startswith("openbao-"))
+        or (
+            state.stage != "ready"
+            and not state.stage.startswith("openbao-")
+            and not state.stage.startswith("range-")
+            and state.stage != "transitioned-range-binding"
+        )
         or state.value["contracts_sha256"] is None
     ):
         raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
@@ -278,11 +284,74 @@ def _transition_foundation_binding(state: FoundationState, new_binding: str) -> 
     state.checkpoint("transitioned-openbao-binding", contracts_sha256=new_contracts_sha, binding=new_binding)
 
 
+def canonical_config_binding(config: object) -> str:
+    """Compute a stable SHA-256 binding that omits unset P12 fields for pre-P12 compatibility."""
+    raw = config.model_dump(mode="json")  # type: ignore[attr-defined]
+    settings = dict(raw.get("settings", {}))
+    if settings.get("range_hosts") is None:
+        settings.pop("range_hosts", None)
+        inventory = dict(settings.get("inventory", {}))
+        cleaned_hosts = []
+        for host in inventory.get("range_hosts", []):
+            item = dict(host)
+            if item.get("range_transit_address") is None:
+                item.pop("range_transit_address", None)
+            if item.get("range_interface") is None:
+                item.pop("range_interface", None)
+            cleaned_hosts.append(item)
+        if cleaned_hosts:
+            inventory["range_hosts"] = cleaned_hosts
+            settings["inventory"] = inventory
+    raw["settings"] = settings
+    return hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
+
+
+def _record_authorized_storage_binding(state: FoundationState, new_binding: str) -> None:
+    """Record the retained Ceph binding authorization independently of later journal stages."""
+    storage_custody_path = state.path.parent / "storage-custody.json"
+    if not storage_custody_path.exists() or storage_custody_path.is_symlink():
+        return
+    storage_doc = json.loads(read_private_bytes(storage_custody_path, limit=131072))
+    storage_binding = storage_doc.get("binding")
+    if isinstance(storage_binding, str) and _HEX64.fullmatch(storage_binding) is not None:
+        _write(
+            state.path.parent / "authorized-storage-binding.json",
+            {
+                "schema": "bigrae.authorized-storage-binding.v1",
+                "installation_id": state.installation_id,
+                "storage_binding": storage_binding,
+                "foundation_binding": new_binding,
+            },
+        )
+
+
+def _transition_range_binding(state: FoundationState, new_binding: str) -> None:
+    """Authorize a narrow P01/P03/P04-to-P12 binding upgrade without mutating Ceph contract custody."""
+    from onprem_contract_custody import ContractCustody
+
+    if state.value["contracts_sha256"] is None:
+        raise DeploymentInputError("foundation contracts are missing; refusing range binding transition")
+    allowed = (
+        state.stage == "ready"
+        or state.stage.startswith("openbao-")
+        or state.stage.startswith("range-")
+        or state.stage == "transitioned-openbao-binding"
+        or state.stage == "transitioned-range-binding"
+    )
+    if not allowed:
+        raise DeploymentInputError("foundation bootstrap must reach ready before range-host binding transition")
+    custody = ContractCustody(state)
+    _record_authorized_storage_binding(state, new_binding)
+    new_contracts_sha = custody.authorize_binding_transition(new_binding)
+    state.checkpoint("transitioned-range-binding", contracts_sha256=new_contracts_sha, binding=new_binding)
+
+
 def _apply_journal_binding_transition(
     state: FoundationState,
     binding: str,
     storage_predecessors: set[str],
     openbao_predecessors: Sequence[str],
+    range_predecessors: Sequence[str] = (),
 ) -> None:
     """Rebind or transition an existing foundation journal when authorized by predecessor bindings."""
     current = state.value["binding"]
@@ -293,6 +362,9 @@ def _apply_journal_binding_transition(
         return
     if current in openbao_predecessors:
         _transition_foundation_binding(state, binding)
+        return
+    if current in range_predecessors:
+        _transition_range_binding(state, binding)
         return
     raise DeploymentInputError("foundation state belongs to different inventory or release inputs")
 
@@ -315,6 +387,7 @@ def foundation_state(
     binding: str,
     predecessor_binding: str | set[str] | frozenset[str] | None = None,
     allowed_predecessor_bindings: Sequence[str] = (),
+    allowed_range_predecessors: Sequence[str] = (),
 ) -> Iterator[FoundationState]:
     """Never unlink the lock inode or repair permissions on untrusted custody."""
     allowed_predecessors = _normalize_predecessor_bindings(predecessor_binding)
@@ -334,7 +407,13 @@ def foundation_state(
         path = root / "journal.json"
         if path.exists() or path.is_symlink():
             state = FoundationState(path, _read(path))
-            _apply_journal_binding_transition(state, binding, allowed_predecessors, allowed_predecessor_bindings)
+            _apply_journal_binding_transition(
+                state,
+                binding,
+                allowed_predecessors,
+                allowed_predecessor_bindings,
+                allowed_range_predecessors,
+            )
         else:
             if allowed_predecessors:
                 raise DeploymentInputError("storage installation requires an existing ready foundation journal")

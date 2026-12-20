@@ -207,6 +207,60 @@ class OpenbaoSettings(_ContractModel):
         return self
 
 
+_PVE_USER = r"^[a-z][a-z0-9._-]{1,31}@pve$"
+_PVE_ID = r"^[a-zA-Z][a-zA-Z0-9_-]{1,31}$"
+_ZFS_NAME = r"^[a-z][a-z0-9_-]{1,47}$"
+_SDN_ID = r"^[a-z][a-z0-9]{1,5}$"
+_RESERVED_PVE_USERS = frozenset({"root@pam", "root@pve"})
+
+
+class RangeSettings(_ContractModel):
+    """Typed P12 standalone Proxmox host, ZFS mirror, API identity, and slot bounds."""
+
+    operator_user: str = Field(pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
+    operator_cidrs: list[Network] = Field(min_length=1, max_length=16)
+    dns_servers: list[Address] = Field(min_length=1, max_length=4)
+    time_servers: list[Address] = Field(min_length=1, max_length=4)
+    mtu: int = Field(strict=True, ge=1280, le=9000)
+    zfs_pool_name: str = Field(pattern=_ZFS_NAME)
+    zfs_dataset_name: str = Field(pattern=_ZFS_NAME)
+    storage_id: str = Field(pattern=_PVE_ID)
+    template_storage_id: str = Field(pattern=_PVE_ID)
+    vm_pool_id: str = Field(pattern=_PVE_ID)
+    runtime_user: str = Field(pattern=_PVE_USER)
+    runtime_token_id: str = Field(pattern=_PVE_ID)
+    runtime_role_id: str = Field(pattern=_PVE_ID)
+    api_port: int = Field(default=8006, strict=True, ge=1, le=65535)
+    api_ca_bundle_ref: Reference
+    api_tls_cert_ref: Reference | None = None
+    api_tls_key_ref: Reference | None = None
+    zfs_unlock_key_ref: Reference
+    reserve_vcpu: PositiveCount
+    reserve_memory_gib: PositiveCount
+    reserve_storage_gib: PositiveCount
+    min_free_storage_gib: PositiveCount
+    zone_name: str = Field(pattern=r"^[a-z][a-z0-9]{1,7}$")
+    vnet_prefix: str = Field(pattern=_SDN_ID)
+
+    @model_validator(mode="after")
+    def bounded_range_settings(self) -> RangeSettings:
+        """Reject root operators/users, paired-ref mismatches, and reused storage or secret references."""
+        if self.operator_user == "root" or any(network.prefixlen < 8 for network in self.operator_cidrs):
+            raise ValueError("range hosts require a non-root operator and bounded management sources")
+        if self.runtime_user in _RESERVED_PVE_USERS:
+            raise ValueError("runtime Proxmox API user must not be root")
+        if (self.api_tls_cert_ref is None) != (self.api_tls_key_ref is None):
+            raise ValueError("API TLS certificate and private key references must be supplied together")
+        if self.storage_id == self.template_storage_id:
+            raise ValueError("guest storage_id and template_storage_id must differ")
+        secret_refs = [self.api_ca_bundle_ref, self.zfs_unlock_key_ref]
+        if self.api_tls_cert_ref is not None and self.api_tls_key_ref is not None:
+            secret_refs.extend((self.api_tls_cert_ref, self.api_tls_key_ref))
+        if len(set(secret_refs)) != len(secret_refs):
+            raise ValueError("range host CA, TLS, and ZFS unlock key references must be distinct")
+        return self
+
+
 class OnpremSettings(_ContractModel):
     """Closed operator inputs; no inline credentials or implicit trust bypass."""
 
@@ -218,6 +272,7 @@ class OnpremSettings(_ContractModel):
     foundation: FoundationSettings | None = None
     storage: StorageSettings | None = None
     openbao: OpenbaoSettings | None = None
+    range_hosts: RangeSettings | None = None
 
     @model_validator(mode="after")
     def management_membership(self) -> OnpremSettings:
@@ -234,6 +289,8 @@ class OnpremSettings(_ContractModel):
             self._storage_bindings()
         if self.openbao is not None:
             self._openbao_network_bindings()
+        if self.range_hosts is not None:
+            self._range_bindings()
         return self
 
     def _validate_platform_addresses(self, bindings: list[object]) -> None:
@@ -288,3 +345,43 @@ class OnpremSettings(_ContractModel):
         trusted = (self.network.management_cidr, self.network.platform_cidr)
         if any(not any(_usable(address, segment) for segment in trusted) for address in endpoints):
             raise ValueError("DNS and time endpoints must be usable trusted infrastructure addresses")
+
+    def _range_slot_capacity(self, range_cfg: RangeSettings, transit_addrs: list[object]) -> None:
+        """Verify aggregate network slots fit remaining transit pool and Proxmox 8-char VNet limits."""
+        occupied = sum(
+            1
+            for address in transit_addrs
+            if address is not None and self.network.range_pool_start <= address <= self.network.range_pool_end
+        )
+        pool_size = int(self.network.range_pool_end) - int(self.network.range_pool_start) + 1 - occupied
+        hosts = self.inventory.range_hosts
+        if sum(host.network_slot_limit for host in hosts) > pool_size:
+            raise ValueError("aggregate range network_slot_limit exceeds declared range transit pool")
+        if any(len(f"{range_cfg.vnet_prefix}{slot}") > 8 for host in hosts for slot in range(host.network_slot_limit)):
+            raise ValueError("generated Proxmox VNet names must be at most 8 characters")
+
+    def _range_bindings(self) -> None:
+        """Enforce exact mirror disks, safe aliases, transit bindings, and aggregate slot pool bounds."""
+        range_cfg = self.range_hosts
+        if range_cfg is None:
+            return
+        hosts = self.inventory.range_hosts
+        if any(len(host.data_disk_serials) != 2 for host in hosts):
+            raise ValueError("range hosts require an exact two-disk mirror pair")
+        if any(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", host.name) is None for host in hosts):
+            raise ValueError("range host names must be safe SSH and Ansible aliases")
+        transit_addrs = [host.range_transit_address for host in hosts]
+        if any(address is None for address in transit_addrs) or len(set(transit_addrs)) != len(transit_addrs):
+            raise ValueError("range hosts require distinct paired transit addresses and interfaces")
+        if any(
+            not _usable(address, self.network.range_transit_cidr) for address in transit_addrs if address is not None
+        ):
+            raise ValueError("range transit addresses must be usable range_transit_cidr addresses")
+        denied = (self.network.participant_cidr, self.network.pod_cidr, self.network.service_cidr)
+        if any(source.overlaps(segment) for source in range_cfg.operator_cidrs for segment in denied):
+            raise ValueError("range operator sources cannot overlap workload or participant segments")
+        endpoints = [*range_cfg.dns_servers, *range_cfg.time_servers]
+        trusted = (self.network.management_cidr, self.network.platform_cidr)
+        if any(not any(_usable(address, segment) for segment in trusted) for address in endpoints):
+            raise ValueError("range host DNS and time endpoints must be usable trusted infrastructure addresses")
+        self._range_slot_capacity(range_cfg, list(transit_addrs))
