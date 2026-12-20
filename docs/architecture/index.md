@@ -65,6 +65,10 @@ records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting 
 The [OpenBao and certificate explanation](on-prem-openbao-services.md)
 defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
 
+The [RGW adapter preflight (#3100)](on-prem-rgw-preflight-3100.md)
+explains version checks, atomic writes, signed access and cleanup after competing writes in P08.
+The [RGW storage adapters](on-prem-rgw.md) explanation defines the shared `RGWObjectStorage` implementation, data flows, controls, and limits.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)
