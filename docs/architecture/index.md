@@ -69,6 +69,10 @@ defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy,
 The [range-host bootstrap architecture](on-prem-range-hosts.md)
 describes the P12 Proxmox VE host admission, encrypted ZFS mirror, API confinement, and slot baseline implementation.
 
+The [RGW adapter preflight (#3100)](on-prem-rgw-preflight-3100.md)
+explains version checks, atomic writes, signed access and cleanup after competing writes in P08.
+The [RGW storage adapters](on-prem-rgw.md) explanation defines the shared `RGWObjectStorage` implementation, data flows, controls, and limits.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)

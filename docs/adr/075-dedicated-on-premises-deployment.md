@@ -127,6 +127,13 @@ OpenBao runs under `restricted` Pod Security on verified LUKS-backed local volum
 The [OpenBao preflight](../architecture/on-prem-openbao-preflight-3096.md) and [service explanation](../architecture/on-prem-openbao-services.md) define the boundaries and controls.
 Runtime backend capabilities and application projections remain closed for P10, P11, and P18.
 
+## P08 RGW storage adapters
+
+Issue #3100 adds one Django-free `RGWObjectStorage` implementation of `ObjectStorage` under `shared.contracts.cloud.onprem.storage`, re-exported by both the application and provisioner packages.
+It enforces explicit HTTPS endpoints, separate signing origin, verified TLS CA bundle, explicit credentials, exact bucket/operation/key scope bindings, version- and ETag-bound reads, non-retrying atomic `IfNoneMatch="*"` creation, value-free error classification, and credential redaction.
+Runtime backend capabilities remain closed for P10, P11, and P18.
+The [RGW preflight](../architecture/on-prem-rgw-preflight-3100.md) and [adapter explanation](../architecture/on-prem-rgw.md) define the boundaries and limits.
+
 ## P12 dedicated Proxmox range-host bootstrap
 
 Issue #3104 delivers standalone Proxmox VE host admission, encrypted two-disk ZFS mirror verification, privilege-separated API identities, approved KVM image staging, and preallocated Simple-zone network slots.
