@@ -111,25 +111,33 @@ def _validate_expected_identity(identity: dict[str, Any]) -> tuple[str, str, int
     return etag, version_id, content_length
 
 
+_INVALID_CONTENT_RANGE_MSG = "RGW ContentRange header is invalid"
+
+
+def _parse_range_bounds(byte_range: str, total_str: str) -> tuple[int, int, int]:
+    """Parse ``start-end`` and ``total`` numeric fields into ordered integers."""
+    if "-" not in byte_range or not total_str.isdigit():
+        raise CloudStorageError(_INVALID_CONTENT_RANGE_MSG)
+    start_str, end_str = byte_range.split("-", 1)
+    if not start_str.isdigit() or not end_str.isdigit():
+        raise CloudStorageError(_INVALID_CONTENT_RANGE_MSG)
+    start, end, total = int(start_str), int(end_str), int(total_str)
+    if start > end or end >= total:
+        raise CloudStorageError("RGW ContentRange header is inconsistent")
+    return start, end, total
+
+
 def _parse_content_range_total(header: object) -> tuple[int, int, int] | None:
     """Parse ``bytes start-end/total`` strictly; return None only when header is absent."""
     if header is None:
         return None
     if not isinstance(header, str) or not header.startswith("bytes "):
-        raise CloudStorageError("RGW ContentRange header is invalid")
+        raise CloudStorageError(_INVALID_CONTENT_RANGE_MSG)
     spec = header[6:].strip()
     if "/" not in spec:
-        raise CloudStorageError("RGW ContentRange header is invalid")
+        raise CloudStorageError(_INVALID_CONTENT_RANGE_MSG)
     byte_range, total_str = spec.split("/", 1)
-    if "-" not in byte_range or not total_str.isdigit():
-        raise CloudStorageError("RGW ContentRange header is invalid")
-    start_str, end_str = byte_range.split("-", 1)
-    if not start_str.isdigit() or not end_str.isdigit():
-        raise CloudStorageError("RGW ContentRange header is invalid")
-    start, end, total = int(start_str), int(end_str), int(total_str)
-    if start > end or end >= total:
-        raise CloudStorageError("RGW ContentRange header is inconsistent")
-    return start, end, total
+    return _parse_range_bounds(byte_range, total_str)
 
 
 def _validate_expires_in(expires_in: int) -> int:
@@ -139,6 +147,17 @@ def _validate_expires_in(expires_in: int) -> int:
     if not 1 <= expires_in <= _MAX_PRESIGNED_EXPIRES_SECONDS:
         raise ValueError(f"expires_in must be between 1 and {_MAX_PRESIGNED_EXPIRES_SECONDS}")
     return expires_in
+
+
+def _match_error_class(code: str, message: str, status: object) -> str:
+    """Map non-precondition S3/RGW error fields to a fixed value-free class label."""
+    checks = (
+        (code in _QUOTA_CODES or (status == 403 and "quota" in message), "quota_exceeded"),
+        (code in _NOT_FOUND_CODES or status == 404, "not_found"),
+        (code in _ACCESS_DENIED_CODES or status == 403, "access_denied"),
+        (code == "InvalidRange" or status == 416, "invalid_range"),
+    )
+    return next((label for predicate, label in checks if predicate), "storage_error")
 
 
 def _classify_client_error(error: ClientError, *, is_create_write: bool = False) -> tuple[str, bool]:
@@ -152,21 +171,16 @@ def _classify_client_error(error: ClientError, *, is_create_write: bool = False)
     details = error.response.get("Error") or {}
     metadata = error.response.get("ResponseMetadata") or {}
     code = str(details.get("Code") or "")
-    message = str(details.get("Message") or "").lower()
     status = metadata.get("HTTPStatusCode")
-    retry_attempts = int(metadata.get("RetryAttempts") or 0)
     if code == "PreconditionFailed" or status == 412:
-        if is_create_write and retry_attempts > 0:
-            return "ambiguous_precondition", False
-        return "precondition_failed", True
-    checks = (
-        (code in _QUOTA_CODES or (status == 403 and "quota" in message), "quota_exceeded"),
-        (code in _NOT_FOUND_CODES or status == 404, "not_found"),
-        (code in _ACCESS_DENIED_CODES or status == 403, "access_denied"),
-        (code == "InvalidRange" or status == 416, "invalid_range"),
-    )
-    matched = next((label for predicate, label in checks if predicate), "storage_error")
-    return matched, False
+        retry_attempts = int(metadata.get("RetryAttempts") or 0)
+        return (
+            ("ambiguous_precondition", False)
+            if is_create_write and retry_attempts > 0
+            else ("precondition_failed", True)
+        )
+    message = str(details.get("Message") or "").lower()
+    return _match_error_class(code, message, status), False
 
 
 def _raise_for_storage_error(
@@ -348,6 +362,42 @@ def _stream_bounded(
     return written
 
 
+def _validate_scope_keys(key_prefixes: tuple[str, ...], exact_keys: tuple[str, ...]) -> None:
+    """Validate immutable slash-delimited prefixes and exact object keys."""
+    if not isinstance(key_prefixes, tuple) or not isinstance(exact_keys, tuple):
+        raise ValueError("scope key_prefixes and exact_keys must be tuples")
+    if not key_prefixes and not exact_keys:
+        raise ValueError("scope requires at least one key prefix or exact key")
+    for prefix in key_prefixes:
+        _validate_key_shape(prefix, label="prefix")
+        if not prefix.endswith("/"):
+            raise ValueError("scope key_prefixes entries must end with '/'")
+    for exact_key in exact_keys:
+        _validate_key_shape(exact_key, label="exact_key")
+
+
+def _validate_signing_credentials(key_id: str | None, secret_key: str | None) -> None:
+    """Require optional signing credentials to be supplied as a non-empty pair."""
+    has_key = key_id is not None
+    has_secret = secret_key is not None
+    if has_key != has_secret:
+        raise ValueError("signing_access_key_id and signing_secret_access_key must be supplied together")
+    if has_key and (not key_id or not secret_key):
+        raise ValueError("signing credentials must be non-empty")
+
+
+def _validate_numeric_bounds(
+    max_copy_bytes: int, connect_timeout: float, read_timeout: float, max_attempts: int
+) -> None:
+    """Require positive transfer ceilings, timeouts, and retry counts."""
+    if isinstance(max_copy_bytes, bool) or max_copy_bytes <= 0:
+        raise ValueError("max_copy_bytes must be positive")
+    if connect_timeout <= 0 or read_timeout <= 0:
+        raise ValueError("timeouts must be positive")
+    if isinstance(max_attempts, bool) or max_attempts <= 0:
+        raise ValueError("max_attempts must be positive")
+
+
 @dataclass(frozen=True)
 class RGWScopeBinding:
     """Explicit bucket, operation, exact-key, and slash-delimited namespace boundary."""
@@ -360,22 +410,14 @@ class RGWScopeBinding:
     def __post_init__(self) -> None:
         if not isinstance(self.bucket, str) or not self.bucket.strip():
             raise ValueError("scope bucket must be non-empty")
-        if (
-            not isinstance(self.operations, frozenset)
-            or not self.operations
-            or not self.operations.issubset(ALL_RGW_OPERATIONS)
-        ):
+        valid_ops = (
+            isinstance(self.operations, frozenset)
+            and bool(self.operations)
+            and self.operations.issubset(ALL_RGW_OPERATIONS)
+        )
+        if not valid_ops:
             raise ValueError("scope operations must be a non-empty frozenset subset of ALL_RGW_OPERATIONS")
-        if not isinstance(self.key_prefixes, tuple) or not isinstance(self.exact_keys, tuple):
-            raise ValueError("scope key_prefixes and exact_keys must be tuples")
-        if not self.key_prefixes and not self.exact_keys:
-            raise ValueError("scope requires at least one key prefix or exact key")
-        for prefix in self.key_prefixes:
-            _validate_key_shape(prefix, label="prefix")
-            if not prefix.endswith("/"):
-                raise ValueError("scope key_prefixes entries must end with '/'")
-        for exact_key in self.exact_keys:
-            _validate_key_shape(exact_key, label="exact_key")
+        _validate_scope_keys(self.key_prefixes, self.exact_keys)
 
     def allows(self, bucket: str, operation: str, key: str) -> bool:
         """Return True iff this binding authorizes ``operation`` on ``bucket``/``key``."""
@@ -406,6 +448,7 @@ class RGWStorageConfig:
     read_timeout_seconds: float = _DEFAULT_READ_TIMEOUT
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS
     temp_dir: str | None = None
+    expected_bucket_owner: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -419,20 +462,15 @@ class RGWStorageConfig:
             raise ValueError("region must be non-empty")
         if not self.access_key_id or not self.secret_access_key:
             raise ValueError("explicit RGW credentials are required")
-        has_signing_key = self.signing_access_key_id is not None
-        has_signing_secret = self.signing_secret_access_key is not None
-        if has_signing_key != has_signing_secret:
-            raise ValueError("signing_access_key_id and signing_secret_access_key must be supplied together")
-        if has_signing_key and (not self.signing_access_key_id or not self.signing_secret_access_key):
-            raise ValueError("signing credentials must be non-empty")
+        _validate_signing_credentials(self.signing_access_key_id, self.signing_secret_access_key)
         if not self.scopes:
             raise ValueError("scopes must contain at least one RGWScopeBinding")
-        if isinstance(self.max_copy_bytes, bool) or self.max_copy_bytes <= 0:
-            raise ValueError("max_copy_bytes must be positive")
-        if self.connect_timeout_seconds <= 0 or self.read_timeout_seconds <= 0:
-            raise ValueError("timeouts must be positive")
-        if isinstance(self.max_attempts, bool) or self.max_attempts <= 0:
-            raise ValueError("max_attempts must be positive")
+        _validate_numeric_bounds(
+            self.max_copy_bytes,
+            self.connect_timeout_seconds,
+            self.read_timeout_seconds,
+            self.max_attempts,
+        )
         if not self.ca_bundle_path or not Path(self.ca_bundle_path).is_file():
             raise CloudStorageError("RGW CA bundle file is missing")
 
@@ -530,6 +568,27 @@ class RGWObjectStorage:
         if not any(scope.allows(bucket, operation, key) for scope in self._config.scopes):
             raise CloudStorageError("RGW operation is not permitted for this scope binding")
 
+    def _owner_kwargs(self) -> dict[str, str]:
+        """Return ``{"ExpectedBucketOwner": owner}`` when configured."""
+        return {"ExpectedBucketOwner": self._config.expected_bucket_owner} if self._config.expected_bucket_owner else {}
+
+    def _source_owner_kwargs(self) -> dict[str, str]:
+        """Return ``{"ExpectedSourceBucketOwner": owner}`` when configured."""
+        owner = self._config.expected_bucket_owner
+        return {"ExpectedSourceBucketOwner": owner} if owner else {}
+
+    def _resolve_identity(
+        self,
+        bucket: str,
+        key: str,
+        expected_identity: dict[str, Any] | None,
+    ) -> tuple[str, str, int]:
+        """Validate caller identity or resolve the exact current version via HEAD."""
+        if expected_identity is None:
+            resolved = self._head_object_version(bucket, key)
+            return resolved["etag"], resolved["version_id"], resolved["content_length"]
+        return _validate_expected_identity(expected_identity)
+
     def upload_file(
         self,
         file_obj: BinaryIO,
@@ -540,6 +599,7 @@ class RGWObjectStorage:
         """Upload a binary stream to ``bucket``/``key`` (supports non-seekable streams)."""
         self._authorize(bucket, "upload_file", key)
         extra_args = {"ContentType": content_type} if content_type else {}
+        extra_args.update(self._owner_kwargs())
         try:
             self._get_internal_client().upload_fileobj(file_obj, bucket, key, ExtraArgs=extra_args)
         except (ClientError, BotoCoreError) as exc:
@@ -550,7 +610,13 @@ class RGWObjectStorage:
         self._authorize(bucket, "upload_new_object", key)
         try:
             with open(source_path, "rb") as body:
-                self._get_no_retry_client().put_object(Bucket=bucket, Key=key, Body=body, IfNoneMatch="*")
+                self._get_no_retry_client().put_object(
+                    Bucket=bucket,
+                    Key=key,
+                    Body=body,
+                    IfNoneMatch="*",
+                    **self._owner_kwargs(),
+                )
         except (ClientError, BotoCoreError) as exc:
             _raise_for_storage_error("upload_new_object", exc, bucket, key, is_create_write=True)
         except OSError:
@@ -561,7 +627,7 @@ class RGWObjectStorage:
         """Delete ``bucket``/``key`` if present."""
         self._authorize(bucket, "delete_object", key)
         try:
-            self._get_internal_client().delete_object(Bucket=bucket, Key=key)
+            self._get_internal_client().delete_object(Bucket=bucket, Key=key, **self._owner_kwargs())
         except (ClientError, BotoCoreError) as exc:
             _raise_for_storage_error("delete_object", exc, bucket, key)
 
@@ -574,6 +640,8 @@ class RGWObjectStorage:
                 Bucket=bucket,
                 CopySource={"Bucket": bucket, "Key": src_key},
                 Key=dst_key,
+                **self._owner_kwargs(),
+                **self._source_owner_kwargs(),
             )
         except (ClientError, BotoCoreError) as exc:
             _raise_for_storage_error("copy_object", exc, bucket, dst_key)
@@ -610,7 +678,13 @@ class RGWObjectStorage:
                     expected_identity=complete_identity,
                 )
                 with open(staging_path, "rb") as body:
-                    self._get_no_retry_client().put_object(Bucket=bucket, Key=dst_key, Body=body, IfNoneMatch="*")
+                    self._get_no_retry_client().put_object(
+                        Bucket=bucket,
+                        Key=dst_key,
+                        Body=body,
+                        IfNoneMatch="*",
+                        **self._owner_kwargs(),
+                    )
         except (ClientError, BotoCoreError) as exc:
             _raise_for_storage_error("copy_object_conditional", exc, bucket, dst_key, is_create_write=True)
         except OSError:
@@ -619,7 +693,7 @@ class RGWObjectStorage:
 
     def _head_object_version(self, bucket: str, key: str, version_id: str | None = None) -> dict[str, Any]:
         """Head ``bucket``/``key`` (optionally pinned to ``version_id``) and return strict identity."""
-        kwargs: dict[str, Any] = {"Bucket": bucket, "Key": key}
+        kwargs: dict[str, Any] = {"Bucket": bucket, "Key": key, **self._owner_kwargs()}
         if version_id is not None:
             kwargs["VersionId"] = version_id
         try:
@@ -639,7 +713,7 @@ class RGWObjectStorage:
         """Return False only on definite object absence; raise on all other failures."""
         self._authorize(bucket, "object_exists", key)
         try:
-            self._get_internal_client().head_object(Bucket=bucket, Key=key)
+            self._get_internal_client().head_object(Bucket=bucket, Key=key, **self._owner_kwargs())
             return True
         except ClientError as exc:
             kind, _ = _classify_client_error(exc)
@@ -671,11 +745,7 @@ class RGWObjectStorage:
         if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
             raise ValueError("max_bytes must be positive")
         self._authorize(bucket, "read_object_header", key)
-        if expected_identity is None:
-            resolved = self._head_object_version(bucket, key)
-            etag, version_id, content_length = resolved["etag"], resolved["version_id"], resolved["content_length"]
-        else:
-            etag, version_id, content_length = _validate_expected_identity(expected_identity)
+        etag, version_id, content_length = self._resolve_identity(bucket, key, expected_identity)
         if content_length == 0:
             return self._verify_zero_length_object(bucket, key, etag, version_id)
         expected_prefix_len = min(max_bytes, content_length)
@@ -687,6 +757,7 @@ class RGWObjectStorage:
                 VersionId=version_id,
                 IfMatch=etag,
                 Range=f"bytes=0-{max_bytes - 1}",
+                **self._owner_kwargs(),
             )
             stream = response["Body"]
             _verify_response_identity(response, etag, version_id)
@@ -713,29 +784,25 @@ class RGWObjectStorage:
         expected_identity: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Download a version- and ETag-bound object after caller authorization."""
-        if expected_identity is None:
-            resolved = self._head_object_version(bucket, key)
-            etag, version_id, declared_length = resolved["etag"], resolved["version_id"], resolved["content_length"]
-        else:
-            etag, version_id, declared_length = _validate_expected_identity(expected_identity)
-        if declared_length is not None and declared_length > max_bytes:
+        etag, version_id, declared_length = self._resolve_identity(bucket, key, expected_identity)
+        if declared_length > max_bytes:
             raise CloudStorageError(f"RGW object exceeds max_bytes={max_bytes}")
-        stream: Any = None
+        stream: object = None
         try:
             response = self._get_internal_client().get_object(
                 Bucket=bucket,
                 Key=key,
                 VersionId=version_id,
                 IfMatch=etag,
+                **self._owner_kwargs(),
             )
             stream = response["Body"]
             actual_etag, actual_version = _verify_response_identity(response, etag, version_id)
             raw_response_length = response.get("ContentLength")
             response_length = None if raw_response_length is None else _validate_content_length(raw_response_length)
-            if declared_length is not None and response_length is not None and response_length != declared_length:
+            if response_length is not None and response_length != declared_length:
                 raise CloudStorageError("RGW response length does not match validated identity")
-            expected_total = declared_length if declared_length is not None else response_length
-            written = _stream_bounded(stream, dest_path, max_bytes, expected_total)
+            written = _stream_bounded(response["Body"], dest_path, max_bytes, declared_length)
             stream = None
         except (ClientError, BotoCoreError) as exc:
             _raise_for_storage_error("download_object", exc, bucket, key)
@@ -838,6 +905,7 @@ class RGWObjectStorage:
                 Bucket=bucket,
                 Key=key,
                 Tagging={"TagSet": [{"Key": k, "Value": v} for k, v in tags.items()]},
+                **self._owner_kwargs(),
             )
         except (ClientError, BotoCoreError) as exc:
             _raise_for_storage_error("tag_object", exc, bucket, key)

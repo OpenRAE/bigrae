@@ -458,6 +458,22 @@ class TestErrorClassificationAndRedaction:
         assert "sensitive-policy-reason" not in str(exc.value)
         assert exc.value.__cause__ is None
 
+    def test_expected_bucket_owner_binds_s3_calls_when_configured(self, tmp_path: Path) -> None:
+        client = MagicMock()
+        client.head_object.return_value = {"ContentLength": 4, "ETag": '"e1"', "VersionId": "v1"}
+        adapter = RGWObjectStorage(make_config(tmp_path, expected_bucket_owner="rgw-tenant-1"), client=client)
+
+        adapter.head_object("bucket-a", "obj")
+        adapter.delete_object("bucket-a", "obj")
+        adapter.copy_object("bucket-a", "src", "dst")
+        adapter.tag_object("bucket-a", "obj", {"k": "v"})
+
+        assert client.head_object.call_args.kwargs["ExpectedBucketOwner"] == "rgw-tenant-1"
+        assert client.delete_object.call_args.kwargs["ExpectedBucketOwner"] == "rgw-tenant-1"
+        assert client.copy_object.call_args.kwargs["ExpectedBucketOwner"] == "rgw-tenant-1"
+        assert client.copy_object.call_args.kwargs["ExpectedSourceBucketOwner"] == "rgw-tenant-1"
+        assert client.put_object_tagging.call_args.kwargs["ExpectedBucketOwner"] == "rgw-tenant-1"
+
     def test_suppresses_exception_chain_and_secrets_in_logs_and_errors(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
