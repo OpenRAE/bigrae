@@ -229,6 +229,28 @@ class StorageContractCustody:
             }
         )
 
+    def _authorized_pre_p12_binding(self, auth_path: Path, storage_binding: str, expected: str) -> bool:
+        """Return whether an operator-recorded pre-P12 storage binding marker matches."""
+        if not auth_path.exists() or auth_path.is_symlink():
+            return False
+        auth_doc = json.loads(read_private_bytes(auth_path, limit=4096))
+        return (
+            isinstance(auth_doc, dict)
+            and auth_doc.get("schema") == "bigrae.authorized-storage-binding.v1"
+            and auth_doc.get("installation_id") == self.state.installation_id
+            and auth_doc.get("storage_binding") == storage_binding
+            and auth_doc.get("foundation_binding") == expected
+        )
+
+    def _expected_contract_binding(self, doc_binding: object) -> str:
+        """Return the active foundation binding, or the authorized pre-P12 storage binding."""
+        expected = self.state.value["binding"]
+        storage_binding = self.storage.value.get("binding")
+        if doc_binding == expected or not isinstance(storage_binding, str) or doc_binding != storage_binding:
+            return expected
+        auth_path = self.state.path.parent / "authorized-storage-binding.json"
+        return storage_binding if self._authorized_pre_p12_binding(auth_path, storage_binding, expected) else expected
+
     def read(self, digest: str) -> JsonObject:
         """Read and verify one content-addressed storage contract set."""
         from onprem_storage_policy import STEADY_STORAGE_DUTIES, STORAGE_DUTIES, validate_storage_profile
@@ -240,9 +262,10 @@ class StorageContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
+            expected = self._expected_contract_binding(value.get("binding"))
             if not _valid_storage_contract_doc(
                 value,
-                expected_binding=self.state.value["binding"],
+                expected_binding=expected,
                 allowed_duties=set(STORAGE_DUTIES),
                 steady_duties=STEADY_STORAGE_DUTIES,
             ):

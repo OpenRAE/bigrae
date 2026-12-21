@@ -19,9 +19,9 @@ ADR_INDEX_PATH = "docs/adr/index.yaml"
 ADR_ID_PATTERN = re.compile(r"ADR-(\d{3})")
 CONTRACT_HEADING = "Interface contract"
 _RECORD_GLOB = "[0-9][0-9][0-9]-*.md"
-_HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
+_HEADING = re.compile(r"^(#{1,6})[ \t](.*)")
 _RULE_ID = re.compile(r"ADR-\d{3}-R\d+")
-_FENCE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*(\S*)")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*(\S*)")
 
 
 @dataclass
@@ -92,7 +92,7 @@ class _RecordParser:
             return
         heading = _HEADING.match(line)
         if heading:
-            self._start_heading(len(heading.group(1)), heading.group(2))
+            self._start_heading(len(heading.group(1)), heading.group(2).lstrip(" \t").rstrip(" \t#"))
             return
         self._append_rule_line(line)
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -72,8 +71,10 @@ def _openbao_root_dict() -> dict[str, object]:
 
 
 def _binding_of(raw: dict[str, object]) -> str:
+    from onprem_state import canonical_config_binding
+
     config = validate_root_config_data(raw)
-    return hashlib.sha256(json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+    return canonical_config_binding(config)
 
 
 def _complete_p02_contracts(state) -> str:

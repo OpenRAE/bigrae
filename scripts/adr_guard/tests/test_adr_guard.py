@@ -4080,6 +4080,46 @@ class AdrRecordRegistryTests(unittest.TestCase):
             with self.subTest(label=label):
                 self._assert_rejected(self._violations(records={"001-record.md": record}), fragment)
 
+    def test_rule_heading_grammar(self) -> None:
+        accepted = {
+            "trailing hashes": "### ADR-001-R1 ##",
+            "trailing hash without a space": "### ADR-001-R1#",
+            "mixed trailing characters": "###\t ADR-001-R1 \t# #\t",
+        }
+        rejected = {
+            "no space": "###ADR-001-R1",
+            "level four": "#### ADR-001-R1",
+            "seven hashes": "####### ADR-001-R1",
+            "leading space": " ### ADR-001-R1",
+            "no-break space": "###\u00a0ADR-001-R1",
+        }
+        for label, heading in accepted.items():
+            with self.subTest(label=label):
+                record = RECORD_TEST_TEXT.replace("### ADR-001-R1", heading)
+                self.assertEqual(self._violations(records={"001-record.md": record}), [])
+        for label, heading in rejected.items():
+            with self.subTest(label=label):
+                record = RECORD_TEST_TEXT.replace("### ADR-001-R1", heading)
+                self._assert_rejected(self._violations(records={"001-record.md": record}), "missing rule heading")
+
+    def test_empty_and_long_headings_close_a_rule(self) -> None:
+        # The long line takes quadratic time with a backtracking heading pattern (#3152).
+        for label, heading in {"empty": "# ##", "long": "# " + "#" * 50_000 + "a"}.items():
+            with self.subTest(label=label):
+                record = f"# ADR-001: Title\n\n### ADR-001-R1\n\n{heading}\n\nText after the heading.\n"
+                self._assert_rejected(self._violations(records={"001-record.md": record}), "has no text")
+
+    def test_code_fence_indentation_hides_rule_headings(self) -> None:
+        for opening in ("```", "   ```text", "~~~~ text", "  ~~~"):
+            with self.subTest(opening=opening):
+                closing = opening.strip().split(" ")[0].removesuffix("text")
+                record = f"# ADR-001: Title\n\n{opening}\n### ADR-001-R1\n{closing}\n"
+                self._assert_rejected(self._violations(records={"001-record.md": record}), "missing rule heading")
+        for opening in ("    ```", "\t```", "``"):
+            with self.subTest(opening=opening):
+                record = f"# ADR-001: Title\n\n{opening}\n### ADR-001-R1\n\nRule text.\n"
+                self.assertEqual(self._violations(records={"001-record.md": record}), [])
+
     def test_record_contract_block_is_strict(self) -> None:
         heading_only = RECORD_TEST_TEXT + "\n## Interface contract\n\nNo block.\n"
         two_blocks = RECORD_TEST_TEXT + "\n## Interface contract\n\n```json\n{}\n```\n\n```json\n{}\n```\n"

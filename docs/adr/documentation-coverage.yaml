@@ -424,6 +424,23 @@
         "scripts/bootstrap/onprem/openbao.yaml",
         "scripts/bootstrap/onprem/roles/openbao_host/**"
       ]
+    },
+    {
+      "id": "dedicated-range-host-bootstrap",
+      "title": "Dedicated Proxmox range-host bootstrap",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/bootstrap-onprem-range-hosts.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-range-hosts.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_range*.py",
+        "scripts/bootstrap/onprem/observe_range_host.py",
+        "scripts/bootstrap/onprem/range_host.yaml",
+        "scripts/bootstrap/onprem/roles/range_host/**"
+      ]
     }
   ]
 }

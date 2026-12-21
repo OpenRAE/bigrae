@@ -132,7 +132,7 @@ From `Adopted`, it revokes or destroys the previous material in `Retired` and ve
 | Threat and boundary | Control | Required verification |
 | --- | --- | --- |
 | Bootstrap deadlock after power loss or expiry | Local LUKS PVs, manual Shamir unseal, and independent bootstrap listener CA | Sealed-start restart, expired and sealed listener TLS renewal, and unseal recovery tests |
-| Untracked checkout code or shared host UID | Pre-import stdlib isolation, `verified-deploy.sh` pre-exec gate, and dedicated UID and GID `64320` | Untracked `json.py` rejection, `BIGRAE_SOURCE_REVISION` refusal, and foreign UID preflight denial tests |
+| Untracked checkout code or shared host UID | Pre-import stdlib isolation, `verified-deploy.sh` pre-exec gate, and dedicated UID and GID `64320` | Untracked `json.py` rejection, verification of each release-gated command and its help, `BIGRAE_SOURCE_REVISION` refusal, and foreign UID preflight denial tests |
 | Root token persistence or descendant revocation | In-memory bootstrap root, `revoke-self`, and JWT-minted `foundation-operator` access | Post-revocation root `403` denial and surviving operator and workload JWT tests |
 | Complete unseal or offline-root capture | Three distinct `0700` share directories, external root signing, and value-free journal | Refusal of shared custody paths, root private-key input rejection, and file-mode checks |
 | Stolen or forged workload JWT expands access | Local RKE2 JWKS PEM verification, dedicated audience, exact subject, and duty-scoped ACLs | Expired, wrong-issuer, wrong-audience, wrong-role, sibling-path, and policy-edit denial tests |

@@ -1,5 +1,60 @@
 {
   "$defs": {
+    "ApprovedGuestImage": {
+      "additionalProperties": false,
+      "description": "One approved KVM guest image with pinned artifact and provenance digests.",
+      "properties": {
+        "artifact": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "format": {
+          "enum": [
+            "qcow2",
+            "raw",
+            "iso"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "image_id": {
+          "pattern": "^[a-z][a-z0-9-]{1,47}$",
+          "title": "Image Id",
+          "type": "string"
+        },
+        "provenance_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Provenance Digest",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "linux",
+            "windows",
+            "gateway"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "storage_content": {
+          "enum": [
+            "import",
+            "iso"
+          ],
+          "title": "Storage Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_id",
+        "role",
+        "format",
+        "storage_content",
+        "artifact",
+        "provenance_digest"
+      ],
+      "title": "ApprovedGuestImage",
+      "type": "object"
+    },
     "ArtifactPin": {
       "additionalProperties": false,
       "description": "An exact artifact identity, its origin and selected machine architecture.",
@@ -214,6 +269,38 @@
       "title": "OpenbaoArtifacts",
       "type": "object"
     },
+    "RangeHostArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified Debian/Proxmox payloads and approved KVM guest image inventory.",
+      "properties": {
+        "approved_images": {
+          "items": {
+            "$ref": "#/$defs/ApprovedGuestImage"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Approved Images",
+          "type": "array"
+        },
+        "host_configuration": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "proxmox_packages": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "range_os_iso": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "range_os_iso",
+        "proxmox_packages",
+        "host_configuration",
+        "approved_images"
+      ],
+      "title": "RangeHostArtifacts",
+      "type": "object"
+    },
     "StorageArtifacts": {
       "additionalProperties": false,
       "description": "Complete verified Rook chart, storage image archive, and reviewed workload configuration.",
@@ -274,6 +361,17 @@
       "const": "dedicated",
       "title": "Profile",
       "type": "string"
+    },
+    "range_hosts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RangeHostArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "schema": {
       "const": "bigrae.onprem-release.v1",

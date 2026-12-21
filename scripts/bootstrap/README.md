@@ -346,6 +346,10 @@ options:
 ./scripts/bootstrap/deploy.py gcp-config --help
 ```
 
+`gcp-deploy`, `gcp-destroy`, `gcp-install`, and the `onprem-*` commands verify the checkout before they import repository modules.
+They stop when the checkout has local changes or untracked files, or when `PYTHONPATH` is set.
+This verification also applies to `--help`.
+
 ## Shared deployment configuration and retained callers
 
 GCP platform Terraform runs from `platform/terraform/gcp/environments/platform`.

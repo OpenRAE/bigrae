@@ -11,16 +11,20 @@ All external dependencies are mocked. No actual AWS calls, file operations,
 or subprocess executions occur during tests.
 """
 
+import inspect
 import json
 import os
 import subprocess
+import typing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 
+import cli
 import deploy
 import gcp_base_images as gbi
+import gcp_cli
 import gcp_inputs
 import gcp_oci
 import gcp_provenance
@@ -303,6 +307,15 @@ def mock_subprocess():
 # =============================================================================
 # Split behavior tests
 # =============================================================================
+
+
+@pytest.mark.parametrize("module", [cli, gcp_cli], ids=["cli", "gcp_cli"])
+def test_parser_module_annotations_evaluate(module):
+    """Python 3.12 evaluates annotations at import; later versions can defer them and hide an error (#3152)."""
+    functions = [f for _, f in inspect.getmembers(module, inspect.isfunction) if f.__module__ == module.__name__]
+    assert functions
+    for function in functions:
+        typing.get_type_hints(function)
 
 
 class TestMainCLI:

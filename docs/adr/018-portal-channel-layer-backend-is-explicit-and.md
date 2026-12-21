@@ -10,22 +10,25 @@ Accepted.
 
 ## Decision
 
-The portal Django Channels backend is selected by an explicit, environment-owned
-posture, not by the compute-topology flag `enable_autoscaling` (#849). A single
-Terraform knob `var.enable_redis` (independent of `enable_autoscaling`,
-defaulting dev=false / prod=true to preserve current effective behavior) governs
-Redis wiring: it controls whether the `redis-endpoint` SSM parameter is written
-and is reflected in an always-written `channel-layer-backend` SSM parameter
-(`redis` or `in_memory`). The portal runtime reads one contract,
-`CHANNEL_LAYER_BACKEND`, resolved in
-shifter/shifter_platform/config/\_channels.py: `redis` requires `REDIS_HOST` and
-fails closed (ImproperlyConfigured) when absent; `in_memory` uses
-InMemoryChannelLayer even if a stray `REDIS_HOST` is present; unset preserves
-the legacy `REDIS_HOST`-presence heuristic for local dev and pytest. The active
-backend is logged once per process at ASGI startup with non-secret fields only.
-The ElastiCache resource remains always-provisioned; `enable_redis` governs
-wiring, not existence. AWS Redis AUTH/TLS hardening is out of scope (the
-ADR-008-R6 TLS path is unchanged).
+The portal Django Channels backend follows an explicit, environment-owned
+posture, independent of the compute-topology flag `enable_autoscaling` (#849).
+The Terraform flag `var.enable_redis` controls Redis provisioning and wiring.
+It controls module existence and publication of the `redis-endpoint` SSM parameter.
+The always-written `channel-layer-backend` SSM parameter records `redis` or `in_memory`.
+
+The portal runtime reads `CHANNEL_LAYER_BACKEND` through
+`shifter/shifter_platform/config/_channels.py`.
+The `redis` posture requires `REDIS_HOST` and raises `ImproperlyConfigured` when it is absent.
+The `in_memory` posture uses `InMemoryChannelLayer` even when `REDIS_HOST` is present.
+An unset backend preserves the host-presence heuristic for local development and pytest.
+ASGI startup logs the active backend once per process with non-secret fields only.
+
+Amendment for #3034: disabled Redis creates no Redis module resources.
+Enabled Redis uses the existing replication group with AUTH, encryption in
+transit, and encryption at rest under its dedicated customer-managed KMS key.
+There is no plaintext single-node alternative. The shared AWS portal root
+defaults `enable_redis` to true; deployment inputs own the selected posture.
+The shared runtime TLS validation remains unchanged.
 
 ## Rules
 
@@ -60,12 +63,10 @@ Enforced by shifter/shifter_platform/tests/config/test_channel_layers.py in CI.
 - `shifter/shifter_platform/config/asgi.py`
 - `shifter/shifter_platform/tests/config/test_channel_layers.py`
 - `platform/terraform/modules/portal/ssm/main.tf`
-- `platform/terraform/environments/dev/portal/main.tf`
-- `platform/terraform/environments/dev/portal/variables.tf`
-- `platform/terraform/environments/dev/portal/terraform.tfvars`
-- `platform/terraform/environments/prod/portal/main.tf`
-- `platform/terraform/environments/prod/portal/variables.tf`
-- `platform/terraform/environments/prod/portal/terraform.tfvars`
-- `.github/workflows/_shifter-platform.yml`
+- `platform/terraform/environments/aws/portal/main.tf`
+- `platform/terraform/environments/aws/portal/variables.tf`
+- `platform/terraform/modules/portal/redis/main.tf`
+- `platform/terraform/modules/portal/eks/portal_channels.tf`
+- `.github/workflows/_quality.yml`
 - `docs/architecture/portal-channel-layer-backend.md`
 - [AWS Portal Redis Channel-Layer Preflight (#849)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aws-portal-redis-channel-layer-preflight-849.md)

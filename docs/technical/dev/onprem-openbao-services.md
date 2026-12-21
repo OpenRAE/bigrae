@@ -14,6 +14,11 @@ uv run --project scripts/bootstrap scripts/bootstrap/deploy.py onprem-openbao \
   [--mode <mode>]
 ```
 
+`deploy.py` verifies the checkout before it imports repository modules, also for `--help`.
+It stops when the checkout has local changes or untracked files, or when `PYTHONPATH` is set.
+`verified-deploy.sh` makes the same checks before Python starts, and compares `HEAD` with the release `source_revision`.
+Both apply to `onprem-bootstrap`, `onprem-storage`, and `onprem-openbao`.
+
 All paths must resolve inside `BIGRAE_ONPREM_ROOT` without symbolic links.
 Child output, raw HTTP bodies, tokens, shares, and private keys never print to stdout or stderr.
 
@@ -84,3 +89,5 @@ Certificate revocation publishes updated X.509 CRLs at `/v1/pki_int/crl/pem`; co
 - `cd scripts/bootstrap && uv run pytest tests/test_onprem_openbao_live.py -m integration` (runs three real OpenBao `2.7.3` Raft servers)
 - `cd scripts/bootstrap && ADMISSION_KUBECONFIG=<kubeconfig> uv run pytest tests/test_onprem_policy_apiserver.py -m integration`
 - `python3 scripts/adr_guard/adr_guard.py --all --level ci`
+
+Pre-P12 foundation bindings remain accepted alongside P12 range-host bootstrap; see [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md).

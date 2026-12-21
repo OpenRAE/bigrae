@@ -517,7 +517,7 @@ _ERR_REASON_PREFIX = "Reason: "
 _ERR_STAGE_PREFIX = "Last recorded stage: "
 
 
-def _add_onprem_subparsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
     """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
     onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
     onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
@@ -585,6 +585,29 @@ def _add_onprem_subparsers(subparsers: argparse._SubParsersAction[argparse.Argum
         "--consumer-pod-selector",
         default="",
         help="Kubernetes label selector for Ready consumer Pods reporting bigrae.io/adopted-kv-<duty>-<name>",
+    )
+    range_cmd = subparsers.add_parser(
+        "onprem-range",
+        help="Bootstrap or verify standalone dedicated Proxmox VE range hosts",
+    )
+    range_cmd.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    range_cmd.add_argument("--release", required=True, help="Approved complete range-host release directory")
+    range_cmd.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    range_cmd.add_argument(
+        "--mode",
+        choices=("bootstrap", "verify", "rotate-token", "import-images"),
+        default="bootstrap",
+        help="Dedicated range-host operation mode",
+    )
+    range_cmd.add_argument(
+        "--confirm-disks",
+        default="",
+        help="Deployment name confirming initial destructive ZFS mirror preparation",
+    )
+    range_cmd.add_argument(
+        "--previous-release-digest",
+        default="",
+        help="Previous release_manifest_digest when extending an existing foundation journal binding",
     )
 
 
@@ -893,6 +916,44 @@ def _handle_onprem_openbao(args: argparse.Namespace) -> None:
     success("Dedicated OpenBao checks passed; application support remains unavailable.")
 
 
+def _handle_onprem_range(args: argparse.Namespace) -> None:
+    """Run dedicated Proxmox range-host bootstrap and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_range import RangeRunOptions, run_range_bootstrap
+
+    reasons = _onprem_failure_reasons()
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_range_bootstrap(
+            RangeRunOptions(
+                inputs=inputs,
+                release=release,
+                state_root=state,
+                mode=args.mode,
+                confirm_disks=args.confirm_disks,
+                previous_release_digest=args.previous_release_digest or None,
+            )
+        )
+    except tuple(kind for kind, _ in reasons) as exc:
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated range-host operation failed; readiness remains closed.",
+        )
+    success("Dedicated range-host checks passed; qualification and application support remain unavailable.")
+
+
+_ONPREM_HANDLERS = {
+    "onprem-bootstrap": _handle_onprem_bootstrap,
+    "onprem-storage": _handle_onprem_storage,
+    "onprem-openbao": _handle_onprem_openbao,
+    "onprem-range": _handle_onprem_range,
+}
+
+
 def main(
     *,
     dependency_checker: Callable[..., None] | None = None,
@@ -900,14 +961,9 @@ def main(
 ) -> None:
     """Parse arguments and dispatch through injectable external operations."""
     args = _build_parser().parse_args()
-    if args.command == "onprem-bootstrap":
-        _handle_onprem_bootstrap(args)
-        return
-    if args.command == "onprem-storage":
-        _handle_onprem_storage(args)
-        return
-    if args.command == "onprem-openbao":
-        _handle_onprem_openbao(args)
+    onprem_handler = _ONPREM_HANDLERS.get(args.command)
+    if onprem_handler is not None:
+        onprem_handler(args)
         return
     if args.command in LIFECYCLE_COMMANDS:
         # GitHub-less lifecycle commands check their own tools and never need gh or git.

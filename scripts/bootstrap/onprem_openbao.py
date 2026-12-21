@@ -1263,6 +1263,35 @@ def rotate_kv_secret_with_overlap(**kwargs: Unpack[RotateKvKwargs]) -> int:
     return candidate_version
 
 
+def _openbao_binding_roots(dumped: JsonObject) -> list[JsonObject]:
+    """Return unstripped and P12-normalized roots when range_hosts is unset."""
+    if dumped.get("settings", {}).get("range_hosts") is not None:
+        return [dumped]
+    stripped = deepcopy(dumped)
+    stripped["settings"].pop("range_hosts", None)
+    for host in stripped["settings"].get("inventory", {}).get("range_hosts", []):
+        host.pop("range_transit_address", None) if host.get("range_transit_address") is None else None
+        host.pop("range_interface", None) if host.get("range_interface") is None else None
+    return [dumped, stripped]
+
+
+def _openbao_predecessors(roots: Sequence[JsonObject], previous_release_digest: str | None) -> list[str]:
+    """Compute omitted and null OpenBao predecessor hashes across every root shape."""
+    hashes: list[str] = []
+    for root in roots:
+        omitted = deepcopy(root)
+        omitted["settings"].pop("openbao", None)
+        null_form = deepcopy(omitted)
+        null_form["settings"]["openbao"] = None
+        for base_candidate in (omitted, null_form):
+            hashes.append(hashlib.sha256(json.dumps(base_candidate, sort_keys=True).encode()).hexdigest())
+            if previous_release_digest:
+                prev = deepcopy(base_candidate)
+                prev["settings"]["release_manifest_digest"] = previous_release_digest
+                hashes.append(hashlib.sha256(json.dumps(prev, sort_keys=True).encode()).hexdigest())
+    return hashes
+
+
 def _dedicated_openbao_settings(
     inputs: Path,
     *,
@@ -1275,20 +1304,14 @@ def _dedicated_openbao_settings(
     settings = OnpremSettings.model_validate(config.settings)
     if settings.foundation is None or settings.openbao is None:
         raise DeploymentInputError("OpenBao bootstrap requires explicit foundation and OpenBao settings")
-    dumped = config.model_dump(mode="json")
-    binding = hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
+    from onprem_state import canonical_config_binding
 
-    predecessors: list[str] = []
-    omitted_openbao = deepcopy(dumped)
-    omitted_openbao["settings"].pop("openbao", None)
-    null_openbao = deepcopy(omitted_openbao)
-    null_openbao["settings"]["openbao"] = None
-    for base_candidate in (omitted_openbao, null_openbao):
-        predecessors.append(hashlib.sha256(json.dumps(base_candidate, sort_keys=True).encode()).hexdigest())
-        if previous_release_digest:
-            with_prev_release = deepcopy(base_candidate)
-            with_prev_release["settings"]["release_manifest_digest"] = previous_release_digest
-            predecessors.append(hashlib.sha256(json.dumps(with_prev_release, sort_keys=True).encode()).hexdigest())
+    dumped = config.model_dump(mode="json")
+    full_binding = hashlib.sha256(json.dumps(dumped, sort_keys=True).encode()).hexdigest()
+    binding = canonical_config_binding(config)
+    predecessors = ([full_binding] if full_binding != binding else []) + _openbao_predecessors(
+        _openbao_binding_roots(dumped), previous_release_digest
+    )
     return config, settings, binding, tuple(predecessors)
 
 

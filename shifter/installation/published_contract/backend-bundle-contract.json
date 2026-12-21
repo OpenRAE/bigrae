@@ -5480,11 +5480,37 @@
                 "title": "Network Slot Limit",
                 "type": "integer"
               },
+              "range_interface": {
+                "anyOf": [
+                  {
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Range Interface"
+              },
               "range_limit": {
                 "exclusiveMinimum": 0,
                 "maximum": 1048576,
                 "title": "Range Limit",
                 "type": "integer"
+              },
+              "range_transit_address": {
+                "anyOf": [
+                  {
+                    "format": "ipv4",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Range Transit Address"
               },
               "ssh_host_key_sha256": {
                 "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
@@ -5511,6 +5537,196 @@
               "network_slot_limit"
             ],
             "title": "RangeHost",
+            "type": "object"
+          },
+          "RangeSettings": {
+            "additionalProperties": false,
+            "description": "Typed P12 standalone Proxmox host, ZFS mirror, API identity, and slot bounds.",
+            "properties": {
+              "api_ca_bundle_ref": {
+                "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+                "title": "Api Ca Bundle Ref",
+                "type": "string"
+              },
+              "api_port": {
+                "default": 8006,
+                "maximum": 65535,
+                "minimum": 1,
+                "title": "Api Port",
+                "type": "integer"
+              },
+              "api_tls_cert_ref": {
+                "anyOf": [
+                  {
+                    "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Api Tls Cert Ref"
+              },
+              "api_tls_key_ref": {
+                "anyOf": [
+                  {
+                    "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Api Tls Key Ref"
+              },
+              "dns_servers": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Dns Servers",
+                "type": "array"
+              },
+              "min_free_storage_gib": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Min Free Storage Gib",
+                "type": "integer"
+              },
+              "mtu": {
+                "maximum": 9000,
+                "minimum": 1280,
+                "title": "Mtu",
+                "type": "integer"
+              },
+              "operator_cidrs": {
+                "items": {
+                  "format": "ipv4-network",
+                  "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Operator Cidrs",
+                "type": "array"
+              },
+              "operator_user": {
+                "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+                "title": "Operator User",
+                "type": "string"
+              },
+              "reserve_memory_gib": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Reserve Memory Gib",
+                "type": "integer"
+              },
+              "reserve_storage_gib": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Reserve Storage Gib",
+                "type": "integer"
+              },
+              "reserve_vcpu": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Reserve Vcpu",
+                "type": "integer"
+              },
+              "runtime_role_id": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{1,31}$",
+                "title": "Runtime Role Id",
+                "type": "string"
+              },
+              "runtime_token_id": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{1,31}$",
+                "title": "Runtime Token Id",
+                "type": "string"
+              },
+              "runtime_user": {
+                "pattern": "^[a-z][a-z0-9._-]{1,31}@pve$",
+                "title": "Runtime User",
+                "type": "string"
+              },
+              "storage_id": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{1,31}$",
+                "title": "Storage Id",
+                "type": "string"
+              },
+              "template_storage_id": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{1,31}$",
+                "title": "Template Storage Id",
+                "type": "string"
+              },
+              "time_servers": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Time Servers",
+                "type": "array"
+              },
+              "vm_pool_id": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{1,31}$",
+                "title": "Vm Pool Id",
+                "type": "string"
+              },
+              "vnet_prefix": {
+                "pattern": "^[a-z][a-z0-9]{1,5}$",
+                "title": "Vnet Prefix",
+                "type": "string"
+              },
+              "zfs_dataset_name": {
+                "pattern": "^[a-z][a-z0-9_-]{1,47}$",
+                "title": "Zfs Dataset Name",
+                "type": "string"
+              },
+              "zfs_pool_name": {
+                "pattern": "^[a-z][a-z0-9_-]{1,47}$",
+                "title": "Zfs Pool Name",
+                "type": "string"
+              },
+              "zfs_unlock_key_ref": {
+                "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+                "title": "Zfs Unlock Key Ref",
+                "type": "string"
+              },
+              "zone_name": {
+                "pattern": "^[a-z][a-z0-9]{1,7}$",
+                "title": "Zone Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operator_user",
+              "operator_cidrs",
+              "dns_servers",
+              "time_servers",
+              "mtu",
+              "zfs_pool_name",
+              "zfs_dataset_name",
+              "storage_id",
+              "template_storage_id",
+              "vm_pool_id",
+              "runtime_user",
+              "runtime_token_id",
+              "runtime_role_id",
+              "api_ca_bundle_ref",
+              "zfs_unlock_key_ref",
+              "reserve_vcpu",
+              "reserve_memory_gib",
+              "reserve_storage_gib",
+              "min_free_storage_gib",
+              "zone_name",
+              "vnet_prefix"
+            ],
+            "title": "RangeSettings",
             "type": "object"
           },
           "StorageBucketSettings": {
@@ -5658,6 +5874,17 @@
             "anyOf": [
               {
                 "$ref": "#/$defs/OpenbaoSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "range_hosts": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RangeSettings"
               },
               {
                 "type": "null"
