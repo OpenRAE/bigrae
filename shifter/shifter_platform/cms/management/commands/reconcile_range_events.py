@@ -381,8 +381,8 @@ class Command(BaseCommand):
         """Advance pending secret rotations and restore 'never' automatically (#3032)."""
 
         try:
-            actions = reconcile_pending_secret_rotations()
-            if actions:
-                logger.info("reconcile_range_events: reconciled %d secret rotation states", actions)
+            updated = int(reconcile_pending_secret_rotations())
+            if updated > 0:
+                logger.info("reconcile_range_events: secret rotation reconciliation pass updated state")
         except Exception:  # noqa: BLE001  # isolate recovery without exposing provider diagnostics
             logger.warning("reconcile_range_events: secret rotation reconciliation pass failed")
