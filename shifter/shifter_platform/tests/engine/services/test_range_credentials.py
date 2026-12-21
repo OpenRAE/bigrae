@@ -179,3 +179,49 @@ def test_maintenance_authority_follows_the_range_admission_and_unchanged_custody
     runtime.owner_principal_uuid = uuid4()
     with pytest.raises(ValueError, match="Maintenance"):
         assert_maintenance_authority(ProvisionerLaunchIntent(payload=payload, **fields), runtime)
+
+
+def test_has_legacy_non_raes_aws_ranges_detects_non_ec2_and_skips_non_aws(ready_ec2_range, settings):
+    """Non-AWS returns False; active EC2 RAES returns False; active non-EC2 AWS returns True."""
+    from engine.models import Range
+    from engine.services._range_credential_queue import has_legacy_non_raes_aws_ranges
+
+    assert has_legacy_non_raes_aws_ranges() is False
+    Range.objects.filter(pk=ready_ec2_range.range.pk).update(range_backend="gce")
+    assert has_legacy_non_raes_aws_ranges() is True
+    settings.CLOUD_PROVIDER = "gcp"
+    assert has_legacy_non_raes_aws_ranges() is False
+
+
+def test_immediate_queue_and_status_track_ready_range_lifecycle(ready_ec2_range, settings):
+    """Immediate rotation queues eligible ranges once, tracks pending/failed/succeeded, and respects limit."""
+    from engine.models import RangeCredentialRotation
+    from engine.services._range_credential_queue import (
+        queue_ready_range_credential_rotations,
+        range_credential_rotations_status,
+    )
+
+    since = ready_ec2_range.now
+    assert range_credential_rotations_status(since) == "pending"
+    assert queue_ready_range_credential_rotations(limit=0, since=since) == 0
+    assert queue_ready_range_credential_rotations(since=since) == 1
+    assert queue_ready_range_credential_rotations(since=since) == 0
+    assert range_credential_rotations_status(since) == "pending"
+
+    row, intent = _queued(ready_ec2_range.range)
+    failure = {"reason_code": "cloud_operation_failed", "diagnostic": "Range credential rotation failed"}
+    assert _deliver(row, intent, "range_credentials_failed", "TERMINAL_FAILURE", failure).disposition == "APPLIED"
+    assert range_credential_rotations_status(since) == "failed"
+
+    assert queue_ready_range_credential_rotations(since=since) == 1
+    row, intent = _queued(ready_ec2_range.range)
+    receipt = {"rotation_id": str(row.pk), "rotated": 5}
+    assert _deliver(row, intent, "range_credentials_rotated", "TERMINAL_SUCCESS", receipt).disposition == "APPLIED"
+    row = RangeCredentialRotation.objects.get(pk=row.pk)
+    assert row.rotated_at is not None
+    assert queue_ready_range_credential_rotations(since=row.rotated_at) == 0
+    assert range_credential_rotations_status(row.rotated_at) == "succeeded"
+    assert range_credential_rotations_status(row.rotated_at + timedelta(seconds=1)) == "pending"
+
+    settings.CLOUD_PROVIDER = "gcp"
+    assert range_credential_rotations_status(row.rotated_at + timedelta(days=1)) == "succeeded"
