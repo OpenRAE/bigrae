@@ -238,6 +238,32 @@ def storage_cr_objects(
     return [cluster, block_pool, storage_class, object_store, *users]
 
 
+def build_rgw_append_only_bucket_policy(bucket_name: str, user_id: str) -> JsonObject:
+    """Build an S3 bucket policy denying object/version deletion and policy tampering to a backup writer."""
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Sid": "DenyBackupDeletionAndPolicyChanges",
+                "Effect": "Deny",
+                "Principal": {"AWS": [f"arn:aws:iam:::user/{user_id}"]},
+                "Action": [
+                    "s3:DeleteObject",
+                    "s3:DeleteObjectVersion",
+                    "s3:DeleteBucket",
+                    "s3:PutBucketPolicy",
+                    "s3:DeleteBucketPolicy",
+                    "s3:PutBucketAcl",
+                    "s3:PutObjectAcl",
+                    "s3:PutObjectVersionAcl",
+                    "s3:PutLifecycleConfiguration",
+                ],
+                "Resource": [f"arn:aws:s3:::{bucket_name}", f"arn:aws:s3:::{bucket_name}/*"],
+            }
+        ],
+    }
+
+
 def _cilium_storage_network_policies() -> list[JsonObject]:
     """Build Cilium L3/L4 entity policies for kube-apiserver egress and host krbd ingress."""
     return [

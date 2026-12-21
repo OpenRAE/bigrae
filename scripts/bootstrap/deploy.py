@@ -42,26 +42,15 @@ _RELEASE_GATED_COMMANDS = frozenset(
         "gcp-destroy",
         "gcp-install",
         "onprem-bootstrap",
+        "onprem-database",
         "onprem-openbao",
         "onprem-range",
         "onprem-storage",
     }
 )
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
-_PREIMPORT_UNSAFE_SUFFIXES = (
-    ".py",
-    ".pth",
-    ".so",
-    ".dll",
-    ".dylib",
-    ".tf",
-    ".tfvars",
-    ".yaml",
-    ".yml",
-    ".json",
-    ".sh",
-    ".j2",
-    ".tpl",
+_PREIMPORT_UNSAFE_SUFFIXES = tuple(
+    ".py .pth .so .dll .dylib .tf .tfvars .yaml .yml .json .sh .j2 .tpl".split()  # noqa: SIM905
 )
 
 

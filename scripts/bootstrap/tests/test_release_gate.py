@@ -20,6 +20,7 @@ GATED_COMMANDS = (
     "gcp-destroy",
     "gcp-install",
     "onprem-bootstrap",
+    "onprem-database",
     "onprem-openbao",
     "onprem-range",
     "onprem-storage",

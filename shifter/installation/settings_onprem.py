@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -44,10 +44,38 @@ _FORBIDDEN_WORKLOAD_NAMESPACES = frozenset(
         "kube-system",
         "bigrae-system",
         "bigrae-openbao",
+        "bigrae-database",
+        "cnpg-system",
         "bigrae-foundation-canonical",
         "rook-ceph",
     }
 )
+_DATABASE_IDENTIFIER = r"^[a-z][a-z0-9_]{0,62}$"
+_BACKUP_PREFIX = r"^[a-z0-9](?:[a-z0-9/_-]{0,60}[a-z0-9])?$"
+_RESERVED_DATABASE_LOGINS = frozenset(
+    {
+        "postgres",
+        "streaming_replica",
+        "portal_runtime",
+        "provisioner_lambda",
+        "shifter_openfga_owner",
+        "shifter_openfga_runtime",
+        "shifter_openfga_admin",
+    }
+)
+DatabaseDuty = Literal[
+    "portal_runtime",
+    "provisioner_lambda",
+    "openfga_runtime",
+    "openfga_admin",
+    "openfga_migrator",
+    "keycloak_runtime",
+    "guacamole_admin",
+    "application_migrator",
+    "backup_recovery",
+]
+DatabaseIdentifier = Annotated[str, Field(pattern=_DATABASE_IDENTIFIER)]
+BackupPrefix = Annotated[str, Field(pattern=_BACKUP_PREFIX)]
 
 
 class StorageBucketSettings(_ContractModel):
@@ -207,6 +235,83 @@ class OpenbaoSettings(_ContractModel):
         return self
 
 
+class DatabaseDutyBinding(_ContractModel):
+    """Exact workload identity bound to one separated PostgreSQL duty."""
+
+    duty: DatabaseDuty
+    login: DatabaseIdentifier
+    database: DatabaseIdentifier
+    namespace: Annotated[str, Field(pattern=_KUBE_NAME)]
+    service_account: Annotated[str, Field(pattern=_KUBE_NAME)]
+
+    @model_validator(mode="after")
+    def narrow_database_binding(self) -> DatabaseDutyBinding:
+        """Reject reserved logins, system namespaces, and default service accounts."""
+        if self.login in _RESERVED_DATABASE_LOGINS or self.login.startswith(("pg_", "cnpg_", "rds_", "cloudsql")):
+            raise ValueError("database workload login must not use a reserved PostgreSQL or group role name")
+        if self.service_account == "default" or self.namespace in _FORBIDDEN_WORKLOAD_NAMESPACES:
+            raise ValueError("database workload binding requires a dedicated service account outside system namespaces")
+        return self
+
+
+class DatabaseSettings(_ContractModel):
+    """Typed P05 CloudNativePG capacity, quorum, database, PKI, and backup intent."""
+
+    storage_size_gib: int = Field(strict=True, ge=20, le=8192)
+    wal_size_gib: int = Field(strict=True, ge=5, le=2048)
+    instances: Literal[3] = 3
+    synchronous_min: int = Field(default=1, strict=True, ge=1, le=2)
+    synchronous_max: int = Field(default=2, strict=True, ge=1, le=2)
+    max_connections: int = Field(default=200, strict=True, ge=50, le=2000)
+    backup_bucket: BucketName
+    backup_prefix: BackupPrefix
+    backup_retention_days: int = Field(default=30, strict=True, ge=7, le=365)
+    application_database: DatabaseIdentifier = "bigrae"
+    policy_database: DatabaseIdentifier = "openfga"
+    identity_database: DatabaseIdentifier = "keycloak"
+    remote_access_database: DatabaseIdentifier = "guacamole"
+    server_pki_role: Annotated[str, Field(pattern=_SLUG)]
+    client_pki_role: Annotated[str, Field(pattern=_SLUG)]
+    workload_bindings: list[DatabaseDutyBinding] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def consistent_database(self) -> DatabaseSettings:
+        """Require ordered sync quorum, distinct databases, safe backup prefixes, and valid duty bindings."""
+        if not (self.synchronous_min <= self.synchronous_max <= self.instances - 1):
+            raise ValueError("synchronous_min <= synchronous_max <= instances - 1 is required")
+        if ".." in self.backup_prefix or "//" in self.backup_prefix:
+            raise ValueError("backup_prefix must not contain traversal or empty segments")
+        databases = (
+            self.application_database,
+            self.policy_database,
+            self.identity_database,
+            self.remote_access_database,
+        )
+        if len(set(databases)) != len(databases):
+            raise ValueError("application, policy, identity, and remote-access database names must be distinct")
+        if self.server_pki_role == self.client_pki_role:
+            raise ValueError("database server and client PKI roles must be distinct")
+        allowed_by_duty: dict[DatabaseDuty, str] = {
+            "portal_runtime": self.application_database,
+            "provisioner_lambda": self.application_database,
+            "application_migrator": self.application_database,
+            "openfga_runtime": self.policy_database,
+            "openfga_admin": self.policy_database,
+            "openfga_migrator": self.policy_database,
+            "keycloak_runtime": self.identity_database,
+            "guacamole_admin": self.remote_access_database,
+            "backup_recovery": self.application_database,
+        }
+        logins = [binding.login for binding in self.workload_bindings]
+        subjects = [(binding.duty, binding.namespace, binding.service_account) for binding in self.workload_bindings]
+        if len(set(logins)) != len(logins) or len(set(subjects)) != len(subjects):
+            raise ValueError("database workload logins and duty bindings must be distinct")
+        for binding in self.workload_bindings:
+            if binding.database != allowed_by_duty[binding.duty]:
+                raise ValueError("database workload binding targets a database outside its duty")
+        return self
+
+
 _PVE_USER = r"^[a-z][a-z0-9._-]{1,31}@pve$"
 _PVE_ID = r"^[a-zA-Z][a-zA-Z0-9_-]{1,31}$"
 _ZFS_NAME = r"^[a-z][a-z0-9_-]{1,47}$"
@@ -272,6 +377,7 @@ class OnpremSettings(_ContractModel):
     foundation: FoundationSettings | None = None
     storage: StorageSettings | None = None
     openbao: OpenbaoSettings | None = None
+    database: DatabaseSettings | None = None
     range_hosts: RangeSettings | None = None
 
     @model_validator(mode="after")
@@ -289,6 +395,8 @@ class OnpremSettings(_ContractModel):
             self._storage_bindings()
         if self.openbao is not None:
             self._openbao_network_bindings()
+        if self.database is not None:
+            self._database_bindings()
         if self.range_hosts is not None:
             self._range_bindings()
         return self
@@ -320,6 +428,40 @@ class OnpremSettings(_ContractModel):
         for role in openbao.pki.roles:
             if any(not any(_usable(ip, segment) for segment in trusted) for ip in role.allowed_ip_sans):
                 raise ValueError("OpenBao PKI IP SANs must belong to trusted management, platform, or service networks")
+
+    def _validate_database_pki_roles(self, database: DatabaseSettings, openbao: OpenbaoSettings) -> None:
+        """Require server-only SAN coverage and client-only DNS identity on declared PKI roles."""
+        roles_by_name = {role.name: role for role in openbao.pki.roles}
+        if database.server_pki_role not in roles_by_name or database.client_pki_role not in roles_by_name:
+            raise ValueError("database PKI roles must match declared openbao.pki.roles entries")
+        server_role = roles_by_name[database.server_pki_role]
+        required_server_sans = {
+            "bigrae-postgres-rw.bigrae-database.svc",
+            "bigrae-postgres-rw.bigrae-database.svc.cluster.local",
+            "bigrae-postgres-ro.bigrae-database.svc",
+            "bigrae-postgres-ro.bigrae-database.svc.cluster.local",
+        }
+        if not server_role.server_flag or server_role.client_flag:
+            raise ValueError("database server_pki_role must be server-only")
+        if not required_server_sans.issubset(set(server_role.allowed_dns_names)):
+            raise ValueError("database server_pki_role allowed_dns_names must cover all four service SANs")
+        client_role = roles_by_name[database.client_pki_role]
+        if not client_role.client_flag or client_role.server_flag:
+            raise ValueError("database client_pki_role must be client-only")
+        if not client_role.allowed_dns_names:
+            raise ValueError("database client_pki_role must declare at least one allowed DNS identity")
+
+    def _database_bindings(self) -> None:
+        """Require P02/P03/P04 prerequisites, declared backup bucket, and compatible PKI roles."""
+        database = self.database
+        if database is None:
+            return
+        if self.foundation is None or self.storage is None or self.openbao is None:
+            raise ValueError("database installation requires explicit foundation, storage, and openbao bindings")
+        backup_buckets = {bucket.name for bucket in self.storage.buckets if bucket.duty == "database-backups"}
+        if database.backup_bucket not in backup_buckets:
+            raise ValueError("database backup_bucket must match a declared storage bucket with duty database-backups")
+        self._validate_database_pki_roles(database, self.openbao)
 
     def _foundation_bindings(self, bindings: list[object]) -> None:
         """Validate complete bindings and exclude participant-controlled destinations."""

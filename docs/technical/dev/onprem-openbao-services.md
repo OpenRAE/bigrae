@@ -71,6 +71,7 @@ The `--state` directory retains value-free metadata and the local bootstrap list
 | `openbao-active-intermediate.pem`, `openbao-previous-intermediate.pem` | Active and retained previous intermediate chains used to publish durable overlapping public CA bundles across retries and commands. |
 
 Adding `settings.openbao` after P02 authorizes a narrow `journal.json` binding transition only when `ContractCustody` is complete and all P02 fields match.
+Subsequent P05 database release upgrades from `database-ready` reuse the same predecessor transition check to preserve completed custody lineage.
 
 ## Rotation, authentication, and limits
 
