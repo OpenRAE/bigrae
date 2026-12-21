@@ -877,7 +877,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description List rotation schedules and last rotation status for all portal secrets. */
+        /** @description Return all portal secret rotation targets and their effective state. */
         get: operations["api_v1_administer_secret_rotation_retrieve"];
         put?: never;
         post?: never;
@@ -895,7 +895,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Update one secret target's rotation interval (1..365 or 'never'). */
+        /** @description Replace one target's rotation interval under revision CAS. */
         put: operations["api_v1_administer_secret_rotation_update"];
         post?: never;
         delete?: never;
@@ -913,7 +913,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reconcile one secret target's provider schedule with the deployment baseline. */
+        /** @description Apply the deployment baseline or pending 'never' restoration for one target. */
         post: operations["api_v1_administer_secret_rotation_reconcile"];
         delete?: never;
         options?: never;
@@ -930,7 +930,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reset one secret target to its deployment baseline interval. */
+        /** @description Remove one target's runtime override so the deployment baseline applies. */
         post: operations["api_v1_administer_secret_rotation_reset"];
         delete?: never;
         options?: never;
@@ -947,7 +947,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Trigger an immediate rotation for one secret target. */
+        /** @description Start an immediate rotation for the requested secret target. */
         post: operations["api_v1_administer_secret_rotation_rotate"];
         delete?: never;
         options?: never;

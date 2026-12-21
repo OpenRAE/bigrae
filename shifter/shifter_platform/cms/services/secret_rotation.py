@@ -150,7 +150,7 @@ def _validate_target(target: str) -> SecretRotationTarget:
             SecretRotationAdminError.Kind.UNKNOWN_TARGET,
             "Unknown secret rotation target.",
         )
-    return target  # type: ignore[return-value]
+    return target
 
 
 def _interval_from_row(row: SecretRotationPolicyState | None) -> RotationInterval | None:
@@ -1060,7 +1060,7 @@ def _record_immediate_rotation_error(
     with transaction.atomic():
         row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
         row.last_rotation_error_code = exc.code
-        if uncertain:
+        if isinstance(exc, RotationOutcomeUncertainError):
             if exc.requested_version_id:
                 row.pending_version_id = exc.requested_version_id
             row.save(update_fields=["last_rotation_error_code", "pending_version_id", "updated_at"])

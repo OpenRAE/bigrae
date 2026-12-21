@@ -4929,7 +4929,7 @@
     "/api/v1/administer/secret-rotation/": {
       "get": {
         "operationId": "api_v1_administer_secret_rotation_retrieve",
-        "description": "List rotation schedules and last rotation status for all portal secrets.",
+        "description": "Return all portal secret rotation targets and their effective state.",
         "tags": [
           "administer"
         ],
@@ -4978,7 +4978,7 @@
     "/api/v1/administer/secret-rotation/{target}/": {
       "put": {
         "operationId": "api_v1_administer_secret_rotation_update",
-        "description": "Update one secret target's rotation interval (1..365 or 'never').",
+        "description": "Replace one target's rotation interval under revision CAS.",
         "parameters": [
           {
             "in": "path",
@@ -5047,7 +5047,7 @@
     "/api/v1/administer/secret-rotation/{target}/reconcile/": {
       "post": {
         "operationId": "api_v1_administer_secret_rotation_reconcile",
-        "description": "Reconcile one secret target's provider schedule with the deployment baseline.",
+        "description": "Apply the deployment baseline or pending 'never' restoration for one target.",
         "parameters": [
           {
             "in": "path",
@@ -5106,7 +5106,7 @@
     "/api/v1/administer/secret-rotation/{target}/reset/": {
       "post": {
         "operationId": "api_v1_administer_secret_rotation_reset",
-        "description": "Reset one secret target to its deployment baseline interval.",
+        "description": "Remove one target's runtime override so the deployment baseline applies.",
         "parameters": [
           {
             "in": "path",
@@ -5175,7 +5175,7 @@
     "/api/v1/administer/secret-rotation/{target}/rotate/": {
       "post": {
         "operationId": "api_v1_administer_secret_rotation_rotate",
-        "description": "Trigger an immediate rotation for one secret target.",
+        "description": "Start an immediate rotation for the requested secret target.",
         "parameters": [
           {
             "in": "path",

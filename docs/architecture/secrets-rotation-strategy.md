@@ -59,7 +59,7 @@ The browser selects only a target and an action.
 ### Schedule ownership
 
 The AWS settings in `bigrae.yaml` (`settings.secret_rotation`) supply the baseline for each target.
-Omission selects the default in the table above. An explicit value selects a whole number of days (`1`–`365`) or `never`.
+Omission selects the default in the table above. An explicit value selects a whole number of days (`1` to `365`, or `2` to `365` for `cognito` and `django`) or `never`.
 The installer (`shifter/installation/secret_rotation.py`) and platform (`config/_secret_rotation_settings.py`) share the closed Pydantic contract at `shared/contracts/secret_rotation`.
 The AWS adapter (`shared/cloud/secret_rotation.py`) uses deployment bindings for resource and Lambda ARNs.
 The domain policy contains no provider identifiers.
