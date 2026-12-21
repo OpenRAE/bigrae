@@ -40,10 +40,34 @@ function formatInterval(value: RotationInterval): string {
   return value === "never" ? "Never" : `${value} days`;
 }
 
+function initialDaysInput(item: SecretRotationTargetStatus): string {
+  if (item.effective !== "never") {
+    return String(item.effective);
+  }
+  return item.baseline === "never" ? "30" : String(item.baseline);
+}
+
+function formatLastRotation(item: SecretRotationTargetStatus): string {
+  if (item.last_rotation_status === "pending") {
+    return "Pending verification";
+  }
+  if (item.last_rotation_status === "failed") {
+    return item.last_rotation_error_code ? `Failed (${item.last_rotation_error_code})` : "Failed";
+  }
+  return item.last_rotated_at ?? "Not recorded";
+}
+
+function rotationErrorMessage(localError: string | null, mutationError: unknown): string {
+  if (localError) {
+    return localError;
+  }
+  return mutationError instanceof Error ? mutationError.message : "Try again.";
+}
+
 function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatus }) {
   const meta = TARGET_LABELS[item.target];
   const [mode, setMode] = useState<"days" | "never">(item.effective === "never" ? "never" : "days");
-  const [daysInput, setDaysInput] = useState<string>(item.effective === "never" ? String(item.baseline === "never" ? 30 : item.baseline) : String(item.effective));
+  const [daysInput, setDaysInput] = useState<string>(() => initialDaysInput(item));
   const [localError, setLocalError] = useState<string | null>(null);
 
   const update = useUpdateSecretRotation(item.target);
@@ -93,22 +117,14 @@ function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatu
           </div>
           <div>
             <dt className="text-muted-foreground">Last rotation</dt>
-            <dd className="font-medium">
-              {item.last_rotation_status === "pending"
-                ? "Pending verification"
-                : item.last_rotation_status === "failed"
-                  ? `Failed${item.last_rotation_error_code ? ` (${item.last_rotation_error_code})` : ""}`
-                  : item.last_rotated_at
-                    ? item.last_rotated_at
-                    : "Not recorded"}
-            </dd>
+            <dd className="font-medium">{formatLastRotation(item)}</dd>
           </div>
         </dl>
 
         {(localError || mutationError) && (
           <Alert variant="destructive">
             <AlertTitle>Rotation update failed</AlertTitle>
-            <AlertDescription>{localError ?? (mutationError instanceof Error ? mutationError.message : "Try again.")}</AlertDescription>
+            <AlertDescription>{rotationErrorMessage(localError, mutationError)}</AlertDescription>
           </Alert>
         )}
 
@@ -121,7 +137,7 @@ function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatu
                 checked={mode === "days"}
                 onChange={() => setMode("days")}
                 disabled={busy}
-              />
+              />{" "}
               Rotate every (days)
             </label>
             <label className="flex items-center gap-2 text-sm">
@@ -131,7 +147,7 @@ function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatu
                 checked={mode === "never"}
                 onChange={() => setMode("never")}
                 disabled={busy}
-              />
+              />{" "}
               Never
             </label>
           </div>

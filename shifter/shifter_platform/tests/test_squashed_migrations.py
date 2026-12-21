@@ -116,6 +116,7 @@ def test_fresh_install_uses_squashed_migrations_and_matches_original_schema(tmp_
             assert sum(bool(m.replaces) for m in planned_first_party) == 15
             assert {(m.app_label, m.name) for m in planned_first_party if not m.replaces} == {
                 ("cms", "0083_agent_installer_version"),
+                ("cms", "0084_secret_rotation_policy_state"),
                 ("ctf", "0095_remove_legacy_ctf_notifications"),
                 ("engine", "0131_usage_interval"),
             }

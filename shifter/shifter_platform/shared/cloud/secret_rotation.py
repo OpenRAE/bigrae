@@ -48,6 +48,7 @@ _AMBIGUOUS_CLIENT_ERROR_CODES = frozenset(
 
 
 def _is_ambiguous_client_error(exc: ClientError) -> bool:
+    """Return True when a provider error code leaves mutation outcome uncertain."""
     code = str((exc.response.get("Error") or {}).get("Code") or "")
     return code in _AMBIGUOUS_CLIENT_ERROR_CODES
 
@@ -224,7 +225,8 @@ class AwsSecretRotationAdapter:
             )
         return obs
 
-    def _build_rotate_request(self, secret_arn: str, lambda_arn: str, interval: RotationInterval) -> dict[str, object]:
+    @staticmethod
+    def _build_rotate_request(secret_arn: str, lambda_arn: str, interval: RotationInterval) -> dict[str, object]:
         request: dict[str, object] = {
             "SecretId": secret_arn,
             "RotateImmediately": True,
@@ -255,8 +257,9 @@ class AwsSecretRotationAdapter:
             )
         return obs
 
+    @staticmethod
     def _detect_fast_rds_promotion(
-        self, target: SecretRotationTarget, before_current_version: str, obs: RotationObservation
+        target: SecretRotationTarget, before_current_version: str, obs: RotationObservation
     ) -> RotationObservation:
         if (
             target == "database"

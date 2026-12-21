@@ -50,6 +50,8 @@ class SecretRotationAdminError(RuntimeError):
     """Classified error raised by secret rotation administration operations."""
 
     class Kind(StrEnum):
+        """Error classification mapped to HTTP status codes."""
+
         FORBIDDEN = "forbidden"
         UNKNOWN_TARGET = "unknown_target"
         INVALID_INTERVAL = "invalid_interval"
@@ -121,7 +123,16 @@ def _require_admin(actor: CredentialContext) -> CredentialContext:
         ) from exc
 
 
+_AUDIT_AUTO_RECONCILE = "secret_rotation.auto_reconcile"
+_AUDIT_SCHEDULE_RECONCILE = "secret_rotation.schedule_reconcile"
+_AUDIT_SCHEDULE_UPDATE = "secret_rotation.schedule_update"
+_AUDIT_SCHEDULE_RESET = "secret_rotation.schedule_reset"
+_MSG_CONCURRENT_CHANGE = "The rotation policy changed concurrently; refresh and try again."
+_MSG_OPERATION_PENDING = "Another rotation operation is already in progress for this secret."
+
+
 def _adapter_or_error(adapter: SecretRotationAdapter | None) -> SecretRotationAdapter:
+    """Return the caller-supplied adapter or resolve the configured cloud adapter."""
     if adapter is not None:
         return adapter
     try:
@@ -141,10 +152,12 @@ _UNCERTAIN_TIMEOUT = timedelta(minutes=15)
 
 
 def _baseline_policy() -> SecretRotationPolicy:
+    """Return the deployment baseline secret rotation policy from Django settings."""
     return getattr(settings, "SECRET_ROTATION_POLICY", SecretRotationPolicy())
 
 
 def _validate_target(target: str) -> SecretRotationTarget:
+    """Validate that ``target`` is one of the four closed portal secret targets."""
     if target not in SECRET_ROTATION_TARGETS:
         raise SecretRotationAdminError(
             SecretRotationAdminError.Kind.UNKNOWN_TARGET,
@@ -154,6 +167,7 @@ def _validate_target(target: str) -> SecretRotationTarget:
 
 
 def _interval_from_row(row: SecretRotationPolicyState | None) -> RotationInterval | None:
+    """Return the persisted runtime override interval, or ``None`` if absent."""
     if row is None or not row.has_override:
         return None
     if row.interval_days is None:
@@ -162,6 +176,7 @@ def _interval_from_row(row: SecretRotationPolicyState | None) -> RotationInterva
 
 
 def _build_status(target: SecretRotationTarget, row: SecretRotationPolicyState | None) -> SecretRotationTargetStatus:
+    """Build the API-ready status projection for one target."""
     baseline = _baseline_policy().interval_for(target)
     override = _interval_from_row(row)
     effective = override if override is not None else baseline
@@ -181,6 +196,7 @@ def _build_status(target: SecretRotationTarget, row: SecretRotationPolicyState |
 
 
 def _parse_iso(raw: str | None) -> datetime | None:
+    """Parse an ISO timestamp string into a timezone-aware datetime."""
     if not raw:
         return None
     try:
@@ -198,6 +214,7 @@ def _write_audit(
     previous: dict[str, object] | None,
     current: dict[str, object],
 ) -> None:
+    """Record a strict audit event for a secret rotation operation."""
     audit_log(
         AuditEvent(
             entity_type=AuditEntityType.CONFIG,
@@ -265,6 +282,7 @@ def _complete_rotation(row: SecretRotationPolicyState, obs: object) -> None:
 
 
 def _interval_matches(intended: RotationInterval | str, obs: object) -> bool:
+    """Return True if the observed provider schedule matches ``intended``."""
     enabled = getattr(obs, "rotation_enabled", None)
     days = getattr(obs, "interval_days", None)
     if intended == NEVER:
@@ -275,6 +293,7 @@ def _interval_matches(intended: RotationInterval | str, obs: object) -> bool:
 
 
 def _expire_uncertain(row: SecretRotationPolicyState, *, clear_versions: bool = False) -> None:
+    """Mark an unapplied uncertain operation expired so the target unlocks."""
     row.last_rotation_status = "failed"
     row.last_rotation_error_code = "rotation_outcome_expired"
     row.pending_operation = ""
@@ -294,6 +313,7 @@ def _expire_uncertain(row: SecretRotationPolicyState, *, clear_versions: bool = 
 
 
 def _reconcile_schedule_pending(row: SecretRotationPolicyState, obs: object) -> None:
+    """Advance a pending schedule change or expire it if unapplied past timeout."""
     intended = row.pending_interval
     if _interval_matches(intended, obs):
         if row.pending_operation == "schedule_update":
@@ -329,6 +349,7 @@ def _reconcile_schedule_pending(row: SecretRotationPolicyState, obs: object) -> 
 
 
 def _reconcile_rotation_pending(row: SecretRotationPolicyState, obs: object) -> None:
+    """Advance a pending immediate rotation or expire it if unapplied past timeout."""
     current_v = getattr(obs, "current_version_id", "")
     pending_v = getattr(obs, "pending_version_id", "")
     promoted_expected = bool(row.pending_version_id and current_v == row.pending_version_id)
@@ -365,6 +386,7 @@ def _reconcile_pending(row: SecretRotationPolicyState, adapter: SecretRotationAd
 
 
 def _is_never_restore_pending(row: SecretRotationPolicyState) -> bool:
+    """Return True when a promoted rotation is waiting to restore the 'never' schedule."""
     return (
         row.last_rotation_status == "pending"
         and row.pending_operation == "schedule_update"
@@ -405,7 +427,7 @@ def _restore_never_automatically(
     except SecretRotationAdapterError as exc:
         _write_audit(
             entity_id=row_id,
-            context="secret_rotation.auto_reconcile",
+            context=_AUDIT_AUTO_RECONCILE,
             audit=_SYSTEM_AUDIT,
             previous={"target": target, "state": "never_restore_pending"},
             current={"target": target, "interval": NEVER, "outcome": "failed", "error_code": exc.code},
@@ -423,7 +445,7 @@ def _restore_never_automatically(
             )
             _write_audit(
                 entity_id=row_id,
-                context="secret_rotation.auto_reconcile",
+                context=_AUDIT_AUTO_RECONCILE,
                 audit=_SYSTEM_AUDIT,
                 previous={"target": target, "state": "never_restore_pending"},
                 current={"target": target, "interval": NEVER, "outcome": outcome},
@@ -452,7 +474,7 @@ def _reconcile_one_target(client: SecretRotationAdapter, target: SecretRotationT
             if row.last_rotation_error_code == "rotation_outcome_expired":
                 _write_audit(
                     entity_id=row.pk,
-                    context="secret_rotation.auto_reconcile",
+                    context=_AUDIT_AUTO_RECONCILE,
                     audit=_SYSTEM_AUDIT,
                     previous={"target": target, "state": "rotation_outcome_uncertain"},
                     current={"target": target, "outcome": "expired"},
@@ -467,7 +489,7 @@ def _reconcile_one_target(client: SecretRotationAdapter, target: SecretRotationT
                 row_id = row.pk
                 _write_audit(
                     entity_id=row_id,
-                    context="secret_rotation.auto_reconcile",
+                    context=_AUDIT_AUTO_RECONCILE,
                     audit=_SYSTEM_AUDIT,
                     previous={"target": target, "state": "never_restore_pending"},
                     current={"target": target, "interval": NEVER, "outcome": "accepted"},
@@ -480,6 +502,7 @@ def _reconcile_one_target(client: SecretRotationAdapter, target: SecretRotationT
 
 
 def _detect_dc_scheduled_rotation(client: SecretRotationAdapter) -> int:
+    """Detect scheduled dc-domain-password rotations and queue live range updates."""
     try:
         dc_obs = client.observe("dc-domain-password")
     except SecretRotationAdapterError:
@@ -536,6 +559,8 @@ def reconcile_pending_secret_rotations(*, adapter: SecretRotationAdapter | None 
 
 @dataclass(frozen=True, slots=True)
 class _ReconcileContext:
+    """Reservation context shared across reconcile completion and error handlers."""
+
     row_id: int
     reserved_revision: int
     restore_never: bool
@@ -546,12 +571,13 @@ class _ReconcileContext:
 
 
 def _apply_reconcile_success(ctx: _ReconcileContext, obs: object) -> SecretRotationTargetStatus:
+    """Commit a verified reconcile result and write its completion audit record."""
     with transaction.atomic():
         row = SecretRotationPolicyState.objects.select_for_update().get(pk=ctx.row_id)
         if row.revision != ctx.reserved_revision:
             raise SecretRotationAdminError(
                 SecretRotationAdminError.Kind.REVISION_CONFLICT,
-                "The rotation policy changed concurrently; refresh and try again.",
+                _MSG_CONCURRENT_CHANGE,
             )
         if ctx.restore_never:
             row.has_override = True
@@ -571,7 +597,7 @@ def _apply_reconcile_success(ctx: _ReconcileContext, obs: object) -> SecretRotat
             row.save()
         _write_audit(
             entity_id=ctx.row_id,
-            context="secret_rotation.schedule_reconcile",
+            context=_AUDIT_SCHEDULE_RECONCILE,
             audit=ctx.audit,
             previous={"target": ctx.target, "interval": ctx.previous_interval},
             current={"target": ctx.target, "interval": ctx.target_interval, "outcome": "succeeded"},
@@ -580,6 +606,7 @@ def _apply_reconcile_success(ctx: _ReconcileContext, obs: object) -> SecretRotat
 
 
 def _handle_reconcile_error(ctx: _ReconcileContext, exc: SecretRotationAdapterError) -> None:
+    """Persist uncertain or definitive reconcile errors and audit the outcome."""
     uncertain = isinstance(exc, RotationOutcomeUncertainError)
     with transaction.atomic():
         row = SecretRotationPolicyState.objects.select_for_update().get(pk=ctx.row_id)
@@ -604,7 +631,7 @@ def _handle_reconcile_error(ctx: _ReconcileContext, exc: SecretRotationAdapterEr
                 )
     _write_audit(
         entity_id=ctx.row_id,
-        context="secret_rotation.schedule_reconcile",
+        context=_AUDIT_SCHEDULE_RECONCILE,
         audit=ctx.audit,
         previous={"target": ctx.target, "interval": ctx.previous_interval},
         current={
@@ -618,12 +645,21 @@ def _handle_reconcile_error(ctx: _ReconcileContext, exc: SecretRotationAdapterEr
     raise SecretRotationAdminError(kind, exc.message) from None
 
 
+def _observed_interval_label(obs: object) -> RotationInterval | str:
+    """Return the observed schedule as days, 'never', or 'unknown'."""
+    if getattr(obs, "rotation_enabled", None) is False:
+        return NEVER
+    days = getattr(obs, "interval_days", None)
+    return days if days is not None else "unknown"
+
+
 def _reserve_reconcile(
     client: SecretRotationAdapter,
     target: SecretRotationTarget,
     baseline: RotationInterval,
     audit: SecretRotationAuditContext,
 ) -> tuple[SecretRotationTargetStatus | None, int, int, bool, RotationInterval, RotationInterval | str]:
+    """Reserve a target row for baseline reconciliation or pending 'never' restoration."""
     with transaction.atomic():
         row, _ = SecretRotationPolicyState.objects.select_for_update().get_or_create(target=target)
         _reconcile_pending(row, client)
@@ -634,7 +670,7 @@ def _reserve_reconcile(
         if row.last_rotation_status == "pending" and not restore_never:
             raise SecretRotationAdminError(
                 SecretRotationAdminError.Kind.ROTATION_PENDING,
-                "Another rotation operation is already in progress for this secret.",
+                _MSG_OPERATION_PENDING,
             )
         try:
             obs = client.observe(target)
@@ -645,11 +681,7 @@ def _reserve_reconcile(
                 row.pending_interval = ""
                 _complete_rotation(row, obs)
             return _build_status(target, row), 0, 0, False, target_interval, baseline
-        previous_interval: RotationInterval | str = (
-            NEVER
-            if obs.rotation_enabled is False
-            else (obs.interval_days if obs.interval_days is not None else "unknown")
-        )
+        previous_interval = _observed_interval_label(obs)
         reserved_revision = row.revision + 1
         row.revision = reserved_revision
         row.last_rotation_status = "pending"
@@ -669,7 +701,7 @@ def _reserve_reconcile(
         row_id = row.pk
         _write_audit(
             entity_id=row_id,
-            context="secret_rotation.schedule_reconcile",
+            context=_AUDIT_SCHEDULE_RECONCILE,
             audit=audit,
             previous={"target": target, "interval": previous_interval},
             current={"target": target, "interval": target_interval, "outcome": "accepted"},
@@ -738,6 +770,7 @@ def get_secret_rotation_settings(
 
 
 def _validate_schedule_update(target: SecretRotationTarget, interval: RotationInterval) -> None:
+    """Enforce per-target minimum intervals and block legacy DC rotation."""
     if isinstance(interval, int) and interval < min_rotation_days_for(target):
         minimum = min_rotation_days_for(target)
         raise SecretRotationAdminError(
@@ -750,6 +783,136 @@ def _validate_schedule_update(target: SecretRotationTarget, interval: RotationIn
             SecretRotationAdminError.Kind.PROVIDER_ERROR,
             "Cannot enable automatic dc-domain-password rotation while legacy non-RAES AWS ranges are active.",
         )
+
+
+def _apply_schedule_mutation(
+    client: SecretRotationAdapter,
+    target: SecretRotationTarget,
+    new_interval: RotationInterval,
+    *,
+    expected_revision: int,
+    pending_operation: str,
+    audit: SecretRotationAuditContext,
+) -> SecretRotationTargetStatus:
+    """Reserve, execute, audit, and finalize a schedule update or reset under CAS."""
+    is_override = pending_operation == "schedule_update"
+    audit_context = _AUDIT_SCHEDULE_UPDATE if is_override else _AUDIT_SCHEDULE_RESET
+    with transaction.atomic():
+        row, _ = SecretRotationPolicyState.objects.select_for_update().get_or_create(target=target)
+        if row.revision != expected_revision:
+            raise SecretRotationAdminError(
+                SecretRotationAdminError.Kind.REVISION_CONFLICT,
+                "The rotation policy changed; refresh and try again.",
+            )
+        if row.last_rotation_status == "pending":
+            raise SecretRotationAdminError(
+                SecretRotationAdminError.Kind.ROTATION_PENDING,
+                _MSG_OPERATION_PENDING,
+            )
+        previous_interval = _interval_from_row(row) or _baseline_policy().interval_for(target)
+        reserved_revision = row.revision + 1
+        row.revision = reserved_revision
+        row.last_rotation_status = "pending"
+        row.last_rotation_error_code = ""
+        row.pending_operation = pending_operation
+        row.pending_interval = NEVER if new_interval == NEVER else str(int(new_interval))
+        row.save(
+            update_fields=[
+                "revision",
+                "last_rotation_status",
+                "last_rotation_error_code",
+                "pending_operation",
+                "pending_interval",
+                "updated_at",
+            ]
+        )
+        row_id = row.pk
+        _write_audit(
+            entity_id=row_id,
+            context=audit_context,
+            audit=audit,
+            previous={"target": target, "interval": previous_interval},
+            current={"target": target, "interval": new_interval, "outcome": "accepted"},
+        )
+    ctx = _ReconcileContext(
+        row_id=row_id,
+        reserved_revision=reserved_revision,
+        restore_never=False,
+        target=target,
+        target_interval=new_interval,
+        previous_interval=previous_interval,
+        audit=audit,
+    )
+    try:
+        obs = client.update_schedule(target, new_interval)
+    except SecretRotationAdapterError as exc:
+        _record_schedule_mutation_error(ctx, audit_context, exc)
+    with transaction.atomic():
+        row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
+        if row.revision != reserved_revision:
+            raise SecretRotationAdminError(
+                SecretRotationAdminError.Kind.REVISION_CONFLICT,
+                _MSG_CONCURRENT_CHANGE,
+            )
+        row.has_override = is_override
+        row.interval_days = None if (not is_override or new_interval == NEVER) else int(new_interval)
+        row.last_rotation_status = "succeeded"
+        row.last_rotation_error_code = ""
+        row.pending_operation = ""
+        row.pending_interval = ""
+        if obs.last_rotated_at:
+            row.last_rotated_at = _parse_iso(obs.last_rotated_at)
+        row.save()
+        _write_audit(
+            entity_id=row_id,
+            context=audit_context,
+            audit=audit,
+            previous={"target": target, "interval": previous_interval},
+            current={"target": target, "interval": new_interval, "outcome": "succeeded"},
+        )
+        return _build_status(target, row)
+
+
+def _record_schedule_mutation_error(
+    ctx: _ReconcileContext,
+    audit_context: str,
+    exc: SecretRotationAdapterError,
+) -> None:
+    """Persist uncertain or definitive schedule mutation errors and raise."""
+    uncertain = isinstance(exc, RotationOutcomeUncertainError)
+    with transaction.atomic():
+        row = SecretRotationPolicyState.objects.select_for_update().get(pk=ctx.row_id)
+        if row.revision == ctx.reserved_revision:
+            row.last_rotation_error_code = exc.code
+            if uncertain:
+                row.save(update_fields=["last_rotation_error_code", "updated_at"])
+            else:
+                row.last_rotation_status = "failed"
+                row.pending_operation = ""
+                row.pending_interval = ""
+                row.save(
+                    update_fields=[
+                        "last_rotation_status",
+                        "last_rotation_error_code",
+                        "pending_operation",
+                        "pending_interval",
+                        "updated_at",
+                    ]
+                )
+    _write_audit(
+        entity_id=ctx.row_id,
+        context=audit_context,
+        audit=ctx.audit,
+        previous={"target": ctx.target, "interval": ctx.previous_interval},
+        current={
+            "target": ctx.target,
+            "interval": ctx.target_interval,
+            "outcome": "uncertain" if uncertain else "failed",
+            "error_code": exc.code,
+        },
+    )
+    kind = SecretRotationAdminError.Kind.ROTATION_PENDING if uncertain else SecretRotationAdminError.Kind.PROVIDER_ERROR
+    raise SecretRotationAdminError(kind, exc.message) from None
 
 
 def update_secret_rotation_interval(
@@ -766,111 +929,14 @@ def update_secret_rotation_interval(
     target = _validate_target(raw_target)
     _validate_schedule_update(target, interval)
     client = _adapter_or_error(adapter)
-
-    with transaction.atomic():
-        row, _ = SecretRotationPolicyState.objects.select_for_update().get_or_create(target=target)
-        if row.revision != expected_revision:
-            raise SecretRotationAdminError(
-                SecretRotationAdminError.Kind.REVISION_CONFLICT,
-                "The rotation policy changed; refresh and try again.",
-            )
-        if row.last_rotation_status == "pending":
-            raise SecretRotationAdminError(
-                SecretRotationAdminError.Kind.ROTATION_PENDING,
-                "Another rotation operation is already in progress for this secret.",
-            )
-        previous_interval = _interval_from_row(row) or _baseline_policy().interval_for(target)
-        reserved_revision = row.revision + 1
-        row.revision = reserved_revision
-        row.last_rotation_status = "pending"
-        row.last_rotation_error_code = ""
-        row.pending_operation = "schedule_update"
-        row.pending_interval = NEVER if interval == NEVER else str(int(interval))
-        row.save(
-            update_fields=[
-                "revision",
-                "last_rotation_status",
-                "last_rotation_error_code",
-                "pending_operation",
-                "pending_interval",
-                "updated_at",
-            ]
-        )
-        row_id = row.pk
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_update",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": interval, "outcome": "accepted"},
-        )
-
-    try:
-        obs = client.update_schedule(target, interval)
-    except RotationOutcomeUncertainError as exc:
-        with transaction.atomic():
-            row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
-            if row.revision == reserved_revision:
-                row.last_rotation_error_code = exc.code
-                row.save(update_fields=["last_rotation_error_code", "updated_at"])
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_update",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": interval, "outcome": "uncertain", "error_code": exc.code},
-        )
-        raise SecretRotationAdminError(SecretRotationAdminError.Kind.ROTATION_PENDING, exc.message) from None
-    except SecretRotationAdapterError as exc:
-        with transaction.atomic():
-            row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
-            if row.revision == reserved_revision:
-                row.last_rotation_status = "failed"
-                row.last_rotation_error_code = exc.code
-                row.pending_operation = ""
-                row.pending_interval = ""
-                row.save(
-                    update_fields=[
-                        "last_rotation_status",
-                        "last_rotation_error_code",
-                        "pending_operation",
-                        "pending_interval",
-                        "updated_at",
-                    ]
-                )
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_update",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": interval, "outcome": "failed", "error_code": exc.code},
-        )
-        raise SecretRotationAdminError(SecretRotationAdminError.Kind.PROVIDER_ERROR, exc.message) from None
-
-    with transaction.atomic():
-        row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
-        if row.revision != reserved_revision:
-            raise SecretRotationAdminError(
-                SecretRotationAdminError.Kind.REVISION_CONFLICT,
-                "The rotation policy changed concurrently; refresh and try again.",
-            )
-        row.has_override = True
-        row.interval_days = None if interval == NEVER else int(interval)
-        row.last_rotation_status = "succeeded"
-        row.last_rotation_error_code = ""
-        row.pending_operation = ""
-        row.pending_interval = ""
-        if obs.last_rotated_at:
-            row.last_rotated_at = _parse_iso(obs.last_rotated_at)
-        row.save()
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_update",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": interval, "outcome": "succeeded"},
-        )
-        return _build_status(target, row)
+    return _apply_schedule_mutation(
+        client,
+        target,
+        interval,
+        expected_revision=expected_revision,
+        pending_operation="schedule_update",
+        audit=audit,
+    )
 
 
 def reset_secret_rotation_interval(
@@ -886,111 +952,14 @@ def reset_secret_rotation_interval(
     target = _validate_target(raw_target)
     baseline = _baseline_policy().interval_for(target)
     client = _adapter_or_error(adapter)
-
-    with transaction.atomic():
-        row, _ = SecretRotationPolicyState.objects.select_for_update().get_or_create(target=target)
-        if row.revision != expected_revision:
-            raise SecretRotationAdminError(
-                SecretRotationAdminError.Kind.REVISION_CONFLICT,
-                "The rotation policy changed; refresh and try again.",
-            )
-        if row.last_rotation_status == "pending":
-            raise SecretRotationAdminError(
-                SecretRotationAdminError.Kind.ROTATION_PENDING,
-                "Another rotation operation is already in progress for this secret.",
-            )
-        previous_interval = _interval_from_row(row) or baseline
-        reserved_revision = row.revision + 1
-        row.revision = reserved_revision
-        row.last_rotation_status = "pending"
-        row.last_rotation_error_code = ""
-        row.pending_operation = "schedule_reset"
-        row.pending_interval = NEVER if baseline == NEVER else str(int(baseline))
-        row.save(
-            update_fields=[
-                "revision",
-                "last_rotation_status",
-                "last_rotation_error_code",
-                "pending_operation",
-                "pending_interval",
-                "updated_at",
-            ]
-        )
-        row_id = row.pk
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_reset",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": baseline, "outcome": "accepted"},
-        )
-
-    try:
-        obs = client.update_schedule(target, baseline)
-    except RotationOutcomeUncertainError as exc:
-        with transaction.atomic():
-            row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
-            if row.revision == reserved_revision:
-                row.last_rotation_error_code = exc.code
-                row.save(update_fields=["last_rotation_error_code", "updated_at"])
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_reset",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": baseline, "outcome": "uncertain", "error_code": exc.code},
-        )
-        raise SecretRotationAdminError(SecretRotationAdminError.Kind.ROTATION_PENDING, exc.message) from None
-    except SecretRotationAdapterError as exc:
-        with transaction.atomic():
-            row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
-            if row.revision == reserved_revision:
-                row.last_rotation_status = "failed"
-                row.last_rotation_error_code = exc.code
-                row.pending_operation = ""
-                row.pending_interval = ""
-                row.save(
-                    update_fields=[
-                        "last_rotation_status",
-                        "last_rotation_error_code",
-                        "pending_operation",
-                        "pending_interval",
-                        "updated_at",
-                    ]
-                )
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_reset",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": baseline, "outcome": "failed", "error_code": exc.code},
-        )
-        raise SecretRotationAdminError(SecretRotationAdminError.Kind.PROVIDER_ERROR, exc.message) from None
-
-    with transaction.atomic():
-        row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
-        if row.revision != reserved_revision:
-            raise SecretRotationAdminError(
-                SecretRotationAdminError.Kind.REVISION_CONFLICT,
-                "The rotation policy changed concurrently; refresh and try again.",
-            )
-        row.has_override = False
-        row.interval_days = None
-        row.last_rotation_status = "succeeded"
-        row.last_rotation_error_code = ""
-        row.pending_operation = ""
-        row.pending_interval = ""
-        if obs.last_rotated_at:
-            row.last_rotated_at = _parse_iso(obs.last_rotated_at)
-        row.save()
-        _write_audit(
-            entity_id=row_id,
-            context="secret_rotation.schedule_reset",
-            audit=audit,
-            previous={"target": target, "interval": previous_interval},
-            current={"target": target, "interval": baseline, "outcome": "succeeded"},
-        )
-        return _build_status(target, row)
+    return _apply_schedule_mutation(
+        client,
+        target,
+        baseline,
+        expected_revision=expected_revision,
+        pending_operation="schedule_reset",
+        audit=audit,
+    )
 
 
 def _reserve_immediate_rotation(
@@ -998,6 +967,7 @@ def _reserve_immediate_rotation(
     target: SecretRotationTarget,
     audit: SecretRotationAuditContext,
 ) -> tuple[int, RotationInterval]:
+    """Reserve a target row for immediate rotation and enforce overlap guards."""
     with transaction.atomic():
         row, _ = SecretRotationPolicyState.objects.select_for_update().get_or_create(target=target)
         _reconcile_pending(row, client)
@@ -1056,6 +1026,7 @@ def _record_immediate_rotation_error(
     exc: SecretRotationAdapterError,
     audit: SecretRotationAuditContext,
 ) -> None:
+    """Persist uncertain or definitive immediate rotation errors and raise."""
     uncertain = isinstance(exc, RotationOutcomeUncertainError)
     with transaction.atomic():
         row = SecretRotationPolicyState.objects.select_for_update().get(pk=row_id)
@@ -1104,6 +1075,7 @@ def _finalize_immediate_rotation(
     effective: RotationInterval,
     obs: object,
 ) -> SecretRotationTargetStatus:
+    """Track pending versions, restore 'never' if promoted, and queue DC rotations."""
     if target == "dc-domain-password":
         # Rotate live native EC2 RAES domain controller credentials exhaustively
         # over the pinned management channel (#3032).

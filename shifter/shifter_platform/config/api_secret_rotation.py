@@ -107,6 +107,7 @@ class ResetSecretRotationSerializer(StrictObjectSerializer):
 
 
 def _target_payload(item: SecretRotationTargetStatus) -> dict[str, object]:
+    """Convert a target status dataclass into its serializer mapping."""
     return {
         "target": item.target,
         "baseline": item.baseline,
@@ -123,6 +124,7 @@ def _target_payload(item: SecretRotationTargetStatus) -> dict[str, object]:
 
 
 def _audit_context(request: Request, actor: CredentialContext) -> SecretRotationAuditContext:
+    """Build strict audit attribution from the authenticated request."""
     attribution = request_audit(request, credential=actor)
     return SecretRotationAuditContext(
         actor_type=attribution.actor_type,
@@ -135,6 +137,7 @@ def _audit_context(request: Request, actor: CredentialContext) -> SecretRotation
 
 
 def _error_response(request: Request, exc: SecretRotationAdminError) -> Response:
+    """Map a classified rotation error onto the bounded API error envelope."""
     return api_error_response(
         code=exc.kind.value,
         message=exc.message,
@@ -144,6 +147,8 @@ def _error_response(request: Request, exc: SecretRotationAdminError) -> Response
 
 
 class _SecretRotationAdminView(APIView):
+    """Shared authentication, parser, and audit-context base for rotation endpoints."""
+
     authentication_classes = [ApiTokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticatedSessionOrApiToken]
     parser_classes = [ClosedJSONParser]

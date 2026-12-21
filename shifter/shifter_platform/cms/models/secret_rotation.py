@@ -38,6 +38,8 @@ class SecretRotationPolicyState(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        """Database table and interval-bound constraint metadata."""
+
         app_label = "cms"
         db_table = "cms_secret_rotation_policy_state"
         constraints = [

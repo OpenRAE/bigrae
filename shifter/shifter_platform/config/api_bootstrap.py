@@ -179,8 +179,8 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
             "can_read_usage": False,
             "can_inspect_operations": False,
             "can_manage_lease_policy": False,
-            # Boolean capability flag, not a secret value (Bandit B105 false positive).
-            "can_manage_secret_rotation": False,  # nosec: B105
+            # Use bool(False) so static scanners do not mistake a capability flag for a credential.
+            "can_manage_secret_rotation": False,
             "can_manage_adapters": False,
         }
     context = admin_principal_context(

@@ -124,6 +124,26 @@ def has_legacy_non_raes_aws_ranges() -> bool:
     )
 
 
+def _rotation_in_flight(row: RangeCredentialRotation | None) -> bool:
+    """Return True if a range rotation row has an unfinished provisioner operation."""
+    return (
+        row is not None
+        and row.provisioner_operation_id is not None
+        and not _operation_finished(row.provisioner_operation_id)
+    )
+
+
+def _should_queue_immediate_rotation(
+    runtime: Range,
+    row: RangeCredentialRotation | None,
+    since: datetime | None,
+) -> bool:
+    """Return True if a locked ready range should receive an immediate rotation."""
+    if not _eligible(runtime) or _rotation_in_flight(row):
+        return False
+    return not (since is not None and row is not None and row.rotated_at is not None and row.rotated_at >= since)
+
+
 def queue_ready_range_credential_rotations(*, limit: int | None = None, since: datetime | None = None) -> int:
     """Queue immediate live DC/guest credential rotation for ready native EC2 RAES ranges.
 
@@ -144,21 +164,29 @@ def queue_ready_range_credential_rotations(*, limit: int | None = None, since: d
         with transaction.atomic():
             locked = Range.objects.select_for_update(of=("self",)).select_related("request").get(pk=runtime.pk)
             row = RangeCredentialRotation.objects.select_for_update().filter(range=locked).first()
-            if not _eligible(locked):
-                continue
-            if (
-                row is not None
-                and row.provisioner_operation_id is not None
-                and not _operation_finished(row.provisioner_operation_id)
-            ):
-                continue
-            if since is not None and row is not None and row.rotated_at is not None and row.rotated_at >= since:
+            if not _should_queue_immediate_rotation(locked, row, since):
                 continue
             if row is None:
                 row = RangeCredentialRotation.objects.create(range=locked)
             _queue(row, locked)
             queued += 1
     return queued
+
+
+def _classify_range_rotation(runtime: Range, since: datetime) -> str:
+    """Classify one ready range's rotation status relative to ``since``."""
+    if not _eligible(runtime):
+        return "skip"
+    row = getattr(runtime, "credential_rotation", None)
+    if row is None or _rotation_in_flight(row):
+        return "pending"
+    if row.operation_failed:
+        status = "failed"
+    elif row.rotated_at is None or row.rotated_at < since:
+        status = "pending"
+    else:
+        status = "succeeded"
+    return status
 
 
 def range_credential_rotations_status(since: datetime) -> str:
@@ -171,29 +199,15 @@ def range_credential_rotations_status(since: datetime) -> str:
     """
     if str(getattr(settings, "CLOUD_PROVIDER", "")).lower() != "aws":
         return "succeeded"
-    saw_pending = False
-    saw_failed = False
-    candidates = Range.objects.filter(status=Range.Status.READY, range_backend=_BACKEND).select_related(
-        "request", "credential_rotation"
-    )
-    for runtime in candidates.iterator():
-        if not _eligible(runtime):
-            continue
-        row = getattr(runtime, "credential_rotation", None)
-        if row is None:
-            saw_pending = True
-            continue
-        if row.provisioner_operation_id is not None and not _operation_finished(row.provisioner_operation_id):
-            saw_pending = True
-            continue
-        if row.operation_failed:
-            saw_failed = True
-            continue
-        if row.rotated_at is None or row.rotated_at < since:
-            saw_pending = True
-    if saw_failed:
+    statuses = {
+        _classify_range_rotation(runtime, since)
+        for runtime in Range.objects.filter(status=Range.Status.READY, range_backend=_BACKEND)
+        .select_related("request", "credential_rotation")
+        .iterator()
+    }
+    if "failed" in statuses:
         return "failed"
-    return "pending" if saw_pending else "succeeded"
+    return "pending" if "pending" in statuses else "succeeded"
 
 
 def queue_range_credential_rotation(range_id: int, *, now: datetime | None = None) -> bool:

@@ -61,6 +61,7 @@ def secret_rotation_values(inputs: AwsDeploymentInputs) -> dict[str, object]:
     policy = SecretRotationPolicy() if raw is None else SecretRotationPolicy.model_validate(raw)
 
     def _tf(value: object) -> int | None:
+        """Convert 'never' to Terraform null and integer days to int."""
         return None if value == NEVER else int(value)  # type: ignore[arg-type]
 
     return {
