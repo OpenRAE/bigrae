@@ -172,17 +172,19 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
     """Return action-derived presentation hints from the mandatory policy path."""
     actor = authenticated_credential(request)
     if actor.kind == "temporary":
-        return {
-            "can_administer_accounts": False,
-            "can_administer_platform": False,
-            "can_read_audit": False,
-            "can_read_usage": False,
-            "can_inspect_operations": False,
-            "can_manage_lease_policy": False,
-            # Use bool(False) so static scanners do not mistake a capability flag for a credential.
-            "can_manage_secret_rotation": False,
-            "can_manage_adapters": False,
-        }
+        return dict.fromkeys(
+            (
+                "can_administer_accounts",
+                "can_administer_platform",
+                "can_read_audit",
+                "can_read_usage",
+                "can_inspect_operations",
+                "can_manage_lease_policy",
+                "can_manage_secret_rotation",
+                "can_manage_adapters",
+            ),
+            False,
+        )
     context = admin_principal_context(
         actor,
         configured_authorization_provider(),
