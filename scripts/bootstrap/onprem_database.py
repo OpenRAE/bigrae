@@ -66,6 +66,7 @@ from onprem_storage_tls import OBJECT_STORE_NAME, STORAGE_NAMESPACE
 from onprem_types import JsonObject
 
 DATABASE_CUSTODY_FILENAME = "database-custody.json"
+_CURRENT_PRIMARY_JSONPATH = "jsonpath={.status.currentPrimary}"
 _CUSTODY_SCHEMA = "bigrae.database-custody.v1"
 _CUSTODY_KEYS = frozenset(
     {
@@ -173,6 +174,34 @@ class DatabaseCustody:
             self.value = candidate
 
 
+def _storage_custody_is_ready(storage: StorageCustody) -> bool:
+    """Return True when retained P03 storage custody records a confirmed, ready cluster."""
+    return bool(
+        storage.value.get("fsid")
+        and storage.value.get("disks_confirmed") is True
+        and storage.value.get("storage_contracts_sha256")
+        and storage.value.get("storage_ready") is True
+    )
+
+
+def _verify_storage_prerequisites(
+    state: FoundationState,
+    *,
+    expected_hosts: set[str] | None,
+    accepted_bindings: set[str] | frozenset[str] | None,
+) -> StorageContractCustody:
+    """Refuse database installation unless P03 storage contracts and OSD readiness are retained."""
+    storage_contracts = StorageContractCustody(state, accepted_bindings=accepted_bindings)
+    if storage_contracts.value.get("complete") is not True:
+        raise DeploymentInputError("database installation requires completed P03 storage contracts")
+    storage = StorageCustody(state)
+    if not _storage_custody_is_ready(storage):
+        raise DeploymentInputError("database installation requires completed P03 storage readiness custody")
+    if expected_hosts is not None and not expected_hosts.issubset(storage.value.get("hosts", {})):
+        raise DeploymentInputError("database installation requires retained P03 OSD records for every platform host")
+    return storage_contracts
+
+
 def _verify_database_prerequisites(
     state: FoundationState,
     *,
@@ -183,25 +212,54 @@ def _verify_database_prerequisites(
     contracts = ContractCustody(state)
     if contracts.value.get("complete") is not True:
         raise DeploymentInputError("database installation requires completed P02 foundation contracts")
-    storage_contracts = StorageContractCustody(state, accepted_bindings=accepted_bindings)
-    if storage_contracts.value.get("complete") is not True:
-        raise DeploymentInputError("database installation requires completed P03 storage contracts")
-    storage = StorageCustody(state)
-    if (
-        not storage.value.get("fsid")
-        or storage.value.get("disks_confirmed") is not True
-        or not storage.value.get("storage_contracts_sha256")
-        or storage.value.get("storage_ready") is not True
-    ):
-        raise DeploymentInputError("database installation requires completed P03 storage readiness custody")
-    if expected_hosts is not None and not expected_hosts.issubset(storage.value.get("hosts", {})):
-        raise DeploymentInputError("database installation requires retained P03 OSD records for every platform host")
+    storage_contracts = _verify_storage_prerequisites(
+        state,
+        expected_hosts=expected_hosts,
+        accepted_bindings=accepted_bindings,
+    )
     openbao = OpenbaoCustodyState.load(state)
     if openbao.value.get("root_token_revoked") is not True or not openbao.value.get("active_issuer_serial"):
         raise DeploymentInputError("database installation requires an active P04 OpenBao PKI issuer and revoked root")
     # Preserve completed storage contract lineage across successive database release upgrades (R1->R2->R3).
     if storage_contracts.value.get("binding") != state.value["binding"]:
         storage_contracts.authorize_binding_transition(str(state.value["binding"]))
+
+
+def _digest_json_document(value: JsonObject) -> str:
+    """Return canonical SHA-256 digest of a JSON-serializable mapping."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _release_predecessor_bindings(
+    full_dump: JsonObject,
+    digest: str,
+    *,
+    include_exact: bool,
+) -> list[str]:
+    """Compute authorized pre-database and pre-OpenBao bindings for one release manifest digest."""
+    candidates: list[str] = []
+    if include_exact:
+        # Also authorize an upgrade transition from a completed database-ready installation.
+        exact = copy.deepcopy(full_dump)
+        exact["settings"]["release_manifest_digest"] = digest
+        candidates.append(_digest_json_document(exact))
+    for include_none in (True, False):
+        candidate = copy.deepcopy(full_dump)
+        candidate["settings"]["release_manifest_digest"] = digest
+        if include_none:
+            candidate["settings"]["database"] = None
+        else:
+            candidate["settings"].pop("database", None)
+        candidates.append(_digest_json_document(candidate))
+        # Also authorize the pre-OpenBao P03 storage contract binding across P03 -> P04 -> P05.
+        for openbao_none in (True, False):
+            p03_candidate = copy.deepcopy(candidate)
+            if openbao_none:
+                p03_candidate["settings"]["openbao"] = None
+            else:
+                p03_candidate["settings"].pop("openbao", None)
+            candidates.append(_digest_json_document(p03_candidate))
+    return candidates
 
 
 def _database_settings_and_bindings(
@@ -219,37 +277,14 @@ def _database_settings_and_bindings(
             "database installation requires explicit foundation, storage, openbao, and database settings"
         )
     full_dump = config.model_dump(mode="json")
-    binding = hashlib.sha256(json.dumps(full_dump, sort_keys=True).encode("utf-8")).hexdigest()
+    binding = _digest_json_document(full_dump)
     release_digests = [full_dump["settings"]["release_manifest_digest"]]
     if previous_release_digest is not None:
         release_digests.append(previous_release_digest)
     predecessors: list[str] = []
     for digest in release_digests:
-        if previous_release_digest is not None and digest == previous_release_digest:
-            # Also authorize an upgrade transition from a completed database-ready installation.
-            upgrade_candidate = copy.deepcopy(full_dump)
-            upgrade_candidate["settings"]["release_manifest_digest"] = digest
-            predecessors.append(
-                hashlib.sha256(json.dumps(upgrade_candidate, sort_keys=True).encode("utf-8")).hexdigest()
-            )
-        for include_none in (True, False):
-            candidate = copy.deepcopy(full_dump)
-            candidate["settings"]["release_manifest_digest"] = digest
-            if include_none:
-                candidate["settings"]["database"] = None
-            else:
-                candidate["settings"].pop("database", None)
-            predecessors.append(hashlib.sha256(json.dumps(candidate, sort_keys=True).encode("utf-8")).hexdigest())
-            # Also authorize the pre-OpenBao P03 storage contract binding across P03 -> P04 -> P05.
-            for openbao_none in (True, False):
-                p03_candidate = copy.deepcopy(candidate)
-                if openbao_none:
-                    p03_candidate["settings"]["openbao"] = None
-                else:
-                    p03_candidate["settings"].pop("openbao", None)
-                predecessors.append(
-                    hashlib.sha256(json.dumps(p03_candidate, sort_keys=True).encode("utf-8")).hexdigest()
-                )
+        include_exact = previous_release_digest is not None and digest == previous_release_digest
+        predecessors.extend(_release_predecessor_bindings(full_dump, digest, include_exact=include_exact))
     return config, settings, binding, frozenset(predecessors)
 
 
@@ -462,23 +497,38 @@ def _validate_rendered_cnpg_deployment(rendered_yaml: str, *, operator_image: st
         raise DeploymentInputError("rendered CloudNativePG controller image does not match the verified release pin")
 
 
+def _is_cnpg_controller_deployment(doc: JsonObject) -> bool:
+    """Return True when ``doc`` is the CloudNativePG controller Deployment."""
+    metadata = doc.get("metadata")
+    return (
+        doc.get("kind") == "Deployment"
+        and isinstance(metadata, dict)
+        and metadata.get("name") == "cloudnative-pg-controller-manager"
+        and metadata.get("namespace") == CNPG_OPERATOR_NAMESPACE
+    )
+
+
+def _pin_container_operator_image(container: object, operator_image: str) -> None:
+    """Rewrite a controller container image and OPERATOR_IMAGE_NAME env var to the pinned digest."""
+    if not isinstance(container, dict):
+        return
+    container["image"] = operator_image
+    for env in container.get("env", []):
+        if isinstance(env, dict) and env.get("name") == "OPERATOR_IMAGE_NAME":
+            env["value"] = operator_image
+
+
 def _pin_rendered_cnpg_operator_images(rendered_yaml: str, *, operator_image: str) -> str:
     """Rewrite rendered CNPG Deployment image and OPERATOR_IMAGE_NAME to the exact digest reference."""
     import yaml
 
     docs = [doc for doc in yaml.safe_load_all(rendered_yaml) if isinstance(doc, dict)]
     for doc in docs:
-        if (
-            doc.get("kind") == "Deployment"
-            and doc.get("metadata", {}).get("name") == "cloudnative-pg-controller-manager"
-            and doc.get("metadata", {}).get("namespace") == CNPG_OPERATOR_NAMESPACE
-        ):
-            pod_spec = doc.get("spec", {}).get("template", {}).get("spec", {})
-            for container in pod_spec.get("containers", []):
-                container["image"] = operator_image
-                for env in container.get("env", []):
-                    if isinstance(env, dict) and env.get("name") == "OPERATOR_IMAGE_NAME":
-                        env["value"] = operator_image
+        if not _is_cnpg_controller_deployment(doc):
+            continue
+        pod_spec = doc.get("spec", {}).get("template", {}).get("spec", {})
+        for container in pod_spec.get("containers", []):
+            _pin_container_operator_image(container, operator_image)
     return yaml.safe_dump_all(docs, sort_keys=False)
 
 
@@ -536,24 +586,49 @@ def _read_cluster_system_identifier(primary: HostAccess, primary_pod: str) -> st
     ).stdout.strip()
 
 
+def _read_current_primary_pod(primary: HostAccess) -> str:
+    """Query the CloudNativePG cluster status for its current primary pod name."""
+    return primary.kubectl(
+        "get",
+        "cluster",
+        DATABASE_CLUSTER_NAME,
+        "-n",
+        DATABASE_NAMESPACE,
+        "-o",
+        _CURRENT_PRIMARY_JSONPATH,
+    ).stdout.strip()
+
+
+def _cluster_status_ready_primary(raw_json: str) -> str | None:
+    """Return the current primary pod name when status reports 3/3 Ready and backup health."""
+    cluster = json.loads(raw_json)
+    status = cluster.get("status") if isinstance(cluster, dict) else None
+    if not isinstance(status, dict) or status.get("readyInstances") != 3:
+        return None
+    conditions = {c.get("type"): c.get("status") for c in status.get("conditions", []) if isinstance(c, dict)}
+    ready = all(
+        (
+            conditions.get("Ready") == "True",
+            conditions.get("ContinuousArchiving") == "True",
+            bool(status.get("lastSuccessfulBackup")),
+        )
+    )
+    if not ready:
+        return None
+    primary_pod = str(status.get("currentPrimary", ""))
+    if not primary_pod:
+        raise DeploymentInputError("CloudNativePG cluster reported Ready without currentPrimary")
+    return primary_pod
+
+
 def _wait_for_cluster_and_read_identity(primary: HostAccess, *, timeout_seconds: int = 600) -> str:
     """Wait for 3/3 ready instances, backup readiness, and return PostgreSQL system_identifier."""
     deadline = time.monotonic() + timeout_seconds
     while True:
         raw = primary.kubectl("get", "cluster", DATABASE_CLUSTER_NAME, "-n", DATABASE_NAMESPACE, "-o", "json").stdout
-        cluster = json.loads(raw)
-        status = cluster.get("status") if isinstance(cluster, dict) else None
-        if isinstance(status, dict) and status.get("readyInstances") == 3:
-            conditions = {c.get("type"): c.get("status") for c in status.get("conditions", []) if isinstance(c, dict)}
-            if (
-                conditions.get("Ready") == "True"
-                and conditions.get("ContinuousArchiving") == "True"
-                and bool(status.get("lastSuccessfulBackup"))
-            ):
-                primary_pod = str(status.get("currentPrimary", ""))
-                if not primary_pod:
-                    raise DeploymentInputError("CloudNativePG cluster reported Ready without currentPrimary")
-                return _read_cluster_system_identifier(primary, primary_pod)
+        primary_pod = _cluster_status_ready_primary(raw)
+        if primary_pod is not None:
+            return _read_cluster_system_identifier(primary, primary_pod)
         if time.monotonic() >= deadline:
             raise DeploymentInputError("CloudNativePG cluster did not reach 3/3 Ready with completed base backup")
         time.sleep(10)
@@ -589,15 +664,7 @@ def _reconcile_duties_on_primary(
         raise DeploymentInputError("database settings are required for duty reconciliation")
     statements = build_duty_reconciliation_statements(settings.database, scram_verifiers=scram_verifiers)
     script = "\n".join(statements) + "\n"
-    raw = primary.kubectl(
-        "get",
-        "cluster",
-        DATABASE_CLUSTER_NAME,
-        "-n",
-        DATABASE_NAMESPACE,
-        "-o",
-        "jsonpath={.status.currentPrimary}",
-    ).stdout.strip()
+    raw = _read_current_primary_pod(primary)
     if not raw:
         raise DeploymentInputError("cannot reconcile database duties without a currentPrimary pod")
     primary.kubectl(
@@ -621,15 +688,7 @@ def _verify_duties_on_primary(primary: HostAccess, settings: OnpremSettings) -> 
     if settings.database is None:
         raise DeploymentInputError("database settings are required for privilege verification")
     script = build_privilege_verification_sql(settings.database)
-    raw = primary.kubectl(
-        "get",
-        "cluster",
-        DATABASE_CLUSTER_NAME,
-        "-n",
-        DATABASE_NAMESPACE,
-        "-o",
-        "jsonpath={.status.currentPrimary}",
-    ).stdout.strip()
+    raw = _read_current_primary_pod(primary)
     if not raw:
         raise DeploymentInputError("cannot verify database privileges without a currentPrimary pod")
     output = primary.kubectl(
@@ -652,14 +711,24 @@ def _verify_duties_on_primary(primary: HostAccess, settings: OnpremSettings) -> 
         raise DeploymentInputError("database privilege verification reported effective-authority violations")
 
 
-def run_database(options: DatabaseRunOptions, *, runner: ProcessRunner | None = None) -> None:
-    """Install, reconcile, and verify CloudNativePG PostgreSQL services on an admitted cluster."""
-    runner = runner or ProcessRunner()
-    config, settings, binding, predecessor_binding = _database_settings_and_bindings(
-        options.inputs, previous_release_digest=options.previous_release_digest
-    )
-    if settings.database is None:
-        raise DeploymentInputError("database installation requires settings.database")
+@dataclass(frozen=True)
+class _DatabaseInputs:
+    """Verified TLS material and scoped credentials loaded before state locking."""
+
+    ca_pem: str
+    server_cert_pem: str
+    server_key_pem: str
+    client_cert_pem: str
+    client_key_pem: str
+    backup_access_key: str
+    backup_secret_key: str
+    scram_verifiers: dict[str, str] | None
+    server_serial: str
+    client_serial: str
+
+
+def _load_database_inputs(options: DatabaseRunOptions, settings: OnpremSettings) -> _DatabaseInputs:
+    """Load, parse, and cryptographically verify TLS material and credential references."""
     ca_pem = reference_value(settings.ca_bundle_ref, options.inputs)
     server_cert_pem = reference_value(options.server_cert_ref, options.inputs)
     server_key_pem = reference_value(options.server_key_ref, options.inputs)
@@ -681,6 +750,119 @@ def run_database(options: DatabaseRunOptions, *, runner: ProcessRunner | None = 
         client_cert_pem=client_cert_pem,
         client_key_pem=client_key_pem,
     )
+    return _DatabaseInputs(
+        ca_pem=ca_pem,
+        server_cert_pem=server_cert_pem,
+        server_key_pem=server_key_pem,
+        client_cert_pem=client_cert_pem,
+        client_key_pem=client_key_pem,
+        backup_access_key=backup_access_key,
+        backup_secret_key=backup_secret_key,
+        scram_verifiers=scram_verifiers,
+        server_serial=server_serial,
+        client_serial=client_serial,
+    )
+
+
+def _check_existing_system_identifier(primary: HostAccess, custody: DatabaseCustody) -> None:
+    """On reruns, verify retained PostgreSQL system_identifier before any remote mutation."""
+    if custody.value["system_identifier"] is None:
+        return
+    current_primary = _read_current_primary_pod(primary)
+    if not current_primary:
+        raise DeploymentInputError("retained database cluster has no currentPrimary pod for identity check")
+    observed_id = _read_cluster_system_identifier(primary, current_primary)
+    custody.verify_or_record_system_identifier(observed_id)
+
+
+@dataclass(frozen=True)
+class _DatabaseReleaseBundle:
+    """Verified signed release manifest, staged artifacts, config, and extracted CNPG chart."""
+
+    manifest: OnpremReleaseManifest
+    staged: dict[str, Path]
+    configuration: JsonObject
+    chart_dir: Path
+
+
+@dataclass(frozen=True)
+class _DatabaseDeployTarget:
+    """Remote access handles and runtime settings for a database deployment."""
+
+    primary: HostAccess
+    access: dict[str, HostAccess]
+    settings: OnpremSettings
+    workdir: Path
+    runner: ProcessRunner
+
+
+def _deploy_and_verify_database(
+    target: _DatabaseDeployTarget,
+    release: _DatabaseReleaseBundle,
+    inputs: _DatabaseInputs,
+    custody: DatabaseCustody,
+) -> None:
+    """Import images, apply policies/operator/secrets/cluster, and verify duties on the primary."""
+    images = release.configuration["images"]
+    operator_image = str(images["cnpg_operator"])
+    postgres_image = str(images["postgres"])
+    operator_values = release.configuration["operator_values"]
+
+    _verify_backup_credentials_match_p03(
+        target.primary,
+        access_key=inputs.backup_access_key,
+        secret_key=inputs.backup_secret_key,
+    )
+    custody.record_tls(server_serial=inputs.server_serial, client_serial=inputs.client_serial)
+    if release.manifest.database is None:
+        raise DeploymentInputError("database release requires complete database artifacts")
+    _import_database_images(
+        target.access,
+        target.settings,
+        release.staged[DATABASE_IMAGES_ARCHIVE],
+        release.manifest.database.database_images.digest,
+    )
+
+    bundle = render_database_bundle(target.settings, operator_image=operator_image, postgres_image=postgres_image)
+    # Apply namespaces, admission policies, and default-deny network policies BEFORE starting the operator.
+    _apply_json_manifests(target.primary, bundle[:-2])
+    _install_cnpg_operator(
+        target.primary,
+        release.chart_dir,
+        operator_image=operator_image,
+        operator_values=operator_values,
+        workdir=target.workdir,
+        runner=target.runner,
+    )
+    secrets = build_database_secret_manifests(
+        ca_pem=inputs.ca_pem,
+        server_cert_pem=inputs.server_cert_pem,
+        server_key_pem=inputs.server_key_pem,
+        client_cert_pem=inputs.client_cert_pem,
+        client_key_pem=inputs.client_key_pem,
+        backup_access_key=inputs.backup_access_key,
+        backup_secret_key=inputs.backup_secret_key,
+    )
+    _apply_json_manifests(target.primary, secrets)
+    _verify_provisioned_secrets(target.primary, secrets)
+    contracts_sha = _apply_json_manifests(target.primary, bundle)
+    custody.record_contracts(contracts_sha256=contracts_sha)
+
+    system_id = _wait_for_cluster_and_read_identity(target.primary)
+    custody.verify_or_record_system_identifier(system_id)
+    _reconcile_duties_on_primary(target.primary, target.settings, scram_verifiers=inputs.scram_verifiers)
+    _verify_duties_on_primary(target.primary, target.settings)
+
+
+def run_database(options: DatabaseRunOptions, *, runner: ProcessRunner | None = None) -> None:
+    """Install, reconcile, and verify CloudNativePG PostgreSQL services on an admitted cluster."""
+    runner = runner or ProcessRunner()
+    config, settings, binding, predecessor_binding = _database_settings_and_bindings(
+        options.inputs, previous_release_digest=options.previous_release_digest
+    )
+    if settings.database is None:
+        raise DeploymentInputError("database installation requires settings.database")
+    loaded = _load_database_inputs(options, settings)
 
     with (
         foundation_state(options.state_root, binding=binding, predecessor_binding=predecessor_binding) as state,
@@ -693,77 +875,31 @@ def run_database(options: DatabaseRunOptions, *, runner: ProcessRunner | None = 
         )
         workdir = private_workdir(Path(temporary))
         manifest, staged, configuration, chart_dir = _verified_database_release(options.release, workdir, settings)
-        images = configuration["images"]
-        operator_image = str(images["cnpg_operator"])
-        postgres_image = str(images["postgres"])
-        operator_values = configuration["operator_values"]
         custody = DatabaseCustody.load(
             state,
             backup_bucket=settings.database.backup_bucket,
             require_existing=(options.previous_release_digest is not None),
         )
-        if custody.value["system_identifier"] is None and scram_verifiers is None:
+        if custody.value["system_identifier"] is None and loaded.scram_verifiers is None:
             raise DeploymentInputError(
                 "initial database installation requires --workload-credentials-ref for SCRAM-SHA-256 logins"
             )
 
         access = authenticated_access(settings, options.inputs, workdir, config.secrets["operator_ssh_key"], runner)
         primary = access[min(settings.inventory.platform_hosts, key=lambda h: h.name).name]
-        # On reruns, verify retained PostgreSQL system_identifier BEFORE any remote mutation.
-        if custody.value["system_identifier"] is not None:
-            current_primary = primary.kubectl(
-                "get",
-                "cluster",
-                DATABASE_CLUSTER_NAME,
-                "-n",
-                DATABASE_NAMESPACE,
-                "-o",
-                "jsonpath={.status.currentPrimary}",
-            ).stdout.strip()
-            if not current_primary:
-                raise DeploymentInputError("retained database cluster has no currentPrimary pod for identity check")
-            observed_id = _read_cluster_system_identifier(primary, current_primary)
-            custody.verify_or_record_system_identifier(observed_id)
-
-        _verify_backup_credentials_match_p03(
-            primary,
-            access_key=backup_access_key,
-            secret_key=backup_secret_key,
-        )
-        custody.record_tls(server_serial=server_serial, client_serial=client_serial)
-        if manifest.database is None:
-            raise DeploymentInputError("database release requires complete database artifacts")
-        _import_database_images(
-            access, settings, staged[DATABASE_IMAGES_ARCHIVE], manifest.database.database_images.digest
-        )
-
-        bundle = render_database_bundle(settings, operator_image=operator_image, postgres_image=postgres_image)
-        # Apply namespaces, admission policies, and default-deny network policies BEFORE starting the operator.
-        _apply_json_manifests(primary, bundle[:-2])
-        _install_cnpg_operator(
-            primary,
-            chart_dir,
-            operator_image=operator_image,
-            operator_values=operator_values,
+        _check_existing_system_identifier(primary, custody)
+        target = _DatabaseDeployTarget(
+            primary=primary,
+            access=access,
+            settings=settings,
             workdir=workdir,
             runner=runner,
         )
-        secrets = build_database_secret_manifests(
-            ca_pem=ca_pem,
-            server_cert_pem=server_cert_pem,
-            server_key_pem=server_key_pem,
-            client_cert_pem=client_cert_pem,
-            client_key_pem=client_key_pem,
-            backup_access_key=backup_access_key,
-            backup_secret_key=backup_secret_key,
+        release = _DatabaseReleaseBundle(
+            manifest=manifest,
+            staged=staged,
+            configuration=configuration,
+            chart_dir=chart_dir,
         )
-        _apply_json_manifests(primary, secrets)
-        _verify_provisioned_secrets(primary, secrets)
-        contracts_sha = _apply_json_manifests(primary, bundle)
-        custody.record_contracts(contracts_sha256=contracts_sha)
-
-        system_id = _wait_for_cluster_and_read_identity(primary)
-        custody.verify_or_record_system_identifier(system_id)
-        _reconcile_duties_on_primary(primary, settings, scram_verifiers=scram_verifiers)
-        _verify_duties_on_primary(primary, settings)
+        _deploy_and_verify_database(target, release, loaded, custody)
         state.checkpoint("database-ready")

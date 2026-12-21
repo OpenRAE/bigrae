@@ -517,23 +517,8 @@ _ERR_REASON_PREFIX = "Reason: "
 _ERR_STAGE_PREFIX = "Last recorded stage: "
 
 
-def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
-    """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
-    onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
-    onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
-    onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
-    onprem.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
-    onprem_storage = subparsers.add_parser(
-        "onprem-storage", help="Install dedicated Rook/Ceph block and RGW object storage"
-    )
-    onprem_storage.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
-    onprem_storage.add_argument("--release", required=True, help="Approved complete storage release directory")
-    onprem_storage.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
-    onprem_storage.add_argument(
-        "--confirm-disks",
-        default="",
-        help="Deployment name confirming initial destructive preparation of reserved platform data disks",
-    )
+def _add_onprem_database_subparser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the dedicated CloudNativePG PostgreSQL subcommand."""
     onprem_database = subparsers.add_parser(
         "onprem-database", help="Install dedicated CloudNativePG PostgreSQL services"
     )
@@ -557,6 +542,26 @@ def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
     onprem_database.add_argument(
         "--previous-release-digest", default="", help="Optional predecessor release manifest digest for upgrades"
     )
+
+
+def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
+    """Register the dedicated on-prem foundation, storage, database, and OpenBao subcommands."""
+    onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
+    onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
+    onprem.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    onprem_storage = subparsers.add_parser(
+        "onprem-storage", help="Install dedicated Rook/Ceph block and RGW object storage"
+    )
+    onprem_storage.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    onprem_storage.add_argument("--release", required=True, help="Approved complete storage release directory")
+    onprem_storage.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    onprem_storage.add_argument(
+        "--confirm-disks",
+        default="",
+        help="Deployment name confirming initial destructive preparation of reserved platform data disks",
+    )
+    _add_onprem_database_subparser(subparsers)
     openbao = subparsers.add_parser(
         "onprem-openbao",
         help="Install, unseal, activate PKI, or rotate secrets for dedicated OpenBao services",

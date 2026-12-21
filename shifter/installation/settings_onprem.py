@@ -429,17 +429,9 @@ class OnpremSettings(_ContractModel):
             if any(not any(_usable(ip, segment) for segment in trusted) for ip in role.allowed_ip_sans):
                 raise ValueError("OpenBao PKI IP SANs must belong to trusted management, platform, or service networks")
 
-    def _database_bindings(self) -> None:
-        """Require P02/P03/P04 prerequisites, declared backup bucket, and compatible PKI roles."""
-        database = self.database
-        if database is None:
-            return
-        if self.foundation is None or self.storage is None or self.openbao is None:
-            raise ValueError("database installation requires explicit foundation, storage, and openbao bindings")
-        backup_buckets = {bucket.name for bucket in self.storage.buckets if bucket.duty == "database-backups"}
-        if database.backup_bucket not in backup_buckets:
-            raise ValueError("database backup_bucket must match a declared storage bucket with duty database-backups")
-        roles_by_name = {role.name: role for role in self.openbao.pki.roles}
+    def _validate_database_pki_roles(self, database: DatabaseSettings, openbao: OpenbaoSettings) -> None:
+        """Require server-only SAN coverage and client-only DNS identity on declared PKI roles."""
+        roles_by_name = {role.name: role for role in openbao.pki.roles}
         if database.server_pki_role not in roles_by_name or database.client_pki_role not in roles_by_name:
             raise ValueError("database PKI roles must match declared openbao.pki.roles entries")
         server_role = roles_by_name[database.server_pki_role]
@@ -458,6 +450,18 @@ class OnpremSettings(_ContractModel):
             raise ValueError("database client_pki_role must be client-only")
         if not client_role.allowed_dns_names:
             raise ValueError("database client_pki_role must declare at least one allowed DNS identity")
+
+    def _database_bindings(self) -> None:
+        """Require P02/P03/P04 prerequisites, declared backup bucket, and compatible PKI roles."""
+        database = self.database
+        if database is None:
+            return
+        if self.foundation is None or self.storage is None or self.openbao is None:
+            raise ValueError("database installation requires explicit foundation, storage, and openbao bindings")
+        backup_buckets = {bucket.name for bucket in self.storage.buckets if bucket.duty == "database-backups"}
+        if database.backup_bucket not in backup_buckets:
+            raise ValueError("database backup_bucket must match a declared storage bucket with duty database-backups")
+        self._validate_database_pki_roles(database, self.openbao)
 
     def _foundation_bindings(self, bindings: list[object]) -> None:
         """Validate complete bindings and exclude participant-controlled destinations."""

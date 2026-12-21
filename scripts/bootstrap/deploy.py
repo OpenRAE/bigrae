@@ -49,7 +49,9 @@ _RELEASE_GATED_COMMANDS = frozenset(
     }
 )
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
-_PREIMPORT_UNSAFE_SUFFIXES = tuple(".py .pth .so .dll .dylib .tf .tfvars .yaml .yml .json .sh .j2 .tpl".split())  # noqa: SIM905
+_PREIMPORT_UNSAFE_SUFFIXES = tuple(
+    ".py .pth .so .dll .dylib .tf .tfvars .yaml .yml .json .sh .j2 .tpl".split()  # noqa: SIM905
+)
 
 
 def _preimport_unsafe_ignored(lines: list[str]) -> bool:

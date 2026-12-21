@@ -131,9 +131,13 @@ def _revoke_direct_object_grants(settings: DatabaseSettings) -> list[str]:
     for binding in sorted(settings.workload_bindings, key=lambda item: (item.duty, item.login)):
         if binding.duty in NON_MIGRATION_DUTIES:
             login_role = _quote_ident(binding.login)
-            statements.append(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {login_role};")
-            statements.append(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {login_role};")
-            statements.append(f"REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM {login_role};")
+            statements.extend(
+                [
+                    f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {login_role};",
+                    f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {login_role};",
+                    f"REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM {login_role};",
+                ]
+            )
     return statements
 
 
@@ -239,9 +243,13 @@ def _append_binding_statements(
     if duty in _SINGLE_GROUP_GRANTS:
         statements.append(f"GRANT {_quote_ident(_SINGLE_GROUP_GRANTS[duty])} TO {role};")
     elif duty == "openfga_migrator":
-        statements.append(f"GRANT {_quote_ident('shifter_openfga_owner')} TO {role};")
-        statements.append(f"GRANT {_quote_ident('shifter_openfga_runtime')} TO {role} WITH ADMIN OPTION;")
-        statements.append(f"GRANT {_quote_ident('shifter_openfga_admin')} TO {role} WITH ADMIN OPTION;")
+        statements.extend(
+            [
+                f"GRANT {_quote_ident('shifter_openfga_owner')} TO {role};",
+                f"GRANT {_quote_ident('shifter_openfga_runtime')} TO {role} WITH ADMIN OPTION;",
+                f"GRANT {_quote_ident('shifter_openfga_admin')} TO {role} WITH ADMIN OPTION;",
+            ]
+        )
     elif duty == "guacamole_admin":
         guacamole_logins.append(login)
     statements.append(f"GRANT CONNECT ON DATABASE {target_db} TO {role};")
@@ -301,34 +309,13 @@ def _query_flagged(cursor: DutyCursor, query: str, params: Sequence[str] | None 
     return row is None or bool(row[0])
 
 
-def _check_binding_privileges(
-    cursor: DutyCursor,
-    binding: object,
-    databases: tuple[str, ...],
-) -> list[PrivilegeViolation]:
-    """Check inherited admin, schema CREATE, cross-DB, DML, and SECURITY DEFINER invariants for one login."""
-    login = str(binding.login)  # type: ignore[attr-defined]
-    duty = str(binding.duty)  # type: ignore[attr-defined]
-    database = str(binding.database)  # type: ignore[attr-defined]
+def _check_non_migration_and_dml(cursor: DutyCursor, login: str, duty: str, database: str) -> list[PrivilegeViolation]:
+    """Check schema CREATE, provisioner DML, and SECURITY DEFINER ownership for one login."""
     found: list[PrivilegeViolation] = []
-    if _query_flagged(
-        cursor,
-        """SELECT EXISTS (
-            SELECT FROM pg_roles r WHERE pg_has_role(%s, r.oid, 'MEMBER')
-            AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
-        )""",
-        [login],
-    ):
-        found.append(PrivilegeViolation(login, database, "unexpected inherited administrative role attribute"))
     if duty in NON_MIGRATION_DUTIES and _query_flagged(
         cursor, "SELECT has_schema_privilege(%s, 'public', 'CREATE')", [login]
     ):
         found.append(PrivilegeViolation(login, database, "non-migration login holds CREATE on public schema"))
-    for other_db in databases:
-        if other_db != database and _query_flagged(
-            cursor, "SELECT has_database_privilege(%s, %s, 'CONNECT,CREATE,TEMPORARY')", [login, other_db]
-        ):
-            found.append(PrivilegeViolation(login, other_db, "cross-database privilege is not denied"))
     if duty == "provisioner_lambda" and _query_flagged(
         cursor,
         "SELECT has_table_privilege(%s, 'django_migrations', 'INSERT,UPDATE,DELETE,TRUNCATE')",
@@ -349,6 +336,34 @@ def _check_binding_privileges(
     return found
 
 
+def _check_binding_privileges(
+    cursor: DutyCursor,
+    binding: object,
+    databases: tuple[str, ...],
+) -> list[PrivilegeViolation]:
+    """Check inherited admin, schema CREATE, cross-DB, DML, and SECURITY DEFINER invariants for one login."""
+    login = str(binding.login)  # type: ignore[attr-defined]
+    duty = str(binding.duty)  # type: ignore[attr-defined]
+    database = str(binding.database)  # type: ignore[attr-defined]
+    found: list[PrivilegeViolation] = []
+    if _query_flagged(
+        cursor,
+        """SELECT EXISTS (
+            SELECT FROM pg_roles r WHERE pg_has_role(%s, r.oid, 'MEMBER')
+            AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+        )""",
+        [login],
+    ):
+        found.append(PrivilegeViolation(login, database, "unexpected inherited administrative role attribute"))
+    for other_db in databases:
+        if other_db != database and _query_flagged(
+            cursor, "SELECT has_database_privilege(%s, %s, 'CONNECT,CREATE,TEMPORARY')", [login, other_db]
+        ):
+            found.append(PrivilegeViolation(login, other_db, "cross-database privilege is not denied"))
+    found.extend(_check_non_migration_and_dml(cursor, login, duty, database))
+    return found
+
+
 def verify_effective_privileges(cursor: DutyCursor, settings: DatabaseSettings) -> list[PrivilegeViolation]:
     """Check effective PostgreSQL privileges across every workload login and sibling database."""
     databases = (
@@ -363,6 +378,47 @@ def verify_effective_privileges(cursor: DutyCursor, settings: DatabaseSettings) 
     if _query_flagged(cursor, "SELECT has_schema_privilege('public', 'public', 'CREATE')"):
         violations.append(PrivilegeViolation("PUBLIC", "*", "PUBLIC retains CREATE privilege on public schema"))
     return violations
+
+
+def _db_privilege_checks_sql(db: str, settings: DatabaseSettings) -> list[str]:
+    """Build per-database PUBLIC and workload-login effective-privilege SQL assertions."""
+    _quote_ident(db)
+    lines = [
+        f"\\connect {db}",
+        f"SELECT 'PUBLIC:{db}:schema_create' WHERE has_schema_privilege('public', 'public', 'CREATE');",
+        (
+            f"SELECT 'PUBLIC:{db}:func_exec' WHERE EXISTS ("  # noqa: S608  # nosec B608
+            "SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = 'public' AND has_function_privilege('public', p.oid, 'EXECUTE'));"
+        ),
+        (
+            f"SELECT 'PUBLIC:{db}:default_acl' WHERE EXISTS ("  # noqa: S608  # nosec B608
+            "SELECT FROM pg_default_acl d, unnest(d.defaclacl) AS acl "
+            "WHERE acl::text LIKE '=%');"
+        ),
+    ]
+    for binding in sorted(settings.workload_bindings, key=lambda item: (item.duty, item.login)):
+        if binding.duty in NON_MIGRATION_DUTIES:
+            lines.extend(
+                [
+                    (
+                        f"SELECT '{binding.login}:{db}:schema_create' WHERE "
+                        f"has_schema_privilege('{binding.login}', 'public', 'CREATE');"
+                    ),
+                    (
+                        f"SELECT '{binding.login}:{db}:secdef_owner' WHERE EXISTS ("  # noqa: S608  # nosec B608
+                        "SELECT FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner "
+                        f"WHERE r.rolname = '{binding.login}' AND p.prosecdef);"
+                    ),
+                ]
+            )
+        if binding.duty == "provisioner_lambda" and db == settings.application_database:
+            lines.append(
+                f"SELECT '{binding.login}:{db}:app_dml' WHERE "
+                "to_regclass('public.django_migrations') IS NOT NULL AND "
+                f"has_table_privilege('{binding.login}', 'django_migrations', 'INSERT,UPDATE,DELETE,TRUNCATE');"
+            )
+    return lines
 
 
 def build_privilege_verification_sql(settings: DatabaseSettings) -> str:
@@ -391,34 +447,5 @@ def build_privilege_verification_sql(settings: DatabaseSettings) -> str:
                 f"has_database_privilege('{binding.login}', '{other_db}', 'CONNECT,CREATE,TEMPORARY');"
             )
     for db in databases:
-        _quote_ident(db)
-        lines.append(f"\\connect {db}")
-        lines.append(f"SELECT 'PUBLIC:{db}:schema_create' WHERE has_schema_privilege('public', 'public', 'CREATE');")
-        lines.append(
-            f"SELECT 'PUBLIC:{db}:func_exec' WHERE EXISTS ("  # noqa: S608  # nosec B608
-            "SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-            "WHERE n.nspname = 'public' AND has_function_privilege('public', p.oid, 'EXECUTE'));"
-        )
-        lines.append(
-            f"SELECT 'PUBLIC:{db}:default_acl' WHERE EXISTS ("  # noqa: S608  # nosec B608
-            "SELECT FROM pg_default_acl d, unnest(d.defaclacl) AS acl "
-            "WHERE acl::text LIKE '=%');"
-        )
-        for binding in sorted(settings.workload_bindings, key=lambda item: (item.duty, item.login)):
-            if binding.duty in NON_MIGRATION_DUTIES:
-                lines.append(
-                    f"SELECT '{binding.login}:{db}:schema_create' WHERE "
-                    f"has_schema_privilege('{binding.login}', 'public', 'CREATE');"
-                )
-                lines.append(
-                    f"SELECT '{binding.login}:{db}:secdef_owner' WHERE EXISTS ("  # noqa: S608  # nosec B608
-                    "SELECT FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner "
-                    f"WHERE r.rolname = '{binding.login}' AND p.prosecdef);"
-                )
-            if binding.duty == "provisioner_lambda" and db == settings.application_database:
-                lines.append(
-                    f"SELECT '{binding.login}:{db}:app_dml' WHERE "
-                    "to_regclass('public.django_migrations') IS NOT NULL AND "
-                    f"has_table_privilege('{binding.login}', 'django_migrations', 'INSERT,UPDATE,DELETE,TRUNCATE');"
-                )
+        lines.extend(_db_privilege_checks_sql(db, settings))
     return "\n".join(lines) + "\n"

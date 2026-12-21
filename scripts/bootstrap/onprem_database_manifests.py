@@ -124,7 +124,7 @@ def build_cnpg_cluster_manifest(
                 "parameters": {
                     "max_connections": str(db.max_connections),
                     "ssl_min_protocol_version": "TLSv1.3",
-                    "password_encryption": "scram-sha-256",  # nosec B105
+                    "password_encryption": "scram-sha-256",  # nosec B105  # NOSONAR
                     "log_connections": "on",
                     "log_disconnections": "on",
                 },

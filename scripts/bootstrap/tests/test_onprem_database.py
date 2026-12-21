@@ -612,3 +612,387 @@ def test_storage_contract_lineage_survives_consecutive_binding_transitions(tmp_p
         assert sc.storage.value["storage_ready"] is True
         reloaded = StorageContractCustody(state, accepted_bindings={"3" * 64})
         assert reloaded.value["complete"] is True
+
+
+def test_parse_backup_credentials_and_custody_error_paths(tmp_path: Path):
+    from onprem_database import _parse_backup_credentials
+
+    ak, sk = _parse_backup_credentials(json.dumps({"access_key_id": "AKIA123456", "secret_access_key": "SECRET123456"}))
+    assert ak == "AKIA123456" and sk == "SECRET123456"
+    for bad in (
+        "not-json",
+        json.dumps({"access_key_id": "short", "secret_access_key": "short"}),
+        json.dumps({"a": "b"}),
+    ):
+        with pytest.raises(DeploymentInputError, match="backup credentials"):
+            _parse_backup_credentials(bad)
+
+    state_root = tmp_path / "state"
+    with foundation_state(state_root, binding="a" * 64) as state:
+        with pytest.raises(DeploymentInputError, match="missing for an already-ready"):
+            DatabaseCustody.load(state, backup_bucket="synthetic-db-backups", require_existing=True)
+        custody = DatabaseCustody.load(state, backup_bucket="synthetic-db-backups")
+        with pytest.raises(DeploymentInputError, match="system_identifier is invalid"):
+            custody.verify_or_record_system_identifier("not-a-number")
+        (state_root / "database-custody.json").write_text("{bad json", encoding="utf-8")
+        with pytest.raises(DeploymentInputError, match="unsafe, malformed, or foreign"):
+            DatabaseCustody.load(state, backup_bucket="synthetic-db-backups")
+
+
+def _make_fake_db_runner(
+    tmp_path: Path,
+    *,
+    rendered_chart: str,
+    status_payload: dict[str, object],
+    p03_secret: dict[str, object],
+    applied_secrets: dict[str, dict[str, object]],
+    commands: list[list[str]],
+    verify_output: str = "",
+):
+    from types import SimpleNamespace
+
+    class _FakeRunner:
+        def run(self, command: list[str], *, input_text: str | None = None, **_kwargs):
+            commands.append(list(command))
+            joined = " ".join(command)
+            if command[:2] == ["helm", "template"]:
+                return SimpleNamespace(stdout=rendered_chart)
+            if "mktemp -d" in joined:
+                return SimpleNamespace(stdout=f"{tmp_path}/stage-123\n")
+            if "apply --server-side -f -" in joined and input_text and input_text.lstrip().startswith("{"):
+                bundle = json.loads(input_text)
+                for item in bundle.get("items", []):
+                    if item.get("kind") == "Secret":
+                        applied_secrets[item["metadata"]["name"]] = item
+                return SimpleNamespace(stdout="")
+            if "get secret rook-ceph-object-user-" in joined:
+                return SimpleNamespace(stdout=json.dumps(p03_secret))
+            if "get secret " in joined:
+                parts = joined.split()
+                secret_name = parts[parts.index("secret") + 1]
+                return SimpleNamespace(stdout=json.dumps(applied_secrets[secret_name]))
+            if "jsonpath={.status.currentPrimary}" in joined:
+                has_primary = bool(status_payload["status"].get("currentPrimary"))  # type: ignore[union-attr]
+                return SimpleNamespace(stdout="bigrae-postgres-1\n" if has_primary else "")
+            if "get cluster " in joined:
+                return SimpleNamespace(stdout=json.dumps(status_payload))
+            if "SELECT system_identifier" in joined:
+                return SimpleNamespace(stdout="7412345678901234567\n")
+            if "psql -q -v ON_ERROR_STOP=1" in joined:
+                return SimpleNamespace(stdout=verify_output)
+            return SimpleNamespace(stdout="")
+
+    return _FakeRunner()
+
+
+def _sample_db_fixture(tmp_path: Path):
+    """Build shared synthetic CNPG chart, status, P03 secret, and HostAccess objects for unit tests."""
+    import base64
+
+    from onprem_access import HostAccess
+
+    settings = _sample_onprem_settings()
+    rendered_chart = (
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n"
+        "  name: cloudnative-pg-controller-manager\n  namespace: cnpg-system\n"
+        "spec:\n  template:\n    spec:\n      serviceAccountName: cnpg-manager\n"
+        "      containers:\n        - name: manager\n          image: registry.example.invalid/cnpg-operator:1.26.0\n"
+        "          env:\n            - name: OPERATOR_IMAGE_NAME\n"
+        "              value: registry.example.invalid/cnpg-operator:1.26.0\n"
+    )
+    ready_status: dict[str, object] = {
+        "status": {
+            "readyInstances": 3,
+            "currentPrimary": "bigrae-postgres-1",
+            "lastSuccessfulBackup": "2026-12-20T00:00:00Z",
+            "conditions": [
+                {"type": "Ready", "status": "True"},
+                {"type": "ContinuousArchiving", "status": "True"},
+            ],
+        }
+    }
+    p03_secret: dict[str, object] = {
+        "data": {
+            "AccessKey": base64.b64encode(b"BACKUPKEY123").decode("ascii"),
+            "SecretKey": base64.b64encode(b"BACKUPSEC123").decode("ascii"),
+        }
+    }
+    ssh_cfg = tmp_path / "ssh_config"
+    ssh_cfg.write_text("", encoding="utf-8")
+    commands: list[list[str]] = []
+    runner = _make_fake_db_runner(
+        tmp_path,
+        rendered_chart=rendered_chart,
+        status_payload=ready_status,
+        p03_secret=p03_secret,
+        applied_secrets={},
+        commands=commands,
+    )
+    access_map = {
+        h.name: HostAccess(host=str(h.management_address), config=ssh_cfg, runner=runner)  # type: ignore[arg-type]
+        for h in settings.inventory.platform_hosts
+    }
+    primary = access_map[min(settings.inventory.platform_hosts, key=lambda h: h.name).name]
+    return settings, rendered_chart, ready_status, p03_secret, ssh_cfg, commands, runner, access_map, primary
+
+
+def test_database_operator_install_image_import_wait_and_duty_reconciliation(tmp_path: Path):
+    from onprem_access import HostAccess
+    from onprem_database import (
+        _import_database_images,
+        _install_cnpg_operator,
+        _reconcile_duties_on_primary,
+        _verify_duties_on_primary,
+        _wait_for_cluster_and_read_identity,
+    )
+
+    settings, rendered_chart, ready_status, p03_secret, ssh_cfg, commands, runner, access_map, primary = (
+        _sample_db_fixture(tmp_path)
+    )
+    op_image = "registry.example.invalid/cnpg-operator@sha256:" + "b" * 64
+    img_archive = tmp_path / DATABASE_IMAGES_ARCHIVE
+    img_archive.write_bytes(b"fake-zstd-images")
+    img_digest = "sha256:" + hashlib.sha256(b"fake-zstd-images").hexdigest()
+    _import_database_images(access_map, settings, img_archive, img_digest)
+    assert sum(1 for c in commands if c[0] == "scp") == len(settings.inventory.platform_hosts)
+
+    chart_dir = tmp_path / "chart"
+    chart_dir.mkdir()
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    _install_cnpg_operator(
+        primary,
+        chart_dir,
+        operator_image=op_image,
+        operator_values={"replicaCount": 1},
+        workdir=workdir,
+        runner=runner,  # type: ignore[arg-type]
+    )
+    assert (workdir / "cnpg-values.json").is_file()
+    assert _wait_for_cluster_and_read_identity(primary) == "7412345678901234567"
+    _reconcile_duties_on_primary(primary, settings)
+    _verify_duties_on_primary(primary, settings)
+
+    def _access(payload: dict[str, object], verify_output: str = "") -> HostAccess:
+        fake = _make_fake_db_runner(
+            tmp_path,
+            rendered_chart=rendered_chart,
+            status_payload=payload,
+            p03_secret=p03_secret,
+            applied_secrets={},
+            commands=[],
+            verify_output=verify_output,
+        )
+        return HostAccess(host="192.0.2.18", config=ssh_cfg, runner=fake)  # type: ignore[arg-type]
+
+    no_primary_status = {**ready_status, "status": {**ready_status["status"], "currentPrimary": ""}}  # type: ignore[dict-item]
+    bad_primary = _access(no_primary_status)
+    with pytest.raises(DeploymentInputError, match="without currentPrimary"):
+        _wait_for_cluster_and_read_identity(bad_primary)
+    with pytest.raises(DeploymentInputError, match="without a currentPrimary"):
+        _reconcile_duties_on_primary(bad_primary, settings)
+    with pytest.raises(DeploymentInputError, match="without a currentPrimary"):
+        _verify_duties_on_primary(bad_primary, settings)
+    with pytest.raises(DeploymentInputError, match="violations"):
+        _verify_duties_on_primary(_access(ready_status, verify_output="bad\n"), settings)
+    with pytest.raises(DeploymentInputError, match="did not reach 3/3 Ready"):
+        _wait_for_cluster_and_read_identity(_access({"status": {"readyInstances": 1}}), timeout_seconds=0)
+
+
+def test_deploy_and_verify_database_end_to_end(tmp_path: Path):
+    from installation.onprem_release import ArtifactPin, DatabaseArtifacts, OnpremReleaseManifest
+
+    from onprem_access import HostAccess
+    from onprem_database import (
+        DatabaseRunOptions,
+        _check_existing_system_identifier,
+        _DatabaseDeployTarget,
+        _DatabaseReleaseBundle,
+        _deploy_and_verify_database,
+        _load_database_inputs,
+    )
+
+    settings, rendered_chart, _ready_status, p03_secret, ssh_cfg, _commands, runner, access_map, primary = (
+        _sample_db_fixture(tmp_path)
+    )
+    op_image = "registry.example.invalid/cnpg-operator@sha256:" + "b" * 64
+    pg_image = "registry.example.invalid/postgres@sha256:" + "c" * 64
+    bad_runner = _make_fake_db_runner(
+        tmp_path,
+        rendered_chart=rendered_chart,
+        status_payload={"status": {"currentPrimary": ""}},
+        p03_secret=p03_secret,
+        applied_secrets={},
+        commands=[],
+    )
+    bad_primary = HostAccess(host="192.0.2.18", config=ssh_cfg, runner=bad_runner)  # type: ignore[arg-type]
+
+    ca_pem, srv_crt, srv_key, cli_crt, cli_key = _generate_ca_and_certs()
+    inputs_dir = tmp_path / "inputs"
+    (inputs_dir / "trust").mkdir(parents=True)
+    for name, content in (
+        ("trust/ca.pem", ca_pem),
+        ("trust/srv.pem", srv_crt),
+        ("trust/srv.key", srv_key),
+        ("trust/cli.pem", cli_crt),
+        ("trust/cli.key", cli_key),
+        ("trust/backup.json", json.dumps({"access_key_id": "BACKUPKEY123", "secret_access_key": "BACKUPSEC123"})),
+        ("trust/workloads.json", json.dumps({"portal_app_login": "synthetic-strong-password-1234"})),
+    ):
+        file_path = inputs_dir / name
+        file_path.write_text(content, encoding="utf-8")
+        file_path.chmod(0o600)
+    settings = settings.model_copy(update={"ca_bundle_ref": "file:trust/ca.pem"})
+    options = DatabaseRunOptions(
+        inputs=inputs_dir,
+        release=tmp_path / "release",
+        state_root=tmp_path / "state",
+        server_cert_ref="file:trust/srv.pem",
+        server_key_ref="file:trust/srv.key",
+        client_cert_ref="file:trust/cli.pem",
+        client_key_ref="file:trust/cli.key",
+        backup_credentials_ref="file:trust/backup.json",
+        workload_credentials_ref="file:trust/workloads.json",
+    )
+    loaded = _load_database_inputs(options, settings)
+    img_archive = tmp_path / DATABASE_IMAGES_ARCHIVE
+    img_archive.write_bytes(b"fake-zstd-images")
+    img_digest = "sha256:" + hashlib.sha256(b"fake-zstd-images").hexdigest()
+    pin = ArtifactPin(
+        version="0.24.0",
+        origin="https://example.invalid/artifacts",
+        architecture="amd64",
+        digest=img_digest,
+    )
+    manifest = OnpremReleaseManifest.model_construct(
+        database=DatabaseArtifacts(cnpg_chart=pin, database_images=pin, database_configuration=pin)
+    )
+    chart_dir = tmp_path / "chart"
+    chart_dir.mkdir()
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    with foundation_state(tmp_path / "deploy-state", binding="a" * 64) as state:
+        custody = DatabaseCustody.load(state, backup_bucket=settings.database.backup_bucket)
+        _check_existing_system_identifier(primary, custody)
+        _deploy_and_verify_database(
+            _DatabaseDeployTarget(
+                primary=primary,
+                access=access_map,
+                settings=settings,
+                workdir=workdir,
+                runner=runner,  # type: ignore[arg-type]
+            ),
+            _DatabaseReleaseBundle(
+                manifest=manifest,
+                staged={DATABASE_IMAGES_ARCHIVE: img_archive},
+                configuration={"images": {"cnpg_operator": op_image, "postgres": pg_image}, "operator_values": {}},
+                chart_dir=chart_dir,
+            ),
+            loaded,
+            custody,
+        )
+        assert custody.value["system_identifier"] == "7412345678901234567"
+        assert custody.value["contracts_sha256"] is not None
+        _check_existing_system_identifier(primary, custody)
+        with pytest.raises(DeploymentInputError, match="no currentPrimary pod"):
+            _check_existing_system_identifier(bad_primary, custody)
+
+
+def test_database_tls_artifacts_and_cli_parser_edge_cases(tmp_path: Path):
+    import io
+    import tarfile
+
+    from cli import _build_parser
+    from onprem_database_artifacts import stage_database_artifacts
+    from onprem_database_tls import _load_certs, _load_private_key
+
+    # CLI subparser wiring for onprem-database.
+    args = _build_parser().parse_args(
+        [
+            "onprem-database",
+            "--inputs",
+            str(tmp_path / "in"),
+            "--release",
+            str(tmp_path / "rel"),
+            "--state",
+            str(tmp_path / "state"),
+            "--server-cert-ref",
+            "file:s.pem",
+            "--server-key-ref",
+            "file:s.key",
+            "--client-cert-ref",
+            "file:c.pem",
+            "--client-key-ref",
+            "file:c.key",
+            "--backup-credentials-ref",
+            "file:b.json",
+            "--workload-credentials-ref",
+            "file:w.json",
+        ]
+    )
+    assert args.command == "onprem-database"
+
+    # TLS PEM validation edge cases.
+    for bad_pem in ("not pem", ""):
+        with pytest.raises(DeploymentInputError, match="certificate bundle"):
+            _load_certs(bad_pem)
+    with pytest.raises(DeploymentInputError, match="private key is not valid PEM"):
+        _load_private_key("not a key")
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    unsupported_key = (
+        Ed25519PrivateKey.generate()
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode("utf-8")
+    )
+    with pytest.raises(DeploymentInputError, match="RSA"):
+        _load_private_key(unsupported_key)
+    ca_pem, srv_crt, srv_key, cli_crt, cli_key = _generate_ca_and_certs(
+        server_eku=ExtendedKeyUsageOID.CLIENT_AUTH,
+    )
+    with pytest.raises(DeploymentInputError, match="ExtendedKeyUsage"):
+        verify_database_tls_material(
+            ca_pem=ca_pem,
+            server_cert_pem=srv_crt,
+            server_key_pem=srv_key,
+            client_cert_pem=cli_crt,
+            client_key_pem=cli_key,
+        )
+
+    # Artifact error paths: missing database manifest, symlink archive, traversal archive, bad config.
+    from installation.onprem_release import OnpremReleaseManifest
+
+    with pytest.raises(DeploymentInputError, match="complete database artifacts"):
+        stage_database_artifacts(tmp_path, tmp_path / "stage", OnpremReleaseManifest.model_construct(database=None))
+
+    sym_archive = tmp_path / "sym.tgz"
+    with tarfile.open(sym_archive, "w:gz") as archive:
+        sym = tarfile.TarInfo("cloudnative-pg/link")
+        sym.type = tarfile.SYMTYPE
+        sym.linkname = "/etc/passwd"
+        archive.addfile(sym)
+    with pytest.raises(DeploymentInputError, match="forbidden special"):
+        extract_cnpg_chart(sym_archive, tmp_path / "sym-out", "0.24.0")
+
+    trav_archive = tmp_path / "trav.tgz"
+    with tarfile.open(trav_archive, "w:gz") as archive:
+        info = tarfile.TarInfo("../escape.txt")
+        data = b"x"
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    with pytest.raises(DeploymentInputError, match="escapes"):
+        extract_cnpg_chart(trav_archive, tmp_path / "trav-out", "0.24.0")
+
+    for payload in (
+        "{bad",
+        json.dumps({"images": {}}),
+        json.dumps({"images": {"cnpg_operator": "x", "postgres": "y"}, "operator_values": []}),
+    ):
+        cfg = tmp_path / "cfg.json"
+        cfg.write_text(payload, encoding="utf-8")
+        with pytest.raises(DeploymentInputError):
+            load_database_configuration(cfg)

@@ -23,6 +23,7 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 _RECOVERY_SCHEMA = "bigrae.storage-recovery.v1"
 _CUSTODY_SCHEMA = "bigrae.storage-custody.v1"
 _CONTRACTS_SCHEMA = "bigrae.storage-contracts.v1"
+_JSON_SUFFIX = ".json"
 _DISK_RECORD_KEYS = frozenset({"installation_id", "hardware_id", "data_disk_serial", "luks_uuid", "osd_id", "osd_fsid"})
 MIN_RECOVERY_MATERIAL_LENGTH = 32
 
@@ -55,9 +56,8 @@ def _valid_disk_record(record: object, installation_id: str) -> bool:
     return identity_ok and osd_ok
 
 
-def _valid_storage_custody_doc(value: object, installation_id: str) -> bool:
-    """Verify schema, installation binding, FSID format, and host records on storage-custody.json."""
-    legacy_keys = {
+_LEGACY_CUSTODY_KEYS = frozenset(
+    {
         "schema",
         "installation_id",
         "binding",
@@ -66,19 +66,30 @@ def _valid_storage_custody_doc(value: object, installation_id: str) -> bool:
         "hosts",
         "storage_contracts_sha256",
     }
-    expected_keys = legacy_keys | {"storage_ready"}
-    if not isinstance(value, dict) or set(value) not in (legacy_keys, expected_keys):
-        return False
+)
+_CUSTODY_KEYS = _LEGACY_CUSTODY_KEYS | {"storage_ready"}
+
+
+def _valid_storage_custody_header(value: dict[str, object], installation_id: str) -> bool:
+    """Verify schema, installation binding, flags, and hosts mapping."""
     ready_ok = "storage_ready" not in value or type(value["storage_ready"]) is bool
-    header_ok = (
+    return (
         value["schema"] == _CUSTODY_SCHEMA
         and value["installation_id"] == installation_id
         and type(value["disks_confirmed"]) is bool
         and ready_ok
         and isinstance(value["hosts"], dict)
     )
+
+
+def _valid_storage_custody_doc(value: object, installation_id: str) -> bool:
+    """Verify schema, installation binding, FSID format, and host records on storage-custody.json."""
+    if not isinstance(value, dict) or frozenset(value) not in (_LEGACY_CUSTODY_KEYS, _CUSTODY_KEYS):
+        return False
+    if not _valid_storage_custody_header(value, installation_id):
+        return False
     fsid_ok = value["fsid"] is None or _is_uuid_str(value["fsid"])
-    return header_ok and fsid_ok and all(_valid_disk_record(item, installation_id) for item in value["hosts"].values())
+    return fsid_ok and all(_valid_disk_record(item, installation_id) for item in value["hosts"].values())
 
 
 class StorageCustody:
@@ -280,7 +291,7 @@ class StorageContractCustody:
         try:
             if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
                 raise ValueError
-            data = read_private_bytes(self.directory / (digest + ".json"))
+            data = read_private_bytes(self.directory / (digest + _JSON_SUFFIX))
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
@@ -381,7 +392,7 @@ class StorageContractCustody:
         updated: JsonObject = {**self.value, "binding": new_binding}
         encoded = json.dumps(updated, sort_keys=True).encode("utf-8")
         digest = hashlib.sha256(encoded).hexdigest()
-        path = self.directory / (digest + ".json")
+        path = self.directory / (digest + _JSON_SUFFIX)
         if path.exists() or path.is_symlink():
             if read_private_bytes(path) != encoded:
                 raise DeploymentInputError("storage contract content address was changed")
@@ -399,7 +410,7 @@ class StorageContractCustody:
         """Write content-addressed contract JSON and update the pointer in storage custody."""
         encoded = json.dumps(value, sort_keys=True).encode()
         digest = hashlib.sha256(encoded).hexdigest()
-        path = self.directory / (digest + ".json")
+        path = self.directory / (digest + _JSON_SUFFIX)
         if path.exists() or path.is_symlink():
             if read_private_bytes(path) != encoded:
                 raise DeploymentInputError("storage contract content address was changed")
