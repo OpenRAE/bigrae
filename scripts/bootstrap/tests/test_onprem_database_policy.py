@@ -100,7 +100,8 @@ def test_input_policy_enforces_exact_image_secrets_hba_and_backup_cr_rules():
     assert "hostnossl all all 0.0.0.0/0 reject" in expressions
     assert "hostnossl all all ::/0 reject" in expressions
     assert f"s3://{settings.backup_bucket}/{settings.backup_prefix}" in expressions
-    assert "https://rook-ceph-rgw-dedicated-store.rook-ceph.svc.cluster.local:8443" in expressions
+    rgw_url = "https://rook-ceph-rgw-dedicated-store.rook-ceph.svc.cluster.local:8443"
+    assert f"endpointURL == '{rgw_url}'" in expressions
     assert "endpointCA.name ==" in expressions
     assert f"object.spec.cluster.name == '{DATABASE_CLUSTER_NAME}'" in expressions
 
