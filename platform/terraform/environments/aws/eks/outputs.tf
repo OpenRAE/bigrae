@@ -132,3 +132,28 @@ output "primary_group_egress" {
   description = "Terraform-managed EKS primary group egress policy for rollout reconciliation."
   value       = module.eks.primary_group_egress
 }
+
+output "portal_db_instance_id" {
+  description = "DBInstanceIdentifier of the shared portal RDS instance (#3032)."
+  value       = module.eks.portal_db_instance_id
+}
+
+output "platform_secret_rotation_lambda_arn" {
+  description = "ARN of the platform secret rotation Lambda function (#3032)."
+  value       = module.eks.platform_secret_rotation_lambda_arn
+}
+
+output "cognito_rotation_lambda_arn" {
+  description = "ARN of the Cognito client-secret rotation Lambda function (#3032)."
+  value       = module.eks.cognito_rotation_lambda_arn
+}
+
+output "dc_domain_password_secret_arn" {
+  description = "ARN of the DC domain Administrator password secret (#3032)."
+  value       = module.eks.dc_domain_password_secret_arn
+}
+
+output "dc_domain_password_rotation_lambda_arn" {
+  description = "ARN of the DC domain password rotation Lambda function (#3032)."
+  value       = module.eks.dc_domain_password_rotation_lambda_arn
+}

@@ -30,6 +30,7 @@ export const STAFF_BOOTSTRAP: Bootstrap = {
     can_read_usage: true,
     can_inspect_operations: true,
     can_manage_lease_policy: true,
+    can_manage_secret_rotation: true,
   },
   modes: { participant: false, operator: true, default: "operator" },
 };

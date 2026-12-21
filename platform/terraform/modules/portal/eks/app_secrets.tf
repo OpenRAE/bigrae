@@ -80,11 +80,18 @@ resource "aws_lambda_permission" "platform_secret_rotation" {
 }
 
 resource "aws_secretsmanager_secret_rotation" "django" {
+  count = var.django_secret_rotation_days == null ? 0 : 1
+
   secret_id           = aws_secretsmanager_secret.platform["django"].id
   rotation_lambda_arn = module.platform_secret_rotation.function_arn
 
   rotation_rules {
-    automatically_after_days = 30
+    automatically_after_days = var.django_secret_rotation_days
+  }
+
+  lifecycle {
+    # Portal UI owns schedule overrides after initial creation (#3032).
+    ignore_changes = [rotation_rules]
   }
 
   depends_on = [aws_lambda_permission.platform_secret_rotation, aws_secretsmanager_secret_version.django]

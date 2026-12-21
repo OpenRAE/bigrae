@@ -86,6 +86,7 @@ class BootstrapPermissionsSerializer(serializers.Serializer):
     can_read_usage = serializers.BooleanField()
     can_inspect_operations = serializers.BooleanField()
     can_manage_lease_policy = serializers.BooleanField()
+    can_manage_secret_rotation = serializers.BooleanField()
 
 
 class BootstrapModesSerializer(serializers.Serializer):
@@ -171,15 +172,19 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
     """Return action-derived presentation hints from the mandatory policy path."""
     actor = authenticated_credential(request)
     if actor.kind == "temporary":
-        return {
-            "can_administer_accounts": False,
-            "can_administer_platform": False,
-            "can_read_audit": False,
-            "can_read_usage": False,
-            "can_inspect_operations": False,
-            "can_manage_lease_policy": False,
-            "can_manage_adapters": False,
-        }
+        return dict.fromkeys(
+            (
+                "can_administer_accounts",
+                "can_administer_platform",
+                "can_read_audit",
+                "can_read_usage",
+                "can_inspect_operations",
+                "can_manage_lease_policy",
+                "can_manage_secret_rotation",
+                "can_manage_adapters",
+            ),
+            False,
+        )
     context = admin_principal_context(
         actor,
         configured_authorization_provider(),
@@ -202,6 +207,7 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
         # credential with the action never gets a true flag (#3040).
         "can_inspect_operations": actor.kind == "session" and ADMIN_SITE_ACTION in actions,
         "can_manage_lease_policy": "installation.manage_lease_policy" in actions,
+        "can_manage_secret_rotation": "installation.manage_secret_rotation" in actions,
         "can_manage_adapters": "installation.manage_adapters" in actions
         or "organization.manage_adapters" in organization_actions,
     }

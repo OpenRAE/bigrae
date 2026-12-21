@@ -161,6 +161,33 @@ resource "aws_ssm_parameter" "cognito_secret_arn" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "cognito_rotation_lambda_arn" {
+  name        = "${local.ps_prefix}/cognito-rotation-lambda-arn"
+  description = "Cognito client-secret rotation Lambda ARN"
+  type        = "String"
+  value       = var.cognito_rotation_lambda_arn
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "dc_domain_password_secret_arn" {
+  name        = "${local.ps_prefix}/dc-domain-password-secret-arn"
+  description = "DC domain Administrator password secret ARN"
+  type        = "String"
+  value       = var.dc_domain_password_secret_arn
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "dc_domain_password_rotation_lambda_arn" {
+  name        = "${local.ps_prefix}/dc-domain-password-rotation-lambda-arn"
+  description = "DC domain password rotation Lambda ARN"
+  type        = "String"
+  value       = var.dc_domain_password_rotation_lambda_arn
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "sqs_cms_url" {
   name        = "${local.ps_prefix}/sqs-cms-url"
   description = "SQS queue URL for CMS worker"

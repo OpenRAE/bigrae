@@ -636,6 +636,56 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
+      "method": "GET",
+      "operation_id": "api_v1_administer_secret_rotation_retrieve",
+      "path": "/api/v1/administer/secret-rotation/"
+    },
+    {
+      "authority": {
+        "decision": "registered-action",
+        "scope": "sql-ancestry",
+        "target": "route-resource"
+      },
+      "method": "PUT",
+      "operation_id": "api_v1_administer_secret_rotation_update",
+      "path": "/api/v1/administer/secret-rotation/{target}/"
+    },
+    {
+      "authority": {
+        "decision": "registered-action",
+        "scope": "sql-ancestry",
+        "target": "route-resource"
+      },
+      "method": "POST",
+      "operation_id": "api_v1_administer_secret_rotation_reconcile",
+      "path": "/api/v1/administer/secret-rotation/{target}/reconcile/"
+    },
+    {
+      "authority": {
+        "decision": "registered-action",
+        "scope": "sql-ancestry",
+        "target": "route-resource"
+      },
+      "method": "POST",
+      "operation_id": "api_v1_administer_secret_rotation_reset",
+      "path": "/api/v1/administer/secret-rotation/{target}/reset/"
+    },
+    {
+      "authority": {
+        "decision": "registered-action",
+        "scope": "sql-ancestry",
+        "target": "route-resource"
+      },
+      "method": "POST",
+      "operation_id": "api_v1_administer_secret_rotation_rotate",
+      "path": "/api/v1/administer/secret-rotation/{target}/rotate/"
+    },
+    {
+      "authority": {
+        "decision": "registered-action",
+        "scope": "sql-ancestry",
+        "target": "route-resource"
+      },
       "method": "POST",
       "operation_id": "api_v1_administer_principals_event_creation_grants",
       "path": "/api/v1/administer/principals/{principal_uuid}/event-creation-grants/"

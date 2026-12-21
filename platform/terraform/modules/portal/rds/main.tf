@@ -151,6 +151,28 @@ resource "aws_db_instance" "this" {
   ]
 }
 
+# Apply the configured rotation interval to the RDS-managed master password
+# secret (#3032). RDS owns the secret value and rotation engine, so no
+# rotation_lambda_arn is specified here. When var.master_password_rotation_days
+# is null ("never"), AWS RDS still enables its default 7-day rotation on create;
+# scripts/bootstrap/aws_rollout.py disables it via cancel-rotate-secret during
+# rollout, and the portal's reconcile endpoint enforces it thereafter.
+resource "aws_secretsmanager_secret_rotation" "master_user" {
+  count = var.master_password_rotation_days == null ? 0 : 1
+
+  secret_id          = aws_db_instance.this.master_user_secret[0].secret_arn
+  rotate_immediately = false
+
+  rotation_rules {
+    automatically_after_days = var.master_password_rotation_days
+  }
+
+  lifecycle {
+    # Portal UI owns schedule overrides after initial creation (#3032).
+    ignore_changes = [rotation_rules]
+  }
+}
+
 # ------------------------------------------------------------------------------
 # CloudWatch Log Groups for RDS
 # RDS auto-creates these, but we define them for retention control

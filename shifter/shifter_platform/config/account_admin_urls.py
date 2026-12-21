@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from config import api_administer_leases as leases
+from config import api_secret_rotation as secret_rotation
 from config.api_account_administration import PolicyAdministerGrantOrganizerView, PolicyAdministerTransferOwnershipView
 from config.api_usage import UsageReportView
 
@@ -29,6 +30,14 @@ api_patterns = [
     path(
         "administer/mission-control/lease-policy/groups/<int:group_id>/reset/",
         leases.PolicyMissionControlGroupLeasePolicyResetView.as_view(),
+    ),
+    path("administer/secret-rotation/", secret_rotation.SecretRotationSettingsView.as_view()),
+    path("administer/secret-rotation/<str:target>/", secret_rotation.SecretRotationTargetUpdateView.as_view()),
+    path("administer/secret-rotation/<str:target>/reset/", secret_rotation.SecretRotationTargetResetView.as_view()),
+    path("administer/secret-rotation/<str:target>/rotate/", secret_rotation.SecretRotationTargetRotateView.as_view()),
+    path(
+        "administer/secret-rotation/<str:target>/reconcile/",
+        secret_rotation.SecretRotationTargetReconcileView.as_view(),
     ),
 ]
 urlpatterns = [path("api/v1/", include(api_patterns))]

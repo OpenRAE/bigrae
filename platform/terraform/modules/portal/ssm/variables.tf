@@ -56,6 +56,24 @@ variable "cognito_secret_arn" {
   type        = string
 }
 
+variable "cognito_rotation_lambda_arn" {
+  description = "ARN of the Cognito client-secret rotation Lambda function (#3032)."
+  type        = string
+  default     = ""
+}
+
+variable "dc_domain_password_secret_arn" {
+  description = "ARN of the DC domain Administrator password secret (#3032)."
+  type        = string
+  default     = ""
+}
+
+variable "dc_domain_password_rotation_lambda_arn" {
+  description = "ARN of the DC domain password rotation Lambda function (#3032)."
+  type        = string
+  default     = ""
+}
+
 # ------------------------------------------------------------------------------
 # Application Configuration
 # ------------------------------------------------------------------------------

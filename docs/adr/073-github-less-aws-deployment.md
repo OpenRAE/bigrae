@@ -56,8 +56,11 @@ GCP.
 5. **Rotation on every product secret.** Each Secrets Manager secret that the
    product Terraform creates has a rotation resource. RDS manages its master
    password. Each value has one canonical secret. The `CKV2_AWS_57` skip is
-   removed. A daily CronJob refreshes the Kubernetes copies and restarts the
-   consumers that read secrets at start.
+   removed. Operators may set a rotation interval in days or explicitly set
+   `never` for portal secrets at deploy time or in the portal UI; immediate
+   rotation stays available when automatic rotation is `never`. A daily CronJob
+   refreshes the Kubernetes copies and restarts the consumers that read secrets
+   at start.
 6. **Range credential rotation.** The launcher loop queues a
    `range-credentials rotate` operation for each ready native EC2 range whose
    credentials are 30 days old. The operation records a maintenance authority
@@ -143,9 +146,11 @@ the deployment name.
 Every aws_secretsmanager_secret that platform/terraform creates has an
 aws_secretsmanager_secret_rotation that references it directly, or RDS manages
 the value. The database login rotations become active when the first install has
-created the logins (openfga_rotation_schedule). Each value has one canonical
-secret; no root copies another root's secret. The CKV2_AWS_57 skip stays absent
-from platform/terraform/.checkov.yaml.
+created the logins (openfga_rotation_schedule). Operators may select a bounded
+rotation interval or explicitly opt out with `never` for AWS portal secrets
+while keeping Checkov `CKV2_AWS_57` active and immediate rotation available.
+Each value has one canonical secret; no root copies another root's secret. The
+CKV2_AWS_57 skip stays absent from platform/terraform/.checkov.yaml.
 
 ### ADR-073-R5
 

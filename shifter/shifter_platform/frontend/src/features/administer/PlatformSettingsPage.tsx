@@ -7,6 +7,7 @@ import {
   useResetGroupLeasePolicy,
   useResetTenantLeasePolicy,
 } from "@/api/administer";
+import { useBootstrap } from "@/api/bootstrap";
 import { describeMutationError } from "@/api/errors";
 import type { MissionControlLeasePolicy, MissionControlLeasePolicyGroup } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
@@ -16,6 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+
+import { SecretRotationSection } from "./SecretRotationSection";
 
 interface PolicyEditorProps {
   readonly title: string;
@@ -254,6 +257,8 @@ function PolicySummary({ title, policy }: { readonly title: string; readonly pol
 
 export function PlatformSettingsPage() {
   const settings = useMissionControlLeasePolicySettings();
+  const bootstrap = useBootstrap();
+  const canManageSecretRotation = bootstrap.data?.permissions.can_manage_secret_rotation ?? false;
 
   return (
     <>
@@ -319,6 +324,8 @@ export function PlatformSettingsPage() {
             </section>
           </>
         )}
+
+        {canManageSecretRotation && <SecretRotationSection />}
       </div>
     </>
   );

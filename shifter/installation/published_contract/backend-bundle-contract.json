@@ -691,6 +691,32 @@
           "source": "the backend runtime-env renderer"
         },
         {
+          "description": "Public AWS runtime configuration value (COGNITO_CLIENT_SECRET_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "COGNITO_CLIENT_SECRET_ARN",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
+          "description": "Public AWS runtime configuration value (COGNITO_ROTATION_LAMBDA_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "COGNITO_ROTATION_LAMBDA_ARN",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
           "description": "Public AWS runtime configuration value (DB_HOST) emitted into the platform runtime environment.",
           "destination": "runtime-env",
           "kind": "runtime-env",
@@ -700,6 +726,32 @@
             "portal",
             "worker",
             "provisioner"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
+          "description": "Public AWS runtime configuration value (DB_INSTANCE_IDENTIFIER) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "DB_INSTANCE_IDENTIFIER",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
+          "description": "Public AWS runtime configuration value (DB_MASTER_SECRET_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "DB_MASTER_SECRET_ARN",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
           ],
           "sensitivity": "public",
           "source": "rendered from validated Terraform outputs and the normalized root config"
@@ -803,6 +855,32 @@
           "source": "rendered from validated Terraform outputs and the normalized root config"
         },
         {
+          "description": "Public AWS runtime configuration value (DC_DOMAIN_PASSWORD_ROTATION_LAMBDA_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "DC_DOMAIN_PASSWORD_ROTATION_LAMBDA_ARN",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
+          "description": "Public AWS runtime configuration value (DC_DOMAIN_PASSWORD_SECRET_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "DC_DOMAIN_PASSWORD_SECRET_ARN",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
           "description": "Public AWS runtime configuration value (DEPLOYMENT_ENVIRONMENT) emitted into the platform runtime environment.",
           "destination": "runtime-env",
           "kind": "runtime-env",
@@ -834,6 +912,19 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DJANGO_CSRF_TRUSTED_ORIGINS",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
+          "description": "Public AWS runtime configuration value (DJANGO_SECRET_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "DJANGO_SECRET_ARN",
           "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
@@ -1246,6 +1337,19 @@
           "source": "an AWS Secrets Manager reference rendered from validated Terraform outputs"
         },
         {
+          "description": "Public AWS runtime configuration value (PLATFORM_SECRET_ROTATION_LAMBDA_ARN) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "PLATFORM_SECRET_ROTATION_LAMBDA_ARN",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
           "description": "Public AWS runtime configuration value (PORTAL_NETWORK_CIDRS) emitted into the platform runtime environment.",
           "destination": "runtime-env",
           "kind": "runtime-env",
@@ -1620,6 +1724,19 @@
             "portal",
             "worker",
             "provisioner"
+          ],
+          "sensitivity": "public",
+          "source": "rendered from validated Terraform outputs and the normalized root config"
+        },
+        {
+          "description": "Public AWS runtime configuration value (SECRET_ROTATION_POLICY_JSON) emitted into the platform runtime environment.",
+          "destination": "runtime-env",
+          "kind": "runtime-env",
+          "name": "SECRET_ROTATION_POLICY_JSON",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
+          "process_roles": [
+            "portal",
+            "worker"
           ],
           "sensitivity": "public",
           "source": "rendered from validated Terraform outputs and the normalized root config"

@@ -31,10 +31,11 @@ packages = [
     "installation",
     "installation.contract",
     "shared.contracts.mission_control_lease",
+    "shared.contracts.secret_rotation",
     "shared.contracts.gcp_range_telemetry",
     "shared.contracts.gcp_native_identity",
 ]
-package-dir = {"installation" = ".", "shared.contracts.mission_control_lease" = "canonical_mission_control_lease", "shared.contracts.gcp_range_telemetry" = "canonical_gcp_range_telemetry", "shared.contracts.gcp_native_identity" = "canonical_gcp_native_identity"}
+package-dir = {"installation" = ".", "shared.contracts.mission_control_lease" = "canonical_mission_control_lease", "shared.contracts.secret_rotation" = "canonical_secret_rotation", "shared.contracts.gcp_range_telemetry" = "canonical_gcp_range_telemetry", "shared.contracts.gcp_native_identity" = "canonical_gcp_native_identity"}
 
 [tool.setuptools.package-data]
 installation = ["published_contract/*.json", "published_contract/*.md", "examples/*.yaml", "examples/*.json"]

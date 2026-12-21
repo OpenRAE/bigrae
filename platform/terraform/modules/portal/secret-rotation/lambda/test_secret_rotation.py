@@ -123,8 +123,11 @@ def test_unconfigured_secret_is_refused():
         handler({"SecretId": ARN, "ClientRequestToken": "v2", "Step": "createSecret"}, None)
 
 
-def test_disabled_rotation_is_refused():
-    client = _client({"v2": ["AWSPENDING"]}, "ab" * 32)
-    client.describe_secret.return_value = {"RotationEnabled": False, "VersionIdsToStages": {"v2": ["AWSPENDING"]}}
-    with pytest.raises(RotationError, match="not enabled"):
-        _run(client, "hex", "createSecret")
+def test_immediate_rotation_runs_when_schedule_is_disabled():
+    client = _client({"v1": ["AWSCURRENT"], "v2": ["AWSPENDING"]}, "ab" * 32)
+    client.describe_secret.return_value = {
+        "RotationEnabled": False,
+        "VersionIdsToStages": {"v1": ["AWSCURRENT"], "v2": ["AWSPENDING"]},
+    }
+    _run(client, "hex", "createSecret")
+    client.put_secret_value.assert_called_once()

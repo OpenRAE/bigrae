@@ -178,6 +178,19 @@ def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -
         },
         "certificate_arn": {"value": "arn:aws:acm:us-east-2:123456789012:certificate/example"},
         "waf_acl_arn": {"value": "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/example/id"},
+        "portal_db_instance_id": {"value": "dev-portal-db"},
+        "platform_secret_rotation_lambda_arn": {
+            "value": "arn:aws:lambda:us-east-2:123456789012:function:shifter-dev-platform-rotation"
+        },
+        "cognito_rotation_lambda_arn": {
+            "value": "arn:aws:lambda:us-east-2:123456789012:function:shifter-dev-cognito-rotation"
+        },
+        "dc_domain_password_secret_arn": {
+            "value": "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/dc-domain-password-st"
+        },
+        "dc_domain_password_rotation_lambda_arn": {
+            "value": "arn:aws:lambda:us-east-2:123456789012:function:shifter-dev-dc-domain-password-rotation"
+        },
         "edge_client_cidrs": {"value": ["203.0.113.0/24"]},
         "ingress_source_cidrs": {"value": ["10.42.0.0/16"]},
         "provider_api_cidrs": {"value": ["10.42.0.0/16"]},

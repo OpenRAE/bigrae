@@ -274,3 +274,27 @@ def test_range_egress_comes_from_the_root_config(tmp_path):
 def test_absent_range_egress_keeps_the_status_quo_posture(tmp_path):
     values = json.loads(aws_terraform.write_var_file(_inputs(tmp_path)).read_text())
     assert values["victim_allowed_cidrs"] == []
+
+
+def test_secret_rotation_defaults_and_overrides_flow_to_terraform_vars(tmp_path):
+    (tmp_path / "defaults").mkdir()
+    (tmp_path / "custom").mkdir()
+    defaults = json.loads(aws_terraform.write_var_file(_inputs(tmp_path / "defaults")).read_text())
+    assert defaults["db_master_password_rotation_days"] == 7
+    assert defaults["cognito_secret_rotation_days"] == 30
+    assert defaults["django_secret_rotation_days"] == 30
+    assert defaults["dc_domain_password_rotation_days"] == 30
+
+    config = (
+        _CONFIG
+        + "  secret_rotation:\n"
+        + "    database: 14\n"
+        + "    cognito: never\n"
+        + "    django: 60\n"
+        + "    dc-domain-password: never\n"
+    )
+    custom = json.loads(aws_terraform.write_var_file(_inputs(tmp_path / "custom", config=config)).read_text())
+    assert custom["db_master_password_rotation_days"] == 14
+    assert custom["cognito_secret_rotation_days"] is None
+    assert custom["django_secret_rotation_days"] == 60
+    assert custom["dc_domain_password_rotation_days"] is None
