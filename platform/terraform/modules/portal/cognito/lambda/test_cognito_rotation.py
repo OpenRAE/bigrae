@@ -117,11 +117,22 @@ def test_malformed_bundle_is_refused():
         _run(sm, cognito, "createSecret")
 
 
-def test_disabled_rotation_is_refused():
-    sm, cognito = _clients(BUNDLE)
-    sm.describe_secret.return_value = {"RotationEnabled": False, "VersionIdsToStages": {"v2": ["AWSPENDING"]}}
-    with pytest.raises(RotationError, match="not enabled"):
+def test_two_secrets_with_missing_current_id_are_refused():
+    current = {**BUNDLE, "client_secret_id": "s-missing"}
+    sm, cognito = _clients(current, secret_ids=["s0", "s1"])
+    with pytest.raises(RotationError, match="not present"):
         _run(sm, cognito, "createSecret")
+    cognito.delete_user_pool_client_secret.assert_not_called()
+
+
+def test_immediate_rotation_runs_when_schedule_is_disabled():
+    sm, cognito = _clients(BUNDLE)
+    sm.describe_secret.return_value = {
+        "RotationEnabled": False,
+        "VersionIdsToStages": {"v1": ["AWSCURRENT"], "v2": ["AWSPENDING"]},
+    }
+    _run(sm, cognito, "createSecret")
+    sm.put_secret_value.assert_called_once()
 
 
 def test_module_logs_no_secret_value():

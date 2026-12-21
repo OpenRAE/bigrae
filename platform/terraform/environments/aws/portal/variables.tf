@@ -174,6 +174,39 @@ variable "secret_recovery_window_days" {
   }
 }
 
+variable "dc_domain_password_rotation_days" {
+  description = "Automatic rotation interval in days for the DC domain password secret (1-365). Set to null to disable automatic rotation (immediate rotation remains available)."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.dc_domain_password_rotation_days == null || (var.dc_domain_password_rotation_days >= 1 && var.dc_domain_password_rotation_days <= 365 && floor(var.dc_domain_password_rotation_days) == var.dc_domain_password_rotation_days)
+    error_message = "dc_domain_password_rotation_days must be a whole number between 1 and 365, or null to disable automatic rotation."
+  }
+}
+
+variable "db_master_password_rotation_days" {
+  description = "Automatic rotation interval in days for the RDS-managed master password secret (1-365). Set to null to disable automatic rotation (immediate rotation remains available)."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.db_master_password_rotation_days == null || (var.db_master_password_rotation_days >= 1 && var.db_master_password_rotation_days <= 365 && floor(var.db_master_password_rotation_days) == var.db_master_password_rotation_days)
+    error_message = "db_master_password_rotation_days must be a whole number between 1 and 365, or null to disable automatic rotation."
+  }
+}
+
+variable "cognito_secret_rotation_days" {
+  description = "Automatic rotation interval in days for the Cognito client secret (2-365 so daily consumer refresh completes between rotations). Set to null to disable automatic rotation (immediate rotation remains available)."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.cognito_secret_rotation_days == null || (var.cognito_secret_rotation_days >= 2 && var.cognito_secret_rotation_days <= 365 && floor(var.cognito_secret_rotation_days) == var.cognito_secret_rotation_days)
+    error_message = "cognito_secret_rotation_days must be a whole number between 2 and 365, or null to disable automatic rotation."
+  }
+}
+
 # ------------------------------------------------------------------------------
 # ALB
 # ------------------------------------------------------------------------------

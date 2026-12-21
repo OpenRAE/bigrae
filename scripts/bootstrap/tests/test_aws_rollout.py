@@ -88,6 +88,17 @@ def _terraform_outputs() -> dict[str, object]:
         },
         "certificate_arn": {"value": "arn:aws:acm:us-east-2:123456789012:certificate/example"},
         "waf_acl_arn": {"value": "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/example/id"},
+        "portal_db_instance_id": {"value": "dev-portal-db"},
+        "platform_secret_rotation_lambda_arn": {
+            "value": "arn:aws:lambda:us-east-2:123456789012:function:shifter-dev-platform-rotation"
+        },
+        "cognito_rotation_lambda_arn": {
+            "value": "arn:aws:lambda:us-east-2:123456789012:function:shifter-dev-cognito-rotation"
+        },
+        "dc_domain_password_secret_arn": {"value": f"{_SECRET_ARN_PREFIX}/dc-domain-password-st"},
+        "dc_domain_password_rotation_lambda_arn": {
+            "value": "arn:aws:lambda:us-east-2:123456789012:function:shifter-dev-dc-domain-password-rotation"
+        },
         "workload_role_arns": {
             "value": {
                 "portal": "arn:aws:iam::123456789012:role/shifter-dev-portal",
@@ -1463,3 +1474,31 @@ def test_live_notification_capability_follows_the_shared_redis_host():
     outputs["runtime_env"]["value"]["REDIS_HOST"] = "dev-portal-redis.abcdef.cache.amazonaws.com"
     with_redis = aws_rollout.render_aws_values(_config(), outputs, _images(), rds_ca_bundle=_RDS_CA)
     assert with_redis["runtimeEnv"]["WEBSOCKET_NOTIFICATIONS_ENABLED"] == "true"
+
+
+def test_reconcile_database_never_rotation_cancels_rds_default(monkeypatch):
+    calls: list[list[str]] = []
+
+    def fake_run_cmd(cmd, *, capture=False, profile=None, aws_region=None):
+        calls.append(list(cmd))
+        if cmd[2] == "describe-secret":
+            return SimpleNamespace(stdout='{"RotationEnabled": true}')
+        return SimpleNamespace(stdout="")
+
+    monkeypatch.setattr(aws_rollout, "run_cmd", fake_run_cmd)
+    cfg = _config()
+    cfg.settings["secret_rotation"] = {"database": "never"}
+    aws_rollout._reconcile_database_never_rotation(cfg, _terraform_outputs(), region="us-east-2", aws_profile=None)
+
+    assert len(calls) == 2
+    assert calls[0][:3] == ["aws", "secretsmanager", "describe-secret"]
+    assert calls[1][:3] == ["aws", "secretsmanager", "cancel-rotate-secret"]
+
+
+def test_reconcile_database_never_rotation_skips_when_interval_set(monkeypatch):
+    calls: list[list[str]] = []
+    monkeypatch.setattr(aws_rollout, "run_cmd", lambda cmd, **_kw: calls.append(list(cmd)))
+    cfg = _config()
+    cfg.settings["secret_rotation"] = {"database": 7}
+    aws_rollout._reconcile_database_never_rotation(cfg, _terraform_outputs(), region="us-east-2", aws_profile=None)
+    assert calls == []

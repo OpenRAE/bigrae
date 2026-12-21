@@ -93,6 +93,11 @@ It validates all incoming callbacks before assignment and rejects conflicting
 registrations. Repeated registration of the same callbacks is safe. Omitting an
 optional callback preserves its earlier binding.
 
+Portal secret rotation policy is shared between the installer and platform
+through `shared/contracts/secret_rotation`, with revisioned runtime overrides
+and provider-neutral rotation controls behind `shared/cloud/secret_rotation.py`.
+See [secrets rotation strategy](../architecture/secrets-rotation-strategy.md).
+
 Event membership, organization/workspace membership, range
 ownership, application administration and cloud administration remain distinct.
 

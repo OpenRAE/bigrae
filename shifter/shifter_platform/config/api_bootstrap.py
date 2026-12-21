@@ -86,6 +86,7 @@ class BootstrapPermissionsSerializer(serializers.Serializer):
     can_read_usage = serializers.BooleanField()
     can_inspect_operations = serializers.BooleanField()
     can_manage_lease_policy = serializers.BooleanField()
+    can_manage_secret_rotation = serializers.BooleanField()
 
 
 class BootstrapModesSerializer(serializers.Serializer):
@@ -178,6 +179,7 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
             "can_read_usage": False,
             "can_inspect_operations": False,
             "can_manage_lease_policy": False,
+            "can_manage_secret_rotation": False,
             "can_manage_adapters": False,
         }
     context = admin_principal_context(
@@ -202,6 +204,7 @@ def _policy_permissions(request: Request) -> dict[str, bool]:
         # credential with the action never gets a true flag (#3040).
         "can_inspect_operations": actor.kind == "session" and ADMIN_SITE_ACTION in actions,
         "can_manage_lease_policy": "installation.manage_lease_policy" in actions,
+        "can_manage_secret_rotation": "installation.manage_secret_rotation" in actions,
         "can_manage_adapters": "installation.manage_adapters" in actions
         or "organization.manage_adapters" in organization_actions,
     }

@@ -301,18 +301,19 @@ module "rds" {
   # scoped to the peered EKS VPC CIDR rather than an in-VPC security group.
   allowed_cidr_blocks = [var.eks_vpc_cidr]
 
-  db_name               = var.db_name
-  db_username           = var.db_username
-  engine_version        = var.db_engine_version
-  ca_cert_identifier    = var.db_ca_cert_identifier
-  instance_class        = var.db_instance_class
-  allocated_storage     = var.db_allocated_storage
-  max_allocated_storage = var.db_max_allocated_storage
-  multi_az              = var.db_multi_az
-  backup_retention_days = var.db_backup_retention_days
-  deletion_protection   = var.db_deletion_protection
-  skip_final_snapshot   = var.db_skip_final_snapshot
-  apply_immediately     = var.db_apply_immediately
+  db_name                       = var.db_name
+  db_username                   = var.db_username
+  engine_version                = var.db_engine_version
+  ca_cert_identifier            = var.db_ca_cert_identifier
+  instance_class                = var.db_instance_class
+  allocated_storage             = var.db_allocated_storage
+  max_allocated_storage         = var.db_max_allocated_storage
+  multi_az                      = var.db_multi_az
+  backup_retention_days         = var.db_backup_retention_days
+  deletion_protection           = var.db_deletion_protection
+  skip_final_snapshot           = var.db_skip_final_snapshot
+  apply_immediately             = var.db_apply_immediately
+  master_password_rotation_days = var.db_master_password_rotation_days
 
   # Phase 5: RDS Log Exports
   enable_log_exports = var.enable_rds_log_exports
@@ -395,6 +396,7 @@ module "cognito" {
   allowed_emails           = var.allowed_emails
 
   deletion_protection = var.cognito_deletion_protection
+  rotation_days       = var.cognito_secret_rotation_days
 
   tags = local.tags
 }
@@ -524,8 +526,11 @@ module "ssm" {
   ecr_repository_name = split("/", data.terraform_remote_state.foundation.outputs.portal_ecr_url)[1]
 
   # Secrets Manager ARNs
-  db_secret_arn      = module.rds.db_credentials_secret_arn
-  cognito_secret_arn = module.cognito.cognito_secret_arn
+  db_secret_arn                          = module.rds.db_credentials_secret_arn
+  cognito_secret_arn                     = module.cognito.cognito_secret_arn
+  cognito_rotation_lambda_arn            = module.cognito.rotation_lambda_arn
+  dc_domain_password_secret_arn          = aws_secretsmanager_secret.dc_domain_password.arn
+  dc_domain_password_rotation_lambda_arn = module.dc_domain_password_rotation.function_arn
 
   # Application configuration
   domain_name    = var.domain_name
@@ -703,12 +708,22 @@ resource "aws_lambda_permission" "dc_domain_password_rotation" {
   source_arn    = aws_secretsmanager_secret.dc_domain_password.arn
 }
 
+# Retired legacy seed secret retained for CKV2_AWS_57 and non-AWS compatibility.
+# Legacy dc_setup.py refuses AWS; live AWS domain controllers run on native EC2
+# RAES ranges and rotate per-range credentials through range-credentials rotate (#3032).
 resource "aws_secretsmanager_secret_rotation" "dc_domain_password" {
+  count = var.dc_domain_password_rotation_days == null ? 0 : 1
+
   secret_id           = aws_secretsmanager_secret.dc_domain_password.id
   rotation_lambda_arn = module.dc_domain_password_rotation.function_arn
 
   rotation_rules {
-    automatically_after_days = 30
+    automatically_after_days = var.dc_domain_password_rotation_days
+  }
+
+  lifecycle {
+    # Portal UI owns schedule overrides after initial creation (#3032).
+    ignore_changes = [rotation_rules]
   }
 
   depends_on = [aws_lambda_permission.dc_domain_password_rotation, aws_secretsmanager_secret_version.dc_domain_password]

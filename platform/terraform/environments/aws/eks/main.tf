@@ -47,29 +47,30 @@ locals {
 module "eks" {
   source = "../../../modules/portal/eks"
 
-  environment               = local.environment
-  aws_region                = var.aws_region
-  cluster_name              = local.cluster_name
-  deployment_role_arn       = var.deployment_role_arn
-  permissions_boundary_arn  = local.permissions_boundary_arn
-  vpc_cidr                  = var.vpc_cidr
-  access_log_retention_days = var.log_retention_days
-  availability_zones        = var.availability_zones
-  private_subnet_cidrs      = var.private_subnet_cidrs
-  public_subnet_cidrs       = var.public_subnet_cidrs
-  kubernetes_version        = var.kubernetes_version
-  addon_versions            = var.addon_versions
-  node_instance_types       = var.node_instance_types
-  node_desired_size         = var.node_desired_size
-  node_min_size             = var.node_min_size
-  node_max_size             = var.node_max_size
-  domain_name               = var.domain_name
-  oidc_thumbprints          = var.oidc_thumbprints
-  openfga_rotation_package  = var.openfga_rotation_package
-  openfga_rotation_schedule = var.openfga_rotation_schedule
-  cognito_user_pool_arn     = local.cognito_user_pool
-  secret_names              = local.owned_secret_names
-  storage_bucket_name       = var.runtime_env["STORAGE_BUCKET_NAME"]
+  environment                 = local.environment
+  aws_region                  = var.aws_region
+  cluster_name                = local.cluster_name
+  deployment_role_arn         = var.deployment_role_arn
+  permissions_boundary_arn    = local.permissions_boundary_arn
+  vpc_cidr                    = var.vpc_cidr
+  access_log_retention_days   = var.log_retention_days
+  availability_zones          = var.availability_zones
+  private_subnet_cidrs        = var.private_subnet_cidrs
+  public_subnet_cidrs         = var.public_subnet_cidrs
+  kubernetes_version          = var.kubernetes_version
+  addon_versions              = var.addon_versions
+  node_instance_types         = var.node_instance_types
+  node_desired_size           = var.node_desired_size
+  node_min_size               = var.node_min_size
+  node_max_size               = var.node_max_size
+  domain_name                 = var.domain_name
+  oidc_thumbprints            = var.oidc_thumbprints
+  openfga_rotation_package    = var.openfga_rotation_package
+  openfga_rotation_schedule   = var.openfga_rotation_schedule
+  django_secret_rotation_days = var.django_secret_rotation_days
+  cognito_user_pool_arn       = local.cognito_user_pool
+  secret_names                = local.owned_secret_names
+  storage_bucket_name         = var.runtime_env["STORAGE_BUCKET_NAME"]
   # Exclusive gVisor pool for tenant runtime-plugin workers (#2526); the
   # nodePoolLabeler identity below applies its trusted pool label.
   enable_runtime_plugins    = true
@@ -115,6 +116,17 @@ module "eks" {
       # Delayed work rechecks stored session credentials with Cognito (#2313).
       cognito_admin_get_user = true
       # SQS/SNS/storage/metrics for the platform application (#2466).
+      platform_application_access = true
+    }
+    # Dedicated identity for worker-reconciler so only the reconciler can
+    # cancel automatic rotation when restoring 'never' (#3032).
+    secretRotationReconciler = {
+      namespace                   = "shifter-platform"
+      service_account             = "secret-rotation-reconciler"
+      policy_arns                 = []
+      secret_names                = local.runtime_secret_names
+      rds_iam_db_user             = local.runtime_db_logins.workers
+      cognito_admin_get_user      = true
       platform_application_access = true
     }
     ctfScheduler = {

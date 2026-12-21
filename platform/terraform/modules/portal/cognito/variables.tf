@@ -80,6 +80,17 @@ variable "secrets_kms_key_arn" {
 
 # Client-secret rotation (#159)
 
+variable "rotation_days" {
+  description = "Automatic rotation interval in days for the Cognito client secret (2-365 so daily consumer refresh completes between rotations). Set to null to disable automatic rotation (immediate rotation remains available)."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.rotation_days == null || (var.rotation_days >= 2 && var.rotation_days <= 365 && floor(var.rotation_days) == var.rotation_days)
+    error_message = "rotation_days must be a whole number between 2 and 365, or null to disable automatic rotation."
+  }
+}
+
 variable "permissions_boundary_arn" {
   description = "Permissions boundary ARN required on CI-created shifter-* roles"
   type        = string

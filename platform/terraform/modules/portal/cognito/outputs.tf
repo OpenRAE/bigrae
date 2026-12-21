@@ -23,6 +23,11 @@ output "cognito_secret_arn" {
   value       = aws_secretsmanager_secret.cognito_client.arn
 }
 
+output "rotation_lambda_arn" {
+  description = "ARN of the Cognito client-secret rotation Lambda function"
+  value       = aws_lambda_function.rotation.arn
+}
+
 output "log_group_name" {
   description = "Name of the CloudWatch log group for pre-signup Lambda"
   value       = aws_cloudwatch_log_group.pre_signup.name

@@ -23,7 +23,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from . import mission_control_lease, range_egress, registry, warm_pool
+from . import mission_control_lease, range_egress, registry, secret_rotation, warm_pool
 from .contract import BackendBundle, _config_issues_from_validation_error
 from .errors import ConfigIssue, InstallationConfigError
 from .schema import RootConfig
@@ -218,6 +218,7 @@ def _backend_issues_from_raw(data: dict[str, Any]) -> list[ConfigIssue]:
             range_egress.SETTINGS_KEY,
             warm_pool.SETTINGS_KEY,
             mission_control_lease.SETTINGS_KEY,
+            secret_rotation.SETTINGS_KEY,
         )
         backend_settings = {k: v for k, v in settings.items() if k not in shared_keys}
         issues.extend(bundle.settings_issues(backend_settings))
@@ -227,6 +228,8 @@ def _backend_issues_from_raw(data: dict[str, Any]) -> list[ConfigIssue]:
         issues.extend(warm_pool_issues)
         _, mission_control_lease_issues = mission_control_lease.validate_settings_block(settings)
         issues.extend(mission_control_lease_issues)
+        _, secret_rotation_issues = secret_rotation.validate_settings_block(settings)
+        issues.extend(secret_rotation_issues)
     secrets = data.get("secrets", {})
     if isinstance(secrets, dict):
         issues.extend(bundle.secret_reference_issues(secrets))
@@ -268,6 +271,7 @@ def _validate_shared_settings_blocks(
         range_egress.validate_settings_block,
         warm_pool.validate_settings_block,
         mission_control_lease.validate_settings_block,
+        secret_rotation.validate_settings_block,
     ):
         normalized_settings, block_issues = validator(normalized_settings)
         if block_issues:
@@ -317,6 +321,7 @@ def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
         range_egress.SETTINGS_KEY,
         warm_pool.SETTINGS_KEY,
         mission_control_lease.SETTINGS_KEY,
+        secret_rotation.SETTINGS_KEY,
     )
     backend_settings = {k: v for k, v in config.settings.items() if k not in _shared_settings_keys}
     try:

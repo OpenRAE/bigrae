@@ -134,6 +134,19 @@ AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         # Mission Control lease policy (#27): rendered from the validated
         # settings.mission_control_leases block, not the Terraform runtime_env.
         "MISSION_CONTROL_LEASE_POLICY_JSON",
+        # Portal secret rotation baseline policy (#3032): rendered from the
+        # validated settings.secret_rotation block.
+        "SECRET_ROTATION_POLICY_JSON",
+        # Portal secret rotation adapter bindings (#3032): non-secret resource
+        # identifiers wired from Terraform outputs.
+        "COGNITO_CLIENT_SECRET_ARN",
+        "COGNITO_ROTATION_LAMBDA_ARN",
+        "DB_INSTANCE_IDENTIFIER",
+        "DB_MASTER_SECRET_ARN",
+        "DC_DOMAIN_PASSWORD_ROTATION_LAMBDA_ARN",
+        "DC_DOMAIN_PASSWORD_SECRET_ARN",
+        "DJANGO_SECRET_ARN",
+        "PLATFORM_SECRET_ROTATION_LAMBDA_ARN",
         "SITE_URL",
         # Follows the presence of a shared Redis channel layer (ADR-072).
         "WEBSOCKET_NOTIFICATIONS_ENABLED",

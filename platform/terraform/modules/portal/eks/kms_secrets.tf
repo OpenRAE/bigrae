@@ -125,6 +125,18 @@ data "aws_ssm_parameter" "portal_cognito_secret_arn" {
   name = "/shifter/${var.environment}/portal/cognito-secret-arn"
 }
 
+data "aws_ssm_parameter" "portal_cognito_rotation_lambda_arn" {
+  name = "/shifter/${var.environment}/portal/cognito-rotation-lambda-arn"
+}
+
+data "aws_ssm_parameter" "portal_dc_domain_password_secret_arn" {
+  name = "/shifter/${var.environment}/portal/dc-domain-password-secret-arn"
+}
+
+data "aws_ssm_parameter" "portal_dc_domain_password_rotation_lambda_arn" {
+  name = "/shifter/${var.environment}/portal/dc-domain-password-rotation-lambda-arn"
+}
+
 data "aws_kms_alias" "portal_secrets" {
   name = "alias/shifter-${var.environment}-secrets-manager"
 }

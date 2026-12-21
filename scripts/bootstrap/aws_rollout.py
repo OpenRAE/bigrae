@@ -31,7 +31,7 @@ if str(_SHIFTER_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(_SHIFTER_PACKAGE_ROOT))
 
 from installation.loader import load_root_config  # noqa: E402
-from installation.render import render_mission_control_lease_env  # noqa: E402
+from installation.render import render_mission_control_lease_env, render_secret_rotation_env  # noqa: E402
 from installation.runtime_inventory import (  # noqa: E402
     AWS_EKS_REQUIRED_RUNTIME_ENV_KEYS,
     AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS,
@@ -146,7 +146,9 @@ _WORKLOAD_ROLE_KEYS = frozenset(
 # capability: artifactAcquirer turns on isolated feature-artifact acquisition
 # Jobs (ADR-034-R12, #2463); nodePoolLabeler turns on the trusted runtime-plugin
 # node-pool labeler (#2526).
-_OPTIONAL_WORKLOAD_ROLE_KEYS = frozenset({"artifactAcquirer", "nodePoolLabeler"})
+_OPTIONAL_WORKLOAD_ROLE_KEYS = frozenset(
+    {"artifactAcquirer", "nodePoolLabeler", "platformCredentialRefresh", "secretRotationReconciler"}
+)
 # Single source of truth in the installation package (installation.runtime_inventory_aws),
 # so the renderer and the backend bundle's generated-output projection cannot drift.
 _RENDERER_OWNED_RUNTIME_ENV = AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS
@@ -198,6 +200,14 @@ def _output(outputs: Mapping[str, object], name: str) -> object:
     if not isinstance(raw, Mapping) or "value" not in raw:
         raise ValueError(f"missing required EKS Terraform output {name!r}")
     return raw["value"]
+
+
+def _required_string_output(outputs: Mapping[str, object], name: str) -> str:
+    """Return a required non-empty string value from Terraform's JSON output envelope."""
+    raw = _output(outputs, name)
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(f"EKS Terraform output {name!r} must be a non-empty string")
+    return raw.strip()
 
 
 def _validate_config(config: RootConfig) -> None:
@@ -339,6 +349,7 @@ def _runtime_env(config: RootConfig, outputs: Mapping[str, object]) -> dict[str,
         # under DB load and crash-loop; the migration Job overrides this to "" (#1826).
         "SKIP_MIGRATIONS": "1",
         **_rendered_env_values(render_mission_control_lease_env(config)),
+        **_rendered_env_values(render_secret_rotation_env(config)),
         "SITE_URL": f"https://{domain}",
     }
 
@@ -1143,6 +1154,20 @@ def render_aws_values(
     # OIDC is hydrated by the portal/workers from the canonical Cognito client
     # secret. Not forwarded to the provisioner Job (it uses RDS IAM auth).
     runtime_env["OIDC_SECRET_ID"] = secret_arns["cognito"]
+    # Portal secret rotation adapter bindings (#3032). Only non-secret resource
+    # identifiers are exported; secret values never enter runtimeEnv.
+    runtime_env["DB_MASTER_SECRET_ARN"] = secret_arns["database"]
+    runtime_env["COGNITO_CLIENT_SECRET_ARN"] = secret_arns["cognito"]
+    runtime_env["DJANGO_SECRET_ARN"] = secret_arns["django"]
+    for _env_key, _out_key in (
+        ("DB_INSTANCE_IDENTIFIER", "portal_db_instance_id"),
+        ("PLATFORM_SECRET_ROTATION_LAMBDA_ARN", "platform_secret_rotation_lambda_arn"),
+        ("COGNITO_ROTATION_LAMBDA_ARN", "cognito_rotation_lambda_arn"),
+        ("DC_DOMAIN_PASSWORD_SECRET_ARN", "dc_domain_password_secret_arn"),
+        ("DC_DOMAIN_PASSWORD_ROTATION_LAMBDA_ARN", "dc_domain_password_rotation_lambda_arn"),
+    ):
+        _val = _required_string_output(terraform_outputs, _out_key)
+        runtime_env[_env_key] = _val
     # Guacamole: the portal signs JSON-auth tokens and guacamole-client validates
     # them with the shared key, so the portal entrypoint hydrates
     # GUACAMOLE_JSON_AUTH_SECRET from this eks-owned secret. The PostgreSQL host is
@@ -1212,6 +1237,17 @@ def render_aws_values(
             }
         },
         "guacamoleRuntimeSecret": {"name": _GUACAMOLE_RUNTIME_SECRET_NAME},
+        **(
+            {
+                "platformCredentialRefresh": {
+                    "enabled": True,
+                    "guacamoleDbSecretArn": _guacamole_secret_arns(terraform_outputs)[0],
+                    "guacamoleJsonAuthSecretArn": _guacamole_secret_arns(terraform_outputs)[1],
+                }
+            }
+            if "platformCredentialRefresh" in roles and all(_guacamole_secret_arns(terraform_outputs))
+            else {}
+        ),
         "runtimeEnv": runtime_env,
         "runtime": {
             # References only. entrypoint.sh hydrates values from Secrets Manager
@@ -1728,6 +1764,41 @@ def _unrestricted_rule_ids(rules: list[Mapping[str, object]]) -> list[str]:
     return ids
 
 
+def _reconcile_database_never_rotation(
+    config: RootConfig,
+    outputs: Mapping[str, object],
+    *,
+    region: str,
+    aws_profile: str | None,
+) -> None:
+    """Disable RDS's automatic 7-day rotation when the baseline is 'never' (#3032).
+
+    AWS RDS always enables a 7-day rotation when manage_master_user_password is
+    true, even when Terraform omits aws_secretsmanager_secret_rotation.
+    """
+    from installation.canonical_secret_rotation import SecretRotationPolicy
+
+    raw_policy = config.settings.get("secret_rotation") if isinstance(config.settings, Mapping) else None
+    policy = SecretRotationPolicy.model_validate(dict(raw_policy) if isinstance(raw_policy, Mapping) else {})
+    if policy.database != "never":
+        return
+    secret_arn = _workload_secret_arns(outputs)["database"]
+    result = run_cmd(
+        ["aws", "secretsmanager", "describe-secret", "--secret-id", secret_arn, "--output", "json"],
+        capture=True,
+        profile=aws_profile,
+        aws_region=region,
+    )
+    meta = json.loads(result.stdout or "{}")
+    if meta.get("RotationEnabled"):
+        run_cmd(
+            ["aws", "secretsmanager", "cancel-rotate-secret", "--secret-id", secret_arn],
+            capture=True,
+            profile=aws_profile,
+            aws_region=region,
+        )
+
+
 def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws_profile: str | None) -> None:
     """Remove only AWS's unrestricted defaults after the scoped rules exist."""
 
@@ -1957,9 +2028,12 @@ def deploy_eks(
     policy_enabled = _prepare_cluster(config, outputs, images, aws_profile=aws_profile, rds_ca_bundle=rds_ca_bundle)
     if not rotation_scheduled:
         # The logins exist now, so the schedules' first test can sign in.
+        # Apply database: "never" only during initial installation so a
+        # redeployment never overwrites a portal UI override (#3032).
         apply_terraform(rotation_schedule=True)
         outputs = _terraform_outputs(root, aws_profile=aws_profile)
         _reconcile_primary_egress(outputs, region=region, aws_profile=aws_profile)
+        _reconcile_database_never_rotation(config, outputs, region=region, aws_profile=aws_profile)
     values = render_aws_values(config, outputs, images, rds_ca_bundle=rds_ca_bundle)
     chart = get_repo_root() / "platform" / "charts" / "shifter"
     provider_values = chart / ("values-aws-dev.yaml" if profile == "dev" else "values-aws-prod.yaml")

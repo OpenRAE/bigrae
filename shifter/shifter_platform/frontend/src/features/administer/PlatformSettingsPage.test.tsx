@@ -10,6 +10,15 @@ const api = vi.hoisted(() => ({
   replaceGroup: vi.fn(),
   resetGroup: vi.fn(),
   replaceTenantError: null as Error | null,
+  secretRotationQuery: vi.fn(),
+  updateSecretRotation: vi.fn(),
+  resetSecretRotation: vi.fn(),
+  rotateSecretNow: vi.fn(),
+  bootstrap: vi.fn(),
+}));
+
+vi.mock("@/api/bootstrap", () => ({
+  useBootstrap: api.bootstrap,
 }));
 
 vi.mock("@/api/administer", () => ({
@@ -23,6 +32,13 @@ vi.mock("@/api/administer", () => ({
   useResetTenantLeasePolicy: () => ({ mutate: api.resetTenant, isPending: false, error: null, reset: vi.fn() }),
   useReplaceGroupLeasePolicy: () => ({ mutate: api.replaceGroup, isPending: false, error: null, reset: vi.fn() }),
   useResetGroupLeasePolicy: () => ({ mutate: api.resetGroup, isPending: false, error: null, reset: vi.fn() }),
+}));
+
+vi.mock("./secretRotationApi", () => ({
+  useSecretRotationSettings: api.secretRotationQuery,
+  useUpdateSecretRotation: () => ({ mutate: api.updateSecretRotation, isPending: false, error: null }),
+  useResetSecretRotation: () => ({ mutate: api.resetSecretRotation, isPending: false, error: null }),
+  useRotateSecretNow: () => ({ mutate: api.rotateSecretNow, isPending: false, error: null }),
 }));
 
 const policy = {
@@ -46,7 +62,45 @@ function settings(tenantOverride: { policy: typeof policy; revision: number } | 
 beforeEach(() => {
   vi.clearAllMocks();
   api.replaceTenantError = null;
+  api.bootstrap.mockReturnValue({
+    data: { permissions: { can_manage_secret_rotation: true } },
+    isLoading: false,
+    isError: false,
+  });
   api.query.mockReturnValue({ data: settings(), isLoading: false, isError: false, error: null });
+  api.secretRotationQuery.mockReturnValue({
+    data: {
+      targets: [
+        {
+          target: "database",
+          baseline: 7,
+          override: null,
+          effective: 7,
+          effective_source: "deployment",
+          revision: 0,
+          pending_version_id: "",
+          last_rotated_at: null,
+          last_rotation_status: "idle",
+          last_rotation_error_code: "",
+        },
+        {
+          target: "cognito",
+          baseline: 30,
+          override: null,
+          effective: 30,
+          effective_source: "deployment",
+          revision: 2,
+          pending_version_id: "",
+          last_rotated_at: "2026-12-01T00:00:00+00:00",
+          last_rotation_status: "succeeded",
+          last_rotation_error_code: "",
+        },
+      ],
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+  });
 });
 
 import { PlatformSettingsPage } from "./PlatformSettingsPage";
@@ -170,5 +224,30 @@ describe("PlatformSettingsPage", () => {
     const { container } = render(<PlatformSettingsPage />);
     const results = await axe(container);
     expect(results.violations).toEqual([]);
+  });
+
+  it("allows changing a secret rotation interval, setting Never, and rotating immediately", async () => {
+    const user = userEvent.setup();
+    render(<PlatformSettingsPage />);
+
+    expect(screen.getByRole("heading", { name: "Secret rotation" })).toBeInTheDocument();
+    const cognitoCard = screen.getByTestId("secret-rotation-card-cognito");
+
+    await user.click(cognitoCard.querySelectorAll("input[type='radio']")[1] as HTMLElement);
+    await user.click(screen.getAllByRole("button", { name: "Save interval" })[1]);
+    expect(api.updateSecretRotation).toHaveBeenCalledWith({ expected_revision: 2, interval: "never" });
+
+    await user.click(screen.getAllByRole("button", { name: "Rotate now" })[1]);
+    expect(api.rotateSecretNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides secret rotation controls when capability is false", () => {
+    api.bootstrap.mockReturnValue({
+      data: { permissions: { can_manage_secret_rotation: false } },
+      isLoading: false,
+      isError: false,
+    });
+    render(<PlatformSettingsPage />);
+    expect(screen.queryByRole("heading", { name: "Secret rotation" })).not.toBeInTheDocument();
   });
 });

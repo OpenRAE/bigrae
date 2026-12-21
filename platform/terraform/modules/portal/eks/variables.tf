@@ -298,6 +298,17 @@ variable "openfga_rotation_package" {
   }
 }
 
+variable "django_secret_rotation_days" {
+  description = "Automatic rotation interval in days for the Django signing key secret (2-365 so daily consumer refresh completes between rotations). Set to null to disable automatic rotation (immediate rotation remains available)."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.django_secret_rotation_days == null || (var.django_secret_rotation_days >= 2 && var.django_secret_rotation_days <= 365 && floor(var.django_secret_rotation_days) == var.django_secret_rotation_days)
+    error_message = "django_secret_rotation_days must be a whole number between 2 and 365, or null to disable automatic rotation."
+  }
+}
+
 variable "openfga_rotation_schedule" {
   description = "Create the database login rotation schedules (OpenFGA and Guacamole). Rotation is the steady state; a first install passes false until the provisioning Jobs have created the logins (#2313, #3032)."
   type        = bool

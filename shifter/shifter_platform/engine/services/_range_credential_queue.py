@@ -111,6 +111,91 @@ def queue_due_range_credential_rotations(*, limit: int = 3, now: datetime | None
     return queued
 
 
+def has_legacy_non_raes_aws_ranges() -> bool:
+    """Return True if any active AWS range does not use native EC2 RAES rotation."""
+    if str(getattr(settings, "CLOUD_PROVIDER", "")).lower() != "aws":
+        return False
+    active = Range.objects.filter(
+        status__in=(Range.Status.PENDING, Range.Status.PROVISIONING, Range.Status.READY)
+    ).only("range_backend", "range_config")
+    return any(
+        runtime.range_backend != _BACKEND or not is_raes_provisioning_plan(runtime.range_config)
+        for runtime in active.iterator()
+    )
+
+
+def queue_ready_range_credential_rotations(*, limit: int | None = None, since: datetime | None = None) -> int:
+    """Queue immediate live DC/guest credential rotation for ready native EC2 RAES ranges.
+
+    Skips the 30-day interval check while still refusing ranges with an in-flight
+    rotation operation or already rotated at/after ``since`` (making retries
+    idempotent). When ``limit`` is ``None``, queues every eligible ready range
+    exhaustively. Used when ``dc-domain-password`` rotates (#3032).
+    """
+    queued = 0
+    candidates = (
+        Range.objects.filter(status=Range.Status.READY, range_backend=_BACKEND)
+        .select_related("request", "credential_rotation")
+        .order_by("ready_at")
+    )
+    for runtime in candidates.iterator():
+        if limit is not None and queued >= max(limit, 0):
+            break
+        with transaction.atomic():
+            locked = Range.objects.select_for_update(of=("self",)).select_related("request").get(pk=runtime.pk)
+            row = RangeCredentialRotation.objects.select_for_update().filter(range=locked).first()
+            if not _eligible(locked):
+                continue
+            if (
+                row is not None
+                and row.provisioner_operation_id is not None
+                and not _operation_finished(row.provisioner_operation_id)
+            ):
+                continue
+            if since is not None and row is not None and row.rotated_at is not None and row.rotated_at >= since:
+                continue
+            if row is None:
+                row = RangeCredentialRotation.objects.create(range=locked)
+            _queue(row, locked)
+            queued += 1
+    return queued
+
+
+def range_credential_rotations_status(since: datetime) -> str:
+    """Return aggregate completion status for range rotations queued since ``since``.
+
+    Returns ``"pending"`` if any eligible ready range has an active/unapplied
+    rotation or has not rotated since ``since``, ``"failed"`` if any recorded
+    rotation failed, or ``"succeeded"`` once every ready native EC2 RAES range
+    has completed rotation at or after ``since``.
+    """
+    if str(getattr(settings, "CLOUD_PROVIDER", "")).lower() != "aws":
+        return "succeeded"
+    saw_pending = False
+    saw_failed = False
+    candidates = Range.objects.filter(status=Range.Status.READY, range_backend=_BACKEND).select_related(
+        "request", "credential_rotation"
+    )
+    for runtime in candidates.iterator():
+        if not _eligible(runtime):
+            continue
+        row = getattr(runtime, "credential_rotation", None)
+        if row is None:
+            saw_pending = True
+            continue
+        if row.provisioner_operation_id is not None and not _operation_finished(row.provisioner_operation_id):
+            saw_pending = True
+            continue
+        if row.operation_failed:
+            saw_failed = True
+            continue
+        if row.rotated_at is None or row.rotated_at < since:
+            saw_pending = True
+    if saw_failed:
+        return "failed"
+    return "pending" if saw_pending else "succeeded"
+
+
 def queue_range_credential_rotation(range_id: int, *, now: datetime | None = None) -> bool:
     """Lock the range, recheck that it is due, and queue one rotation."""
 

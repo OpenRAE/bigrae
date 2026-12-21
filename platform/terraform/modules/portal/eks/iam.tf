@@ -210,6 +210,69 @@ resource "aws_iam_role_policy" "workload_secrets" {
   })
 }
 
+# Secret rotation administration for the portal workload (#3032). Scoped to
+# the four canonical portal secrets and the portal RDS instance only.
+resource "aws_iam_role_policy" "portal_secret_rotation" {
+  name = "portal-secret-rotation"
+  role = aws_iam_role.workload["portal"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:RotateSecret",
+          "secretsmanager:CancelRotateSecret",
+        ]
+        Resource = [
+          local.secret_arns["database"],
+          local.secret_arns["cognito"],
+          local.secret_arns["django"],
+          "arn:aws:secretsmanager:${var.aws_region}:${data.aws_caller_identity.current.account_id}:secret:shifter-${var.environment}-portal-dc-domain-*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "rds:DescribeDBInstances",
+        ]
+        Resource = [data.aws_db_instance.portal.db_instance_arn]
+      },
+    ]
+  })
+}
+
+# Least-privilege secret rotation reconciliation for worker-reconciler (#3032).
+# Attached only to the dedicated secretRotationReconciler identity — never the
+# shared workers role — so unrelated workers cannot disable rotation.
+resource "aws_iam_role_policy" "secret_rotation_reconcile" {
+  for_each = contains(keys(var.workload_identities), "secretRotationReconciler") ? toset(["secretRotationReconciler"]) : toset([])
+
+  name = "secret-rotation-reconcile"
+  role = aws_iam_role.workload[each.key].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:CancelRotateSecret",
+        ]
+        Resource = [
+          local.secret_arns["database"],
+          local.secret_arns["cognito"],
+          local.secret_arns["django"],
+          "arn:aws:secretsmanager:${var.aws_region}:${data.aws_caller_identity.current.account_id}:secret:shifter-${var.environment}-portal-dc-domain-*",
+        ]
+      },
+    ]
+  })
+}
+
 resource "aws_iam_role_policy" "workload_object_read" {
   for_each = local.workload_object_read_access
 

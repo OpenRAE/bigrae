@@ -91,13 +91,18 @@ def verify_upload_token(token: str, user_id: int | UUID | None, *, allow_expired
         logger.error("verify_upload_token: SECRET_KEY is not configured")
         raise RuntimeError("SECRET_KEY is not configured")
 
-    expected_sig = hmac.new(
-        secret_key.encode(),
-        payload_b64.encode(),
-        hashlib.sha256,
-    ).hexdigest()
-
-    if not hmac.compare_digest(signature, expected_sig):
+    candidate_keys = [secret_key, *getattr(settings, "SECRET_KEY_FALLBACKS", ())]
+    if not any(
+        hmac.compare_digest(
+            signature,
+            hmac.new(
+                key.encode(),
+                payload_b64.encode(),
+                hashlib.sha256,
+            ).hexdigest(),
+        )
+        for key in candidate_keys
+    ):
         logger.warning("verify_upload_token: invalid signature user_id=%s", user_id)
         raise ValueError("Invalid token signature")
 

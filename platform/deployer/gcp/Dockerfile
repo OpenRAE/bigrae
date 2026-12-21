@@ -287,6 +287,7 @@ COPY shifter/installation /opt/bigrae/lib/installation
 COPY shifter/shifter_platform/shared/__init__.py /opt/bigrae/lib/shared/__init__.py
 COPY shifter/shifter_platform/shared/contracts/__init__.py /opt/bigrae/lib/shared/contracts/__init__.py
 COPY shifter/shifter_platform/shared/contracts/mission_control_lease /opt/bigrae/lib/shared/contracts/mission_control_lease
+COPY shifter/shifter_platform/shared/contracts/secret_rotation /opt/bigrae/lib/shared/contracts/secret_rotation
 COPY shifter/shifter_platform/shared/contracts/gcp_range_telemetry /opt/bigrae/lib/shared/contracts/gcp_range_telemetry
 COPY shifter/shifter_platform/shared/contracts/gcp_native_identity /opt/bigrae/lib/shared/contracts/gcp_native_identity
 COPY scripts/bootstrap /opt/bigrae/scripts/bootstrap

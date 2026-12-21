@@ -17,6 +17,7 @@ DENIED_POLICY = {
     "can_read_usage": False,
     "can_inspect_operations": False,
     "can_manage_lease_policy": False,
+    "can_manage_secret_rotation": False,
     "can_manage_adapters": False,
 }
 
@@ -64,6 +65,7 @@ def test_user_admin_capabilities_false_without_model_permissions(staff_user):
     assert permissions["can_view_users"] is False
     assert permissions["can_change_users"] is False
     assert permissions["can_delete_users"] is False
+    assert permissions["can_manage_secret_rotation"] is False
     assert permissions["can_manage_adapters"] is False
 
 
@@ -75,6 +77,7 @@ def test_administer_flags_are_returned_from_policy_decisions_without_staff(staff
         lambda _request: {
             **DENIED_POLICY,
             "can_administer_accounts": True,
+            "can_manage_secret_rotation": True,
             "can_manage_adapters": True,
         },
     )
@@ -82,6 +85,7 @@ def test_administer_flags_are_returned_from_policy_decisions_without_staff(staff
     client.force_authenticate(user=staff_user)
     permissions = client.get(BOOTSTRAP_URL).json()["permissions"]
     assert permissions["can_administer_accounts"] is True
+    assert permissions["can_manage_secret_rotation"] is True
     assert permissions["can_manage_adapters"] is True
 
 

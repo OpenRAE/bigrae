@@ -137,8 +137,6 @@ def handler(event: dict[str, str], context: object) -> None:  # noqa: ARG001 - L
     strategy = _strategy(arn)
     client = boto3.client("secretsmanager")
     metadata = client.describe_secret(SecretId=arn)
-    if not metadata.get("RotationEnabled"):
-        raise RotationError("Rotation is not enabled for the secret")
     versions = metadata.get("VersionIdsToStages", {})
     if token not in versions:
         raise RotationError("The rotation token has no secret version")

@@ -28,6 +28,11 @@ output "db_credentials_secret_arn" {
   value       = aws_db_instance.this.master_user_secret[0].secret_arn
 }
 
+output "master_password_rotation_days" {
+  description = "Configured deploy-time rotation interval in days for the RDS-managed master password secret, or null when automatic rotation is disabled."
+  value       = var.master_password_rotation_days
+}
+
 output "db_resource_id" {
   description = "Resource ID of the RDS instance (for IAM DB authentication)"
   value       = aws_db_instance.this.resource_id

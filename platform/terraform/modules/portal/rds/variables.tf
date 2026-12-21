@@ -122,6 +122,17 @@ variable "log_retention_days" {
   type        = number
 }
 
+variable "master_password_rotation_days" {
+  description = "Automatic rotation interval in days for the RDS-managed master password secret (1-365). Set to null to disable automatic rotation (immediate rotation remains available)."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.master_password_rotation_days == null || (var.master_password_rotation_days >= 1 && var.master_password_rotation_days <= 365 && floor(var.master_password_rotation_days) == var.master_password_rotation_days)
+    error_message = "master_password_rotation_days must be a whole number between 1 and 365, or null to disable automatic rotation."
+  }
+}
+
 variable "permissions_boundary_arn" {
   description = "Permissions boundary ARN required on CI-created shifter-* roles"
   type        = string

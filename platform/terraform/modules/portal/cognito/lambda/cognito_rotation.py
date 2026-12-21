@@ -52,6 +52,9 @@ def _retire_unused_secret(cognito: Any, current: dict[str, Any]) -> None:
     current_id = current.get("client_secret_id")
     if not current_id:
         raise RotationError("Two client secrets exist, but the bundle does not name the current one")
+    secret_ids = {descriptor["ClientSecretId"] for descriptor in secrets}
+    if current_id not in secret_ids:
+        raise RotationError("The current client secret is not present in Cognito")
     for descriptor in secrets:
         if descriptor["ClientSecretId"] != current_id:
             cognito.delete_user_pool_client_secret(
@@ -112,8 +115,6 @@ def handler(event: dict[str, str], context: object) -> None:  # noqa: ARG001 - L
     sm = boto3.client("secretsmanager")
     cognito = boto3.client("cognito-idp")
     metadata = sm.describe_secret(SecretId=arn)
-    if not metadata.get("RotationEnabled"):
-        raise RotationError("Rotation is not enabled for the secret")
     versions = metadata.get("VersionIdsToStages", {})
     if token not in versions:
         raise RotationError("The rotation token has no secret version")

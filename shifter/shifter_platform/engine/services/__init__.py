@@ -12,6 +12,7 @@ from engine.services import _device_authority as _api_device_authority
 from engine.services import _ngfw as _api_ngfw
 from engine.services import _queries as _api_queries
 from engine.services import _raes_range as _api_raes_range
+from engine.services import _range_credential_queue as _api_range_credential_queue
 from engine.services import _subnet_coordination as _api_subnet_coordination
 from engine.services import _terminal as _api_terminal
 from engine.services._admin import policy_admin_registrations as policy_admin_registrations
@@ -370,6 +371,9 @@ get_active_range_provisioned_instances = _api_terminal.get_active_range_provisio
 get_owned_instance_request_ref = _api_terminal.get_owned_instance_request_ref
 get_rdp_connection_info = _api_terminal.get_rdp_connection_info
 get_ssh_connection_info = _api_terminal.get_ssh_connection_info
+has_legacy_non_raes_aws_ranges = _api_range_credential_queue.has_legacy_non_raes_aws_ranges
+queue_ready_range_credential_rotations = _api_range_credential_queue.queue_ready_range_credential_rotations
+range_credential_rotations_status = _api_range_credential_queue.range_credential_rotations_status
 
 VpnProfileConflict = _api_vpn_errors.VpnProfileConflict
 VpnProfileNotFound = _api_vpn_errors.VpnProfileNotFound
