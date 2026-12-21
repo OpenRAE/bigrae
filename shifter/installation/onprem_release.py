@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from .contract import _config_issues_from_validation_error, _ContractModel
 from .errors import ConfigIssue, InstallationConfigError
@@ -90,6 +90,41 @@ class DatabaseArtifacts(_ContractModel):
     database_configuration: ArtifactPin
 
 
+class ApprovedGuestImage(_ContractModel):
+    """One approved KVM guest image with pinned artifact and provenance digests."""
+
+    image_id: str = Field(pattern=r"^[a-z][a-z0-9-]{1,47}$")
+    role: Literal["linux", "windows", "gateway"]
+    format: Literal["qcow2", "raw", "iso"]
+    storage_content: Literal["import", "iso"]
+    artifact: ArtifactPin
+    provenance_digest: Digest
+
+    @model_validator(mode="after")
+    def matching_content_format(self) -> ApprovedGuestImage:
+        """Require ISO images to use iso content and disk images to use import content."""
+        if (self.format == "iso") != (self.storage_content == "iso"):
+            raise ValueError("ISO guest images must use storage_content=iso; disk images must use import")
+        return self
+
+
+class RangeHostArtifacts(_ContractModel):
+    """Verified Debian/Proxmox payloads and approved KVM guest image inventory."""
+
+    range_os_iso: ArtifactPin
+    proxmox_packages: ArtifactPin
+    host_configuration: ArtifactPin
+    approved_images: list[ApprovedGuestImage] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def unique_image_ids(self) -> RangeHostArtifacts:
+        """Require distinct approved image identifiers."""
+        ids = [image.image_id for image in self.approved_images]
+        if len(set(ids)) != len(ids):
+            raise ValueError("approved guest image IDs must be unique")
+        return self
+
+
 class OnpremReleaseManifest(_ContractModel):
     """Release-owned pins, independent of operator host intent and qualification."""
 
@@ -103,6 +138,7 @@ class OnpremReleaseManifest(_ContractModel):
     storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
     database: DatabaseArtifacts | None = None
+    range_hosts: RangeHostArtifacts | None = None
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:

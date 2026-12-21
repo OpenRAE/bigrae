@@ -37,7 +37,16 @@ from urllib import parse as urllib_parse  # noqa: E402
 from urllib import request as urllib_request  # noqa: E402
 
 _RELEASE_GATED_COMMANDS = frozenset(
-    {"gcp-deploy", "gcp-destroy", "onprem-foundation", "onprem-openbao", "onprem-database"}
+    {
+        "gcp-deploy",
+        "gcp-destroy",
+        "gcp-install",
+        "onprem-bootstrap",
+        "onprem-database",
+        "onprem-openbao",
+        "onprem-range",
+        "onprem-storage",
+    }
 )
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
 _PREIMPORT_UNSAFE_SUFFIXES = (
@@ -130,9 +139,12 @@ def _verify_clean_git_tree(repo_root: Path) -> None:
 
 
 def _verify_checkout_before_repo_imports(argv: list[str], repo_root: Path) -> None:
-    """Fail closed before importing checkout Python modules for privileged release-gated subcommands."""
+    """Fail closed before importing checkout Python modules for privileged release-gated subcommands.
+
+    A help request imports the same modules, so it has the same gate.
+    """
     command = next((token for token in argv if not token.startswith("-")), "")
-    if command not in _RELEASE_GATED_COMMANDS or "-h" in argv or "--help" in argv:
+    if command not in _RELEASE_GATED_COMMANDS:
         return
     if os.environ.get("PYTHONPATH", "").strip():
         _fail_preimport("Refusing release-gated deployment with caller-supplied PYTHONPATH")

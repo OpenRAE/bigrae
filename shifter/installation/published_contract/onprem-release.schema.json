@@ -1,9 +1,74 @@
 {
   "$defs": {
+    "ApprovedGuestImage": {
+      "additionalProperties": false,
+      "description": "One approved KVM guest image with pinned artifact and provenance digests.",
+      "properties": {
+        "image_id": {
+          "pattern": "^[a-z][a-z0-9-]{1,47}$",
+          "title": "Image Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "linux",
+            "windows",
+            "gateway"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "qcow2",
+            "raw",
+            "iso"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "storage_content": {
+          "enum": [
+            "import",
+            "iso"
+          ],
+          "title": "Storage Content",
+          "type": "string"
+        },
+        "artifact": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "provenance_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Provenance Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_id",
+        "role",
+        "format",
+        "storage_content",
+        "artifact",
+        "provenance_digest"
+      ],
+      "title": "ApprovedGuestImage",
+      "type": "object"
+    },
     "ArtifactPin": {
       "additionalProperties": false,
       "description": "An exact artifact identity, its origin and selected machine architecture.",
       "properties": {
+        "version": {
+          "pattern": "^[0-9][0-9A-Za-z.+:~_-]{0,127}$",
+          "title": "Version",
+          "type": "string"
+        },
+        "origin": {
+          "pattern": "^(?:https|oci)://[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/[A-Za-z0-9._~:/+%-]+$",
+          "title": "Origin",
+          "type": "string"
+        },
         "architecture": {
           "const": "amd64",
           "title": "Architecture",
@@ -12,16 +77,6 @@
         "digest": {
           "pattern": "^sha256:[0-9a-f]{64}$",
           "title": "Digest",
-          "type": "string"
-        },
-        "origin": {
-          "pattern": "^(?:https|oci)://[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/[A-Za-z0-9._~:/+%-]+$",
-          "title": "Origin",
-          "type": "string"
-        },
-        "version": {
-          "pattern": "^[0-9][0-9A-Za-z.+:~_-]{0,127}$",
-          "title": "Version",
           "type": "string"
         }
       },
@@ -41,10 +96,10 @@
         "cnpg_chart": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "database_configuration": {
+        "database_images": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "database_images": {
+        "database_configuration": {
           "$ref": "#/$defs/ArtifactPin"
         }
       },
@@ -60,88 +115,88 @@
       "additionalProperties": false,
       "description": "Complete stack pins; no customer inventory, secrets, or private pack assets.",
       "properties": {
-        "alertmanager": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "ansible": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "application_chart": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "backup_os": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "ceph": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "cilium": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "cloudnative_pg": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "guacamole_client": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "guacd": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "keycloak": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "kube_vip": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "openbao": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "openfga": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
         "platform_os": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "portal": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "postgresql": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "prometheus": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "provisioner": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "proxmox": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "rabbitmq": {
           "$ref": "#/$defs/ArtifactPin"
         },
         "range_os": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "redis": {
+        "backup_os": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "registry": {
+        "proxmox": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "rest_server": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "restic": {
+        "ansible": {
           "$ref": "#/$defs/ArtifactPin"
         },
         "rke2": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "rook": {
+        "cilium": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "kube_vip": {
           "$ref": "#/$defs/ArtifactPin"
         },
         "traefik": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rook": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "ceph": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "cloudnative_pg": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "postgresql": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rabbitmq": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "redis": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "openbao": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "keycloak": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "openfga": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "registry": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "restic": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rest_server": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "prometheus": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "alertmanager": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "application_chart": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "portal": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "provisioner": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "guacd": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "guacamole_client": {
           "$ref": "#/$defs/ArtifactPin"
         }
       },
@@ -182,16 +237,11 @@
       "additionalProperties": false,
       "description": "Complete offline RKE2 payload and reviewed system-workload contracts.",
       "properties": {
-        "coredns_chart": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ArtifactPin"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+        "rke2_images": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "system_configuration": {
+          "$ref": "#/$defs/ArtifactPin"
         },
         "probe_image": {
           "anyOf": [
@@ -204,11 +254,16 @@
           ],
           "default": null
         },
-        "rke2_images": {
-          "$ref": "#/$defs/ArtifactPin"
-        },
-        "system_configuration": {
-          "$ref": "#/$defs/ArtifactPin"
+        "coredns_chart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactPin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -222,10 +277,10 @@
       "additionalProperties": false,
       "description": "Verified OpenBao container archive and reviewed server configuration.",
       "properties": {
-        "configuration": {
+        "image_archive": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "image_archive": {
+        "configuration": {
           "$ref": "#/$defs/ArtifactPin"
         }
       },
@@ -236,6 +291,38 @@
       "title": "OpenbaoArtifacts",
       "type": "object"
     },
+    "RangeHostArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified Debian/Proxmox payloads and approved KVM guest image inventory.",
+      "properties": {
+        "range_os_iso": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "proxmox_packages": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "host_configuration": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "approved_images": {
+          "items": {
+            "$ref": "#/$defs/ApprovedGuestImage"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Approved Images",
+          "type": "array"
+        }
+      },
+      "required": [
+        "range_os_iso",
+        "proxmox_packages",
+        "host_configuration",
+        "approved_images"
+      ],
+      "title": "RangeHostArtifacts",
+      "type": "object"
+    },
     "StorageArtifacts": {
       "additionalProperties": false,
       "description": "Complete verified Rook chart, storage image archive, and reviewed workload configuration.",
@@ -243,10 +330,10 @@
         "rook_chart": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "storage_configuration": {
+        "storage_images": {
           "$ref": "#/$defs/ArtifactPin"
         },
-        "storage_images": {
+        "storage_configuration": {
           "$ref": "#/$defs/ArtifactPin"
         }
       },
@@ -262,18 +349,38 @@
   "additionalProperties": false,
   "description": "Release-owned pins, independent of operator host intent and qualification.",
   "properties": {
+    "schema": {
+      "const": "bigrae.onprem-release.v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^[0-9][0-9A-Za-z.+:~_-]{0,127}$",
+      "title": "Version",
+      "type": "string"
+    },
+    "source_revision": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Source Revision",
+      "type": "string"
+    },
     "backend": {
       "const": "onprem",
       "title": "Backend",
       "type": "string"
     },
+    "profile": {
+      "const": "dedicated",
+      "title": "Profile",
+      "type": "string"
+    },
     "components": {
       "$ref": "#/$defs/DedicatedComponents"
     },
-    "database": {
+    "foundation": {
       "anyOf": [
         {
-          "$ref": "#/$defs/DatabaseArtifacts"
+          "$ref": "#/$defs/FoundationArtifacts"
         },
         {
           "type": "null"
@@ -281,10 +388,10 @@
       ],
       "default": null
     },
-    "foundation": {
+    "storage": {
       "anyOf": [
         {
-          "$ref": "#/$defs/FoundationArtifacts"
+          "$ref": "#/$defs/StorageArtifacts"
         },
         {
           "type": "null"
@@ -303,25 +410,10 @@
       ],
       "default": null
     },
-    "profile": {
-      "const": "dedicated",
-      "title": "Profile",
-      "type": "string"
-    },
-    "schema": {
-      "const": "bigrae.onprem-release.v1",
-      "title": "Schema",
-      "type": "string"
-    },
-    "source_revision": {
-      "pattern": "^[0-9a-f]{40}$",
-      "title": "Source Revision",
-      "type": "string"
-    },
-    "storage": {
+    "database": {
       "anyOf": [
         {
-          "$ref": "#/$defs/StorageArtifacts"
+          "$ref": "#/$defs/DatabaseArtifacts"
         },
         {
           "type": "null"
@@ -329,10 +421,16 @@
       ],
       "default": null
     },
-    "version": {
-      "pattern": "^[0-9][0-9A-Za-z.+:~_-]{0,127}$",
-      "title": "Version",
-      "type": "string"
+    "range_hosts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RangeHostArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

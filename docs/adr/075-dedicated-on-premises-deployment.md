@@ -134,6 +134,19 @@ The [PostgreSQL preflight](../architecture/on-prem-database-preflight-3097.md) a
 Live three-host failover and backup restoration remain unverified until executed on a running cluster.
 Runtime backend capabilities and qualified support remain closed for P10, P11, P17, and P18.
 
+## P08 RGW storage adapters
+
+Issue #3100 adds one Django-free `RGWObjectStorage` implementation of `ObjectStorage` under `shared.contracts.cloud.onprem.storage`, re-exported by both the application and provisioner packages.
+It enforces explicit HTTPS endpoints, separate signing origin, verified TLS CA bundle, explicit credentials, exact bucket/operation/key scope bindings, version- and ETag-bound reads, non-retrying atomic `IfNoneMatch="*"` creation, value-free error classification, and credential redaction.
+Runtime backend capabilities remain closed for P10, P11, and P18.
+The [RGW preflight](../architecture/on-prem-rgw-preflight-3100.md) and [adapter explanation](../architecture/on-prem-rgw.md) define the boundaries and limits.
+
+## P12 dedicated Proxmox range-host bootstrap
+
+Issue #3104 delivers standalone Proxmox VE host admission, encrypted two-disk ZFS mirror verification, privilege-separated API identities, approved KVM image staging, and preallocated Simple-zone network slots.
+The [range-host preflight](../architecture/on-prem-range-host-preflight-3104.md) and [architecture explanation](../architecture/on-prem-range-hosts.md) define the trust boundaries, custody metadata, and API confinement probes.
+Guest containment qualification (P13), runtime lifecycle operations (P14), participant access (P15), and qualified deployment support (P18) remain closed.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -166,3 +179,5 @@ support is introduced.
 - `docs/architecture/on-prem-openbao-services.md`
 - `docs/architecture/on-prem-database-preflight-3097.md`
 - `docs/architecture/on-prem-database.md`
+- `docs/architecture/on-prem-range-host-preflight-3104.md`
+- `docs/architecture/on-prem-range-hosts.md`
