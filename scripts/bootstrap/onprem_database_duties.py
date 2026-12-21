@@ -218,7 +218,7 @@ def _append_binding_statements(
     role = _quote_ident(login)
     target_db = _quote_ident(database)
     statements.append(
-        f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{login}') "
+        f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{login}') "  # nosec B608
         f"THEN CREATE ROLE {role} LOGIN; END IF; END $$;"
     )
     statements.append(f"ALTER ROLE {role} NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;")
@@ -228,7 +228,7 @@ def _append_binding_statements(
             raise ValueError("SCRAM verifier must be a valid SCRAM-SHA-256 verifier string")
         statements.append(f"ALTER ROLE {role} WITH PASSWORD '{verifier}';")
     statements.append(
-        f"DO $$ DECLARE r record; BEGIN "  # noqa: S608
+        f"DO $$ DECLARE r record; BEGIN "  # noqa: S608  # nosec B608
         f"FOR r IN SELECT g.rolname FROM pg_auth_members m "
         f"JOIN pg_roles g ON g.oid = m.roleid "
         f"JOIN pg_roles u ON u.oid = m.member "
@@ -267,14 +267,14 @@ def build_duty_reconciliation_statements(
         quoted = _quote_ident(db)
         # `_quote_ident` enforces strict `^[a-z][a-z0-9_]{0,62}$` grammar before interpolation.
         statements.append(
-            f"SELECT 'CREATE DATABASE {quoted}' "  # noqa: S608
+            f"SELECT 'CREATE DATABASE {quoted}' "  # noqa: S608  # nosec B608
             f"WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{db}') \\gexec"
         )
         statements.append(f"REVOKE ALL ON DATABASE {quoted} FROM PUBLIC;")
     for group in _GROUP_ROLES:
         quoted = _quote_ident(group)
         statements.append(
-            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{group}') "
+            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{group}') "  # nosec B608
             f"THEN CREATE ROLE {quoted} NOLOGIN; END IF; END $$;"
         )
     guacamole_logins: list[str] = []
@@ -378,7 +378,7 @@ def build_privilege_verification_sql(settings: DatabaseSettings) -> str:
         _quote_ident(binding.login)
         _quote_ident(binding.database)
         lines.append(
-            f"SELECT '{binding.login}:admin_attr' WHERE EXISTS ("  # noqa: S608
+            f"SELECT '{binding.login}:admin_attr' WHERE EXISTS ("  # noqa: S608  # nosec B608
             f"SELECT FROM pg_roles r WHERE pg_has_role('{binding.login}', r.oid, 'MEMBER') "
             "AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls));"
         )
@@ -395,12 +395,12 @@ def build_privilege_verification_sql(settings: DatabaseSettings) -> str:
         lines.append(f"\\connect {db}")
         lines.append(f"SELECT 'PUBLIC:{db}:schema_create' WHERE has_schema_privilege('public', 'public', 'CREATE');")
         lines.append(
-            f"SELECT 'PUBLIC:{db}:func_exec' WHERE EXISTS ("  # noqa: S608
+            f"SELECT 'PUBLIC:{db}:func_exec' WHERE EXISTS ("  # noqa: S608  # nosec B608
             "SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
             "WHERE n.nspname = 'public' AND has_function_privilege('public', p.oid, 'EXECUTE'));"
         )
         lines.append(
-            f"SELECT 'PUBLIC:{db}:default_acl' WHERE EXISTS ("  # noqa: S608
+            f"SELECT 'PUBLIC:{db}:default_acl' WHERE EXISTS ("  # noqa: S608  # nosec B608
             "SELECT FROM pg_default_acl d, unnest(d.defaclacl) AS acl "
             "WHERE acl::text LIKE '=%');"
         )
@@ -411,7 +411,7 @@ def build_privilege_verification_sql(settings: DatabaseSettings) -> str:
                     f"has_schema_privilege('{binding.login}', 'public', 'CREATE');"
                 )
                 lines.append(
-                    f"SELECT '{binding.login}:{db}:secdef_owner' WHERE EXISTS ("  # noqa: S608
+                    f"SELECT '{binding.login}:{db}:secdef_owner' WHERE EXISTS ("  # noqa: S608  # nosec B608
                     "SELECT FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner "
                     f"WHERE r.rolname = '{binding.login}' AND p.prosecdef);"
                 )

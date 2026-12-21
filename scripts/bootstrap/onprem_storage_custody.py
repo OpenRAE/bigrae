@@ -286,9 +286,7 @@ class StorageContractCustody:
             value = json.loads(data)
             doc_binding = value.get("binding")
             expected = (
-                doc_binding
-                if doc_binding in self.accepted_bindings
-                else self._expected_contract_binding(doc_binding)
+                doc_binding if doc_binding in self.accepted_bindings else self._expected_contract_binding(doc_binding)
             )
             if not _valid_storage_contract_doc(
                 value,
