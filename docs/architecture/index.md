@@ -63,6 +63,10 @@ records independent recovery, scoped JWT roles, PKI rotation, and cross-cutting 
 The [OpenBao and certificate explanation](on-prem-openbao-services.md)
 defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy, and overlap rotation controls.
 
+The [PostgreSQL preflight (#3097)](on-prem-database-preflight-3097.md)
+defines P05 database duties, custody, TLS, admission, backup, and runtime integration boundaries.
+The [dedicated PostgreSQL services](on-prem-database.md) explanation defines the P05 CloudNativePG topology, six duty categories, admission policies, and operating limits.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)

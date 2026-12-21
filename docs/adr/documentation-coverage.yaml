@@ -424,6 +424,20 @@
         "scripts/bootstrap/onprem/openbao.yaml",
         "scripts/bootstrap/onprem/roles/openbao_host/**"
       ]
+    },
+    {
+      "id": "dedicated-postgresql-services",
+      "title": "Dedicated CloudNativePG PostgreSQL services",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-database.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-database.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_database*.py"
+      ]
     }
   ]
 }

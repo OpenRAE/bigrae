@@ -30,7 +30,7 @@ fi
 
 subcommand="$1"
 case "${subcommand}" in
-  onprem-foundation|onprem-openbao)
+  onprem-foundation|onprem-openbao|onprem-database)
     manifest_flag="--release"
     is_onprem=1
     ;;

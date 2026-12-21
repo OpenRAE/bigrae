@@ -127,6 +127,13 @@ OpenBao runs under `restricted` Pod Security on verified LUKS-backed local volum
 The [OpenBao preflight](../architecture/on-prem-openbao-preflight-3096.md) and [service explanation](../architecture/on-prem-openbao-services.md) define the boundaries and controls.
 Runtime backend capabilities and application projections remain closed for P10, P11, and P18.
 
+## P05 dedicated PostgreSQL services
+
+Issue #3097 delivers the typed CloudNativePG installation contract, admission and network policies, TLS 1.3 and `scram-sha-256` verification, and six-category SQL duty separation.
+The [PostgreSQL preflight](../architecture/on-prem-database-preflight-3097.md) and [service explanation](../architecture/on-prem-database.md) define the boundaries and operating limits.
+Live three-host failover and backup restoration remain unverified until executed on a running cluster.
+Runtime backend capabilities and qualified support remain closed for P10, P11, P17, and P18.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -157,3 +164,5 @@ support is introduced.
 - `docs/architecture/on-prem-storage.md`
 - `docs/architecture/on-prem-openbao-preflight-3096.md`
 - `docs/architecture/on-prem-openbao-services.md`
+- `docs/architecture/on-prem-database-preflight-3097.md`
+- `docs/architecture/on-prem-database.md`

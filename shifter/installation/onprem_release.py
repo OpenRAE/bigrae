@@ -82,6 +82,14 @@ class OpenbaoArtifacts(_ContractModel):
     configuration: ArtifactPin
 
 
+class DatabaseArtifacts(_ContractModel):
+    """Verified CloudNativePG chart, image archive, and reviewed database configuration."""
+
+    cnpg_chart: ArtifactPin
+    database_images: ArtifactPin
+    database_configuration: ArtifactPin
+
+
 class OnpremReleaseManifest(_ContractModel):
     """Release-owned pins, independent of operator host intent and qualification."""
 
@@ -94,6 +102,7 @@ class OnpremReleaseManifest(_ContractModel):
     foundation: FoundationArtifacts | None = None
     storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
+    database: DatabaseArtifacts | None = None
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:

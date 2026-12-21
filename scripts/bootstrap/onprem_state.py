@@ -151,7 +151,7 @@ def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allo
 
     if (
         state.value["binding"] not in allowed_predecessors
-        or (state.stage != "ready" and not state.stage.startswith("openbao-"))
+        or (state.stage not in ("ready", "database-ready") and not state.stage.startswith("openbao-"))
         or state.value["contracts_sha256"] is None
     ):
         raise DeploymentInputError("foundation state belongs to different inventory or release inputs")

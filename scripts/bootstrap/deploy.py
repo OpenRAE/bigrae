@@ -36,7 +36,9 @@ from urllib import error as urllib_error  # noqa: E402
 from urllib import parse as urllib_parse  # noqa: E402
 from urllib import request as urllib_request  # noqa: E402
 
-_RELEASE_GATED_COMMANDS = frozenset({"gcp-deploy", "gcp-destroy", "onprem-foundation", "onprem-openbao"})
+_RELEASE_GATED_COMMANDS = frozenset(
+    {"gcp-deploy", "gcp-destroy", "onprem-foundation", "onprem-openbao", "onprem-database"}
+)
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
 _PREIMPORT_UNSAFE_SUFFIXES = (
     ".py",
