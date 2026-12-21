@@ -152,6 +152,7 @@ resource "aws_lambda_permission" "rotation" {
 }
 
 resource "aws_secretsmanager_secret_rotation" "cognito_client" {
+  # checkov:skip=CKV_AWS_304:Default is 30 days; ADR-073 allows operator-configured intervals (2-365 days) or explicit never opt-out.
   count = var.rotation_days == null ? 0 : 1
 
   secret_id           = aws_secretsmanager_secret.cognito_client.id
