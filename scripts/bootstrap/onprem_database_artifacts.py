@@ -48,9 +48,9 @@ def load_database_configuration(path: Path) -> JsonObject:
     images = payload["images"]
     if not isinstance(images, dict) or set(images) != REQUIRED_IMAGE_DUTIES:
         raise DeploymentInputError("database configuration images must name cnpg_operator and postgres")
-    for duty, image in images.items():
+    for image in images.values():
         if not isinstance(image, str) or _IMAGE.fullmatch(image) is None:
-            raise DeploymentInputError(f"database image for {duty} must be pinned by sha256 digest")
+            raise DeploymentInputError("database configuration image must be pinned by sha256 digest")
     operator_values = payload["operator_values"]
     if not isinstance(operator_values, dict):
         raise DeploymentInputError("database configuration operator_values must be a mapping")

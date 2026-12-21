@@ -429,7 +429,7 @@ def _verify_provisioned_secrets(primary: HostAccess, expected_secrets: list[Json
         try:
             actual = json.loads(result.stdout)
         except ValueError:
-            raise DeploymentInputError(f"required database Secret {name} readback was not valid JSON") from None
+            raise DeploymentInputError("required database Secret readback was not valid JSON") from None
         if (
             not isinstance(actual, dict)
             or actual.get("metadata", {}).get("name") != name
@@ -437,7 +437,7 @@ def _verify_provisioned_secrets(primary: HostAccess, expected_secrets: list[Json
             or actual.get("type") != expected["type"]
             or actual.get("data") != expected["data"]
         ):
-            raise DeploymentInputError(f"required database Secret {name} content did not match provisioned material")
+            raise DeploymentInputError("required database Secret content did not match provisioned material")
 
 
 def _validate_rendered_cnpg_deployment(rendered_yaml: str, *, operator_image: str) -> None:
