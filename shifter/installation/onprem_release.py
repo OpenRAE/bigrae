@@ -82,6 +82,14 @@ class OpenbaoArtifacts(_ContractModel):
     configuration: ArtifactPin
 
 
+class DatabaseArtifacts(_ContractModel):
+    """Verified CloudNativePG chart, image archive, and reviewed database configuration."""
+
+    cnpg_chart: ArtifactPin
+    database_images: ArtifactPin
+    database_configuration: ArtifactPin
+
+
 class ApprovedGuestImage(_ContractModel):
     """One approved KVM guest image with pinned artifact and provenance digests."""
 
@@ -129,6 +137,7 @@ class OnpremReleaseManifest(_ContractModel):
     foundation: FoundationArtifacts | None = None
     storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
+    database: DatabaseArtifacts | None = None
     range_hosts: RangeHostArtifacts | None = None
 
 

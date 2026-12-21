@@ -73,6 +73,10 @@ The [RGW adapter preflight (#3100)](on-prem-rgw-preflight-3100.md)
 explains version checks, atomic writes, signed access and cleanup after competing writes in P08.
 The [RGW storage adapters](on-prem-rgw.md) explanation defines the shared `RGWObjectStorage` implementation, data flows, controls, and limits.
 
+The [PostgreSQL preflight (#3097)](on-prem-database-preflight-3097.md)
+defines P05 database duties, custody, TLS, admission, backup, and runtime integration boundaries.
+The [dedicated PostgreSQL services](on-prem-database.md) explanation defines the P05 CloudNativePG topology, six duty categories, admission policies, and operating limits.
+
 ## Find implementation history
 
 The [performance budget preflight (#717)](performance-budget-preflight-717.md)

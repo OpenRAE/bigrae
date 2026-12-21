@@ -4823,6 +4823,174 @@
             "title": "DataHost",
             "type": "object"
           },
+          "DatabaseDutyBinding": {
+            "additionalProperties": false,
+            "description": "Exact workload identity bound to one separated PostgreSQL duty.",
+            "properties": {
+              "database": {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "title": "Database",
+                "type": "string"
+              },
+              "duty": {
+                "enum": [
+                  "portal_runtime",
+                  "provisioner_lambda",
+                  "openfga_runtime",
+                  "openfga_admin",
+                  "openfga_migrator",
+                  "keycloak_runtime",
+                  "guacamole_admin",
+                  "application_migrator",
+                  "backup_recovery"
+                ],
+                "title": "Duty",
+                "type": "string"
+              },
+              "login": {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "title": "Login",
+                "type": "string"
+              },
+              "namespace": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "title": "Namespace",
+                "type": "string"
+              },
+              "service_account": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "title": "Service Account",
+                "type": "string"
+              }
+            },
+            "required": [
+              "duty",
+              "login",
+              "database",
+              "namespace",
+              "service_account"
+            ],
+            "title": "DatabaseDutyBinding",
+            "type": "object"
+          },
+          "DatabaseSettings": {
+            "additionalProperties": false,
+            "description": "Typed P05 CloudNativePG capacity, quorum, database, PKI, and backup intent.",
+            "properties": {
+              "application_database": {
+                "default": "bigrae",
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "title": "Application Database",
+                "type": "string"
+              },
+              "backup_bucket": {
+                "maxLength": 63,
+                "minLength": 3,
+                "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+                "title": "Backup Bucket",
+                "type": "string"
+              },
+              "backup_prefix": {
+                "pattern": "^[a-z0-9](?:[a-z0-9/_-]{0,60}[a-z0-9])?$",
+                "title": "Backup Prefix",
+                "type": "string"
+              },
+              "backup_retention_days": {
+                "default": 30,
+                "maximum": 365,
+                "minimum": 7,
+                "title": "Backup Retention Days",
+                "type": "integer"
+              },
+              "client_pki_role": {
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "title": "Client Pki Role",
+                "type": "string"
+              },
+              "identity_database": {
+                "default": "keycloak",
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "title": "Identity Database",
+                "type": "string"
+              },
+              "instances": {
+                "const": 3,
+                "default": 3,
+                "title": "Instances",
+                "type": "integer"
+              },
+              "max_connections": {
+                "default": 200,
+                "maximum": 2000,
+                "minimum": 50,
+                "title": "Max Connections",
+                "type": "integer"
+              },
+              "policy_database": {
+                "default": "openfga",
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "title": "Policy Database",
+                "type": "string"
+              },
+              "remote_access_database": {
+                "default": "guacamole",
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "title": "Remote Access Database",
+                "type": "string"
+              },
+              "server_pki_role": {
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "title": "Server Pki Role",
+                "type": "string"
+              },
+              "storage_size_gib": {
+                "maximum": 8192,
+                "minimum": 20,
+                "title": "Storage Size Gib",
+                "type": "integer"
+              },
+              "synchronous_max": {
+                "default": 2,
+                "maximum": 2,
+                "minimum": 1,
+                "title": "Synchronous Max",
+                "type": "integer"
+              },
+              "synchronous_min": {
+                "default": 1,
+                "maximum": 2,
+                "minimum": 1,
+                "title": "Synchronous Min",
+                "type": "integer"
+              },
+              "wal_size_gib": {
+                "maximum": 2048,
+                "minimum": 5,
+                "title": "Wal Size Gib",
+                "type": "integer"
+              },
+              "workload_bindings": {
+                "items": {
+                  "$ref": "#/$defs/DatabaseDutyBinding"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "title": "Workload Bindings",
+                "type": "array"
+              }
+            },
+            "required": [
+              "storage_size_gib",
+              "wal_size_gib",
+              "backup_bucket",
+              "backup_prefix",
+              "server_pki_role",
+              "client_pki_role",
+              "workload_bindings"
+            ],
+            "title": "DatabaseSettings",
+            "type": "object"
+          },
           "FoundationSettings": {
             "additionalProperties": false,
             "description": "Bounded host access and infrastructure destinations, without credentials.",
@@ -5735,6 +5903,17 @@
             "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
             "title": "Ca Bundle Ref",
             "type": "string"
+          },
+          "database": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DatabaseSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "foundation": {
             "anyOf": [

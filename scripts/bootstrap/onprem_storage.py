@@ -306,4 +306,5 @@ def run_storage(
             ceph_image=ceph_image,
             probe_pin=manifest.foundation.probe_image,
         )
+        storage_custody.mark_ready(expected_hosts={h.name for h in settings.inventory.platform_hosts})
         state.checkpoint("ready")

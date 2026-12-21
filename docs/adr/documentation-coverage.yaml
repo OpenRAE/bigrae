@@ -426,6 +426,20 @@
       ]
     },
     {
+      "id": "dedicated-postgresql-services",
+      "title": "Dedicated CloudNativePG PostgreSQL services",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-database.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-database.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_database*.py"
+      ]
+    },
+    {
       "id": "dedicated-range-host-bootstrap",
       "title": "Dedicated Proxmox range-host bootstrap",
       "requirement": "GEN-002",
