@@ -331,12 +331,15 @@ Current mechanisms:
 - `.ground-control.yaml` and `.gc/plan-rules.md`: Ground Control
   workflow configuration and mandatory plan constraints. The
   `github_repo` value is the canonical GitHub target for agent issue,
-  PR, CI, and traceability operations. The optional `routing` block opts
-  the repository into per-step `/implement` routing while keeping the
+  PR, CI, and traceability operations. The `routing.stages` block configures
+  the explicit `provider`, `model`, `effort`, and `access_program` for each
+  Ground Control workflow stage while keeping the
   workflow's gate contract in `.gc/plan-rules.md`. The configured
   completion boundary is the root `make test` target; `make policy`
   composes the existing ADR, import, diff, and changed-document checks
-  required by the synchronized pre-PR gate. The `routing` block accepts only `enabled`, `default_provider`, and `stages`.
+  required by the synchronized pre-PR gate. Issue #3163 replaced the legacy
+  `enabled` and `default_provider` keys with the 16 explicit stage entries
+  from Ground Control (PR #2210).
   Issue #1581 removed the stale `default_fallback` key after the upstream schema removed it without a migration. See
   `docs/technical/dev/adr-enforcement.md` for how whole-file validation
   makes an unrecognized key fail closed. The retired

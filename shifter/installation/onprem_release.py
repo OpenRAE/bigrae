@@ -82,6 +82,14 @@ class OpenbaoArtifacts(_ContractModel):
     configuration: ArtifactPin
 
 
+class DatabaseArtifacts(_ContractModel):
+    """Verified CloudNativePG chart, image archive, and reviewed database configuration."""
+
+    cnpg_chart: ArtifactPin
+    database_images: ArtifactPin
+    database_configuration: ArtifactPin
+
+
 class MessagingArtifacts(_ContractModel):
     """Verified RabbitMQ and Redis image archives and reviewed configuration."""
 
@@ -137,6 +145,7 @@ class OnpremReleaseManifest(_ContractModel):
     foundation: FoundationArtifacts | None = None
     storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
+    database: DatabaseArtifacts | None = None
     messaging: MessagingArtifacts | None = None
     range_hosts: RangeHostArtifacts | None = None
 

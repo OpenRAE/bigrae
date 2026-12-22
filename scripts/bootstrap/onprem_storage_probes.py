@@ -435,7 +435,71 @@ for item in buckets:
     code, _, data = s3_request("GET", f"/{bname}/_probe", query=q, access_key=ak, secret_key=sk)
     if code != 200 or data != b"storage-probe-v1":
         raise SystemExit("versioned object readback mismatch")
-    s3_request("DELETE", f"/{bname}/_probe", query=q, access_key=ak, secret_key=sk)
+    if item.get("duty") == "database-backups":
+        user_id = item.get("user_id") or f"dedicated-bucket-{item['duty']}"
+        policy_doc = json.dumps(
+            {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Sid": "DenyBackupDeletionAndPolicyChanges",
+                        "Effect": "Deny",
+                        "Principal": {"AWS": [f"arn:aws:iam:::user/{user_id}"]},
+                        "Action": [
+                            "s3:DeleteObject",
+                            "s3:DeleteObjectVersion",
+                            "s3:DeleteBucket",
+                            "s3:PutBucketPolicy",
+                            "s3:DeleteBucketPolicy",
+                            "s3:PutBucketAcl",
+                            "s3:PutObjectAcl",
+                            "s3:PutObjectVersionAcl",
+                            "s3:PutLifecycleConfiguration",
+                        ],
+                        "Resource": [f"arn:aws:s3:::{bname}", f"arn:aws:s3:::{bname}/*"],
+                    }
+                ],
+            }
+        ).encode("utf-8")
+        expected_policy = json.loads(policy_doc.decode("utf-8"))
+        existing_code, _, existing_body = s3_request("GET", f"/{bname}", query="policy=", access_key=ak, secret_key=sk)
+        existing_policy = None
+        if existing_code == 200:
+            try:
+                existing_policy = json.loads(existing_body.decode("utf-8"))
+            except ValueError:
+                existing_policy = None
+        if existing_policy != expected_policy:
+            p_code, _, _ = s3_request(
+                "PUT", f"/{bname}", query="policy=", body=policy_doc, access_key=ak, secret_key=sk
+            )
+            if p_code not in (200, 204):
+                raise SystemExit(f"append-only bucket policy apply failed: {p_code}")
+            rb_code, _, rb_body = s3_request("GET", f"/{bname}", query="policy=", access_key=ak, secret_key=sk)
+            try:
+                readback_policy = json.loads(rb_body.decode("utf-8")) if rb_code == 200 else None
+            except ValueError:
+                readback_policy = None
+            if readback_policy != expected_policy:
+                raise SystemExit("append-only bucket policy readback did not match canonical policy")
+        del_code, _, _ = s3_request("DELETE", f"/{bname}/_probe", query=q, access_key=ak, secret_key=sk)
+        if del_code != 403:
+            raise SystemExit(f"backup credential delete-version was not denied with 403: {del_code}")
+        dp_code, _, _ = s3_request("DELETE", f"/{bname}", query="policy=", access_key=ak, secret_key=sk)
+        if dp_code != 403:
+            raise SystemExit(f"backup credential delete-policy was not denied with 403: {dp_code}")
+        c2, hdrs2, _ = s3_request(
+            "PUT", f"/{bname}/backup-policy-check", body=b"policy-check-v1", access_key=ak, secret_key=sk
+        )
+        vid2 = hdrs2.get("x-amz-version-id") or hdrs2.get("X-Amz-Version-Id")
+        if c2 != 200 or not vid2:
+            raise SystemExit("backup policy check object PUT did not return a VersionId")
+        q2 = urllib.parse.urlencode({"versionId": vid2})
+        del2_code, _, _ = s3_request("DELETE", f"/{bname}/backup-policy-check", query=q2, access_key=ak, secret_key=sk)
+        if del2_code != 403:
+            raise SystemExit(f"backup credential delete on non-sentinel object was not denied with 403: {del2_code}")
+    else:
+        s3_request("DELETE", f"/{bname}/_probe", query=q, access_key=ak, secret_key=sk)
 
 if len(buckets) >= 2:
     first, second = buckets[0], buckets[1]
@@ -543,6 +607,7 @@ def provision_and_verify_scoped_buckets(
         buckets_payload.append(
             {
                 "duty": bucket.duty,
+                "user_id": f"dedicated-bucket-{bucket.duty}",
                 "name": bucket.name,
                 "access_key": ak,
                 "secret_key": sk,

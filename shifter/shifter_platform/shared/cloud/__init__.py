@@ -46,6 +46,7 @@ from shared.cloud.gcp.storage import GCPObjectStorage
 from shared.cloud.gcp.task_runner import GCPTaskRunner
 from shared.cloud.preparation_readback import GCEPreparationReadback
 from shared.cloud.preparation_runtime import PreparationTask, preparation_task
+from shared.cloud.secret_rotation import AwsSecretRotationAdapter, SecretRotationAdapter
 
 # Cross-provider container-name contract for the engine provisioner Job. Defined
 # in the cloud-neutral ``shared.cloud.types`` so the task-runner adapters import
@@ -244,3 +245,11 @@ def get_event_bus() -> EventBus:
     if provider == "gcp":
         return GCPEventBus(project_id=get_project_id())
     raise CloudProviderNotImplementedError(provider, BackendCapability.EVENT_BUS)
+
+
+def get_secret_rotation_adapter() -> SecretRotationAdapter:
+    """Return a SecretRotationAdapter for the validated active backend."""
+    provider = _provider_with_capability(BackendCapability.SECRETS)
+    if provider == "aws":
+        return AwsSecretRotationAdapter()
+    raise CloudProviderNotImplementedError(provider, BackendCapability.SECRETS)

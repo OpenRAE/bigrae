@@ -52,6 +52,26 @@ def range_egress_values(inputs: AwsDeploymentInputs) -> dict[str, object]:
     return {"range_egress_mode": aws_runtime_egress_mode(policy), "victim_allowed_cidrs": list(policy.allowed_cidrs)}
 
 
+def secret_rotation_values(inputs: AwsDeploymentInputs) -> dict[str, object]:
+    """Bridge ``settings.secret_rotation`` of ``bigrae.yaml`` into Terraform inputs (#3032)."""
+    from installation.secret_rotation import SETTINGS_KEY
+    from shared.contracts.secret_rotation import NEVER, SecretRotationPolicy
+
+    raw = inputs.root_config.settings.get(SETTINGS_KEY)  # type: ignore[attr-defined]
+    policy = SecretRotationPolicy() if raw is None else SecretRotationPolicy.model_validate(raw)
+
+    def _tf(value: object) -> int | None:
+        """Convert 'never' to Terraform null and integer days to int."""
+        return None if value == NEVER else int(value)  # type: ignore[arg-type]
+
+    return {
+        "db_master_password_rotation_days": _tf(policy.database),
+        "cognito_secret_rotation_days": _tf(policy.cognito),
+        "django_secret_rotation_days": _tf(policy.django),
+        "dc_domain_password_rotation_days": _tf(policy.dc_domain_password),
+    }
+
+
 def derived_values(inputs: AwsDeploymentInputs) -> dict[str, object]:
     """Return the values that the deploy derives from the bundle."""
     return {
@@ -61,6 +81,7 @@ def derived_values(inputs: AwsDeploymentInputs) -> dict[str, object]:
         "terraform_state_region": inputs.region,
         "range_ami_ids": dict(inputs.range_images),
         **range_egress_values(inputs),
+        **secret_rotation_values(inputs),
     }
 
 

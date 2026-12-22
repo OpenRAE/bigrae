@@ -94,6 +94,21 @@ output "db_resource_id" {
   value       = module.rds.db_resource_id
 }
 
+output "dc_domain_password_secret_arn" {
+  description = "ARN of the Secrets Manager secret containing the DC domain Administrator password"
+  value       = aws_secretsmanager_secret.dc_domain_password.arn
+}
+
+output "dc_domain_password_rotation_lambda_arn" {
+  description = "ARN of the DC domain password rotation Lambda function"
+  value       = module.dc_domain_password_rotation.function_arn
+}
+
+output "cognito_rotation_lambda_arn" {
+  description = "ARN of the Cognito client-secret rotation Lambda function"
+  value       = module.cognito.rotation_lambda_arn
+}
+
 output "domain_name" {
   description = "Public portal hostname"
   value       = var.domain_name

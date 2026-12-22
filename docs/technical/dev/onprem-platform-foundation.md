@@ -3,6 +3,7 @@
 The `onprem-bootstrap` command installs the P02 platform foundation on three dedicated hosts.
 It installs RKE2, Cilium, CoreDNS, kube-vip, host firewall rules, and foundation admission.
 It installs no application, stateful service, or Ceph storage.
+[P05 database](onprem-database.md) installs CloudNativePG in separate restricted namespaces without changing foundation contracts.
 
 The backend keeps empty runtime capabilities.
 Only P18 can open the dedicated support profile after measured qualification.

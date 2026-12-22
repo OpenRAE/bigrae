@@ -813,6 +813,11 @@
       "source_file": "config/settings.py"
     },
     {
+      "default": null,
+      "name": "SECRET_ROTATION_POLICY_JSON",
+      "source_file": "config/_secret_rotation_settings.py"
+    },
+    {
       "default": "'31536000'",
       "name": "SECURE_HSTS_SECONDS",
       "source_file": "config/settings.py"

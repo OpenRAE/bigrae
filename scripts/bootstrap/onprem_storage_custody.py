@@ -56,9 +56,8 @@ def _valid_disk_record(record: object, installation_id: str) -> bool:
     return identity_ok and osd_ok
 
 
-def _valid_storage_custody_doc(value: object, installation_id: str) -> bool:
-    """Verify schema, installation binding, FSID format, and host records on storage-custody.json."""
-    expected_keys = {
+_LEGACY_CUSTODY_KEYS = frozenset(
+    {
         "schema",
         "installation_id",
         "binding",
@@ -67,16 +66,30 @@ def _valid_storage_custody_doc(value: object, installation_id: str) -> bool:
         "hosts",
         "storage_contracts_sha256",
     }
-    if not isinstance(value, dict) or set(value) != expected_keys:
-        return False
-    header_ok = (
+)
+_CUSTODY_KEYS = _LEGACY_CUSTODY_KEYS | {"storage_ready"}
+
+
+def _valid_storage_custody_header(value: dict[str, object], installation_id: str) -> bool:
+    """Verify schema, installation binding, flags, and hosts mapping."""
+    ready_ok = "storage_ready" not in value or type(value["storage_ready"]) is bool
+    return (
         value["schema"] == _CUSTODY_SCHEMA
         and value["installation_id"] == installation_id
         and type(value["disks_confirmed"]) is bool
+        and ready_ok
         and isinstance(value["hosts"], dict)
     )
+
+
+def _valid_storage_custody_doc(value: object, installation_id: str) -> bool:
+    """Verify schema, installation binding, FSID format, and host records on storage-custody.json."""
+    if not isinstance(value, dict) or frozenset(value) not in (_LEGACY_CUSTODY_KEYS, _CUSTODY_KEYS):
+        return False
+    if not _valid_storage_custody_header(value, installation_id):
+        return False
     fsid_ok = value["fsid"] is None or _is_uuid_str(value["fsid"])
-    return header_ok and fsid_ok and all(_valid_disk_record(item, installation_id) for item in value["hosts"].values())
+    return fsid_ok and all(_valid_disk_record(item, installation_id) for item in value["hosts"].values())
 
 
 class StorageCustody:
@@ -97,6 +110,7 @@ class StorageCustody:
                 "disks_confirmed": False,
                 "hosts": {},
                 "storage_contracts_sha256": None,
+                "storage_ready": False,
             }
 
     def _read(self) -> JsonObject:
@@ -105,6 +119,8 @@ class StorageCustody:
             value = json.loads(read_private_bytes(self.path, limit=131072))
             if not _valid_storage_custody_doc(value, self.state.installation_id):
                 raise ValueError
+            if "storage_ready" not in value:
+                value = {**value, "storage_ready": False}
             return value
         except (OSError, ValueError, TypeError):
             raise DeploymentInputError("retained storage custody is unsafe, malformed, or bound elsewhere") from None
@@ -164,7 +180,22 @@ class StorageCustody:
     def record_contracts(self, digest: str) -> None:
         """Update the retained content-addressed storage contract set reference."""
         if self.value["storage_contracts_sha256"] != digest:
-            self._commit({**self.value, "storage_contracts_sha256": digest}, "retained-storage-contracts")
+            self._commit(
+                {**self.value, "storage_contracts_sha256": digest, "storage_ready": False}, "retained-storage-contracts"
+            )
+
+    def mark_ready(self, *, expected_hosts: set[str]) -> None:
+        """Persist explicit completed P03 readiness after encryption, bucket, and admission checks pass."""
+        if not self.value["fsid"]:
+            raise DeploymentInputError("storage cannot be marked ready without a recorded Ceph cluster FSID")
+        if self.value["disks_confirmed"] is not True:
+            raise DeploymentInputError("storage cannot be marked ready without confirmed OSD disk custody")
+        if not self.value["storage_contracts_sha256"]:
+            raise DeploymentInputError("storage cannot be marked ready without completed storage contracts")
+        if not expected_hosts or not expected_hosts.issubset(self.value["hosts"]):
+            raise DeploymentInputError("storage cannot be marked ready without retained OSD records for every host")
+        if self.value["storage_ready"] is not True:
+            self._commit({**self.value, "storage_ready": True}, "storage-ready")
 
     def retained_disks(self) -> dict[str, JsonObject]:
         """Return retained disk ownership records keyed by platform host name."""
@@ -204,11 +235,12 @@ def _valid_storage_contract_doc(
 class StorageContractCustody:
     """Content-addressed storage Pod contracts, independent of completed P02 foundation contracts."""
 
-    def __init__(self, state: FoundationState) -> None:
+    def __init__(self, state: FoundationState, *, accepted_bindings: set[str] | frozenset[str] | None = None) -> None:
         """Open private storage-contracts custody after verifying foundation contracts completed."""
         if ContractCustody(state).value["complete"] is not True:
             raise DeploymentInputError("foundation contracts must be complete before storage installation")
         self.state = state
+        self.accepted_bindings = frozenset(accepted_bindings or {str(state.value["binding"])})
         self.storage = StorageCustody(state)
         self.directory = state.path.parent / "storage-contracts"
         self.directory.mkdir(mode=0o700, exist_ok=True)
@@ -276,11 +308,11 @@ class StorageContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
-            expected = (
-                value.get("binding")
-                if allow_retained_predecessor and isinstance(value, dict)
-                else self._expected_contract_binding(value.get("binding"))
-            )
+            doc_binding = value.get("binding") if isinstance(value, dict) else None
+            if (allow_retained_predecessor and isinstance(value, dict)) or doc_binding in self.accepted_bindings:
+                expected = doc_binding
+            else:
+                expected = self._expected_contract_binding(doc_binding)
             if not _valid_storage_contract_doc(
                 value,
                 expected_binding=str(expected),
@@ -370,10 +402,10 @@ class StorageContractCustody:
         """Write the re-bound immutable P03 storage contract file without mutating custody pointers."""
         from onprem_storage_policy import STEADY_STORAGE_DUTIES
 
-        if not self.value["complete"] or not set(STEADY_STORAGE_DUTIES).issubset(self.value["components"]):
+        if self.value["complete"] is not True or not set(STEADY_STORAGE_DUTIES).issubset(self.value["components"]):
             raise DeploymentInputError("storage contracts must be complete before extending the binding")
-        transitioned = {**copy.deepcopy(self.value), "binding": new_binding}
-        encoded = json.dumps(transitioned, sort_keys=True).encode()
+        transitioned: JsonObject = {**copy.deepcopy(self.value), "binding": new_binding}
+        encoded = json.dumps(transitioned, sort_keys=True).encode("utf-8")
         digest = hashlib.sha256(encoded).hexdigest()
         path = self.directory / (digest + _JSON_SUFFIX)
         if path.exists() or path.is_symlink():
@@ -394,9 +426,19 @@ class StorageContractCustody:
         self.value = value
 
     def authorize_binding_transition(self, new_binding: str) -> str:
-        """Prepare and commit an authorized P03 storage contract binding transition."""
+        """Advance a completed storage contract set to an authorized successor binding."""
+        if self.value["complete"] is not True:
+            raise DeploymentInputError("only completed storage contracts may advance to a successor binding")
+        if self.value["binding"] == new_binding:
+            return str(self.storage.value["storage_contracts_sha256"])
         digest = self.prepare_binding_transition(new_binding)
-        self.commit_binding_transition(new_binding, digest)
+        updated: JsonObject = {**self.value, "binding": new_binding}
+        # Preserve storage_ready across a binding-only transition of identical completed contracts.
+        self.storage._commit(
+            {**self.storage.value, "storage_contracts_sha256": digest},
+            "storage-contract-rebound",
+        )
+        self.value = updated
         return digest
 
     def _commit(self, value: JsonObject) -> None:

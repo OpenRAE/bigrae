@@ -14,6 +14,7 @@
 !shifter/shifter_platform/shared/__init__.py
 !shifter/shifter_platform/shared/contracts/__init__.py
 !shifter/shifter_platform/shared/contracts/mission_control_lease/
+!shifter/shifter_platform/shared/contracts/secret_rotation/
 !shifter/shifter_platform/shared/contracts/gcp_range_telemetry/
 !shifter/shifter_platform/shared/contracts/gcp_native_identity/
 !platform/terraform/gcp/environments/platform/

@@ -533,8 +533,35 @@ def _add_onprem_messaging_subparser(subparsers: argparse._SubParsersAction) -> N
     )
 
 
+def _add_onprem_database_subparser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the dedicated CloudNativePG PostgreSQL subcommand."""
+    onprem_database = subparsers.add_parser(
+        "onprem-database", help="Install dedicated CloudNativePG PostgreSQL services"
+    )
+    onprem_database.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    onprem_database.add_argument("--release", required=True, help="Approved complete database release directory")
+    onprem_database.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    onprem_database.add_argument("--server-cert-ref", required=True, help="Confined reference to server TLS cert")
+    onprem_database.add_argument("--server-key-ref", required=True, help="Confined reference to server TLS private key")
+    onprem_database.add_argument("--client-cert-ref", required=True, help="Confined reference to replication cert")
+    onprem_database.add_argument(
+        "--client-key-ref", required=True, help="Confined reference to replication private key"
+    )
+    onprem_database.add_argument(
+        "--backup-credentials-ref", required=True, help="Confined reference to scoped RGW backup credentials JSON"
+    )
+    onprem_database.add_argument(
+        "--workload-credentials-ref",
+        default="",
+        help="Optional confined reference to JSON map of workload login passwords for SCRAM-SHA-256 provisioning",
+    )
+    onprem_database.add_argument(
+        "--previous-release-digest", default="", help="Optional predecessor release manifest digest for upgrades"
+    )
+
+
 def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
-    """Register the dedicated on-prem foundation, storage, and OpenBao subcommands."""
+    """Register the dedicated on-prem foundation, storage, database, and OpenBao subcommands."""
     onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
     onprem.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
     onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
@@ -551,6 +578,7 @@ def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
         default="",
         help="Deployment name confirming initial destructive preparation of reserved platform data disks",
     )
+    _add_onprem_database_subparser(subparsers)
     openbao = subparsers.add_parser(
         "onprem-openbao",
         help="Install, unseal, activate PKI, or rotate secrets for dedicated OpenBao services",
@@ -920,6 +948,40 @@ def _handle_onprem_messaging(args: argparse.Namespace) -> None:
     success("Dedicated RabbitMQ and Redis checks passed; application support remains unavailable.")
 
 
+def _handle_onprem_database(args: argparse.Namespace) -> None:
+    """Run dedicated CloudNativePG database installation and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_database import DatabaseRunOptions, run_database
+
+    reasons = _onprem_failure_reasons()
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_database(
+            DatabaseRunOptions(
+                inputs=inputs,
+                release=release,
+                state_root=state,
+                server_cert_ref=args.server_cert_ref,
+                server_key_ref=args.server_key_ref,
+                client_cert_ref=args.client_cert_ref,
+                client_key_ref=args.client_key_ref,
+                backup_credentials_ref=args.backup_credentials_ref,
+                workload_credentials_ref=args.workload_credentials_ref or None,
+                previous_release_digest=args.previous_release_digest or None,
+            )
+        )
+    except tuple(kind for kind, _ in reasons) as exc:
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated database installation failed; readiness remains closed.",
+        )
+    success("Dedicated CloudNativePG PostgreSQL checks passed; application support remains unavailable.")
+
+
 def _handle_onprem_openbao(args: argparse.Namespace) -> None:
     """Run the dedicated OpenBao operation and report a value-free reason on refusal."""
     from onprem_access import confined_path, operator_root
@@ -995,6 +1057,7 @@ _ONPREM_HANDLERS = {
     "onprem-bootstrap": _handle_onprem_bootstrap,
     "onprem-storage": _handle_onprem_storage,
     "onprem-openbao": _handle_onprem_openbao,
+    "onprem-database": _handle_onprem_database,
     "onprem-range": _handle_onprem_range,
 }
 

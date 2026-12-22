@@ -152,13 +152,21 @@ resource "aws_lambda_permission" "rotation" {
 }
 
 resource "aws_secretsmanager_secret_rotation" "cognito_client" {
+  # checkov:skip=CKV_AWS_304:Default is 30 days; ADR-073 allows operator-configured intervals (2-365 days) or explicit never opt-out.
+  count = var.rotation_days == null ? 0 : 1
+
   secret_id           = aws_secretsmanager_secret.cognito_client.id
   rotation_lambda_arn = aws_lambda_function.rotation.arn
   # The first rotation waits for the schedule; Terraform wrote the first secret.
   rotate_immediately = false
 
   rotation_rules {
-    automatically_after_days = 30
+    automatically_after_days = var.rotation_days
+  }
+
+  lifecycle {
+    # Portal UI owns schedule overrides after initial creation (#3032).
+    ignore_changes = [rotation_rules]
   }
 
   depends_on = [

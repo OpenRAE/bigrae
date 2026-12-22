@@ -265,3 +265,22 @@ def render_mission_control_lease_env(config: RootConfig) -> str:
     else:
         policy = MissionControlLeasePolicy.model_validate(dict(settings[mission_control_lease.SETTINGS_KEY]))
     return f"MISSION_CONTROL_LEASE_POLICY_JSON={dump_policy_json(policy)}\n"
+
+
+def render_secret_rotation_env(config: RootConfig) -> str:
+    """Render the validated ``settings.secret_rotation`` policy as a runtime env line.
+
+    Emits a single ``SECRET_ROTATION_POLICY_JSON=<compact json>`` line consumed by
+    the runtime settings loader. An omitted block renders the canonical defaults
+    (database=7, cognito=30, django=30, dc-domain-password=30).
+    """
+    from shared.contracts.secret_rotation import SecretRotationPolicy, dump_policy_json
+
+    from . import secret_rotation
+
+    settings = config.settings
+    if secret_rotation.SETTINGS_KEY not in settings:
+        policy = SecretRotationPolicy()
+    else:
+        policy = SecretRotationPolicy.model_validate(dict(settings[secret_rotation.SETTINGS_KEY]))
+    return f"SECRET_ROTATION_POLICY_JSON={dump_policy_json(policy)}\n"

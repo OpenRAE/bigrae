@@ -57,7 +57,7 @@ Completed P02 contracts remain untouched under `contracts/`.
 
 | Custody path | Mode | Purpose |
 | --- | --- | --- |
-| `storage-custody.json` | `0600` | Retains `installation_id`, Ceph `fsid`, per-host OSD/LUKS identities, and contract digest. |
+| `storage-custody.json` | `0600` | Retains `installation_id`, Ceph `fsid`, per-host OSD/LUKS identities, contract digest, and `storage_ready` completion marker. |
 | `storage-contracts/` | `0700` | Content-addressed canonical Pod specifications for `rook-ceph` duties. |
 | `storage-recovery.enc` | `0600` | Scrypt (`n=32768, r=8, p=1`) and AES-256-GCM wrapped OSD dm-crypt keys bound to `installation_id` and `fsid`. |
 

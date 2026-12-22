@@ -37,6 +37,7 @@ from cms import services as cms_services
 from cms.handlers.ctf_bridge import ctf_status_delivery_backlog, drain_ctf_status_deliveries
 from cms.handlers.range_events import apply_range_status
 from cms.models import RangeInstance
+from cms.services.secret_rotation import reconcile_pending_secret_rotations
 from engine.services import (
     lock_range_status_projection,
     reconcile_disposable_workers,
@@ -332,6 +333,7 @@ class Command(BaseCommand):
 
         self._reconcile_workers(batch_size)
         self._reconcile_range_cleanup(batch_size)
+        self._reconcile_secret_rotations()
 
         total_reconciled = ri_counts["reconciled"]
         total_converged = ri_counts["converged"]
@@ -374,3 +376,13 @@ class Command(BaseCommand):
                 logger.info("reconcile_range_events: queued %d cleanup verification retries", queued)
         except Exception:  # noqa: BLE001  # isolate recovery without exposing provider diagnostics
             logger.warning("reconcile_range_events: range cleanup recovery pass failed")
+
+    def _reconcile_secret_rotations(self) -> None:
+        """Advance pending secret rotations and restore 'never' automatically (#3032)."""
+
+        try:
+            updated = int(reconcile_pending_secret_rotations())
+            if updated > 0:
+                logger.info("reconcile_range_events: secret rotation reconciliation pass updated state")
+        except Exception:  # noqa: BLE001  # isolate recovery without exposing provider diagnostics
+            logger.warning("reconcile_range_events: secret rotation reconciliation pass failed")

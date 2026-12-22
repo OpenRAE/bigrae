@@ -55,6 +55,11 @@ output "portal_db_address" {
   value       = data.aws_db_instance.portal.address
 }
 
+output "portal_db_instance_id" {
+  description = "DBInstanceIdentifier of the shared portal RDS instance."
+  value       = data.aws_db_instance.portal.db_instance_identifier
+}
+
 output "portal_db_port" {
   description = "Endpoint port of the shared portal RDS instance."
   value       = data.aws_db_instance.portal.port
@@ -73,6 +78,26 @@ output "service_ipv4_cidr" {
 output "secret_arns" {
   description = "Canonical secret ARNs keyed by logical name."
   value       = local.secret_arns
+}
+
+output "platform_secret_rotation_lambda_arn" {
+  description = "ARN of the platform secret rotation Lambda function (Django and Guacamole JSON-auth)."
+  value       = module.platform_secret_rotation.function_arn
+}
+
+output "cognito_rotation_lambda_arn" {
+  description = "ARN of the Cognito client-secret rotation Lambda function (#3032)."
+  value       = nonsensitive(data.aws_ssm_parameter.portal_cognito_rotation_lambda_arn.value)
+}
+
+output "dc_domain_password_secret_arn" {
+  description = "ARN of the DC domain Administrator password secret (#3032)."
+  value       = nonsensitive(data.aws_ssm_parameter.portal_dc_domain_password_secret_arn.value)
+}
+
+output "dc_domain_password_rotation_lambda_arn" {
+  description = "ARN of the DC domain password rotation Lambda function (#3032)."
+  value       = nonsensitive(data.aws_ssm_parameter.portal_dc_domain_password_rotation_lambda_arn.value)
 }
 
 output "ingress_certificate_arn" {

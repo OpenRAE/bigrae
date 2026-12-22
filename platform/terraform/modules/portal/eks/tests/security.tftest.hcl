@@ -44,6 +44,21 @@ override_data {
 }
 
 override_data {
+  target = data.aws_ssm_parameter.portal_cognito_rotation_lambda_arn
+  values = { value = "arn:aws:lambda:us-east-2:123456789012:function:shifter-test-cognito-rotation" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.portal_dc_domain_password_secret_arn
+  values = { value = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-dc-domain" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.portal_dc_domain_password_rotation_lambda_arn
+  values = { value = "arn:aws:lambda:us-east-2:123456789012:function:shifter-test-dc-domain-rotation" }
+}
+
+override_data {
   target = data.aws_kms_alias.portal_secrets
   values = { target_key_arn = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager" }
 }
@@ -895,11 +910,11 @@ run "native_identity_contract" {
 
   assert {
     condition = (
-      aws_secretsmanager_secret_rotation.django.secret_id == aws_secretsmanager_secret.platform["django"].id &&
+      aws_secretsmanager_secret_rotation.django[0].secret_id == aws_secretsmanager_secret.platform["django"].id &&
       aws_secretsmanager_secret_rotation.guacamole_json_auth.secret_id == aws_secretsmanager_secret.platform["guacamole-json-auth"].id &&
-      one(aws_secretsmanager_secret_rotation.django.rotation_rules).automatically_after_days == 30 &&
+      one(aws_secretsmanager_secret_rotation.django[0].rotation_rules).automatically_after_days == 30 &&
       one(aws_secretsmanager_secret_rotation.guacamole_json_auth.rotation_rules).automatically_after_days == 30 &&
-      aws_secretsmanager_secret_rotation.django.rotation_lambda_arn == module.platform_secret_rotation.function_arn
+      aws_secretsmanager_secret_rotation.django[0].rotation_lambda_arn == module.platform_secret_rotation.function_arn
     )
     error_message = "The Django keys and the Guacamole JSON-auth key rotate every 30 days with their fixed strategies (#3032)."
   }

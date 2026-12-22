@@ -169,7 +169,7 @@ def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allo
     if (
         state.value["binding"] not in allowed_predecessors
         or (
-            state.stage != "ready"
+            state.stage not in ("ready", "database-ready")
             and not state.stage.startswith("openbao-")
             and not state.stage.startswith("range-")
             and state.stage != "transitioned-range-binding"

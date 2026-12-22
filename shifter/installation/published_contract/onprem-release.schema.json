@@ -89,6 +89,28 @@
       "title": "ArtifactPin",
       "type": "object"
     },
+    "DatabaseArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified CloudNativePG chart, image archive, and reviewed database configuration.",
+      "properties": {
+        "cnpg_chart": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "database_configuration": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "database_images": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "cnpg_chart",
+        "database_images",
+        "database_configuration"
+      ],
+      "title": "DatabaseArtifacts",
+      "type": "object"
+    },
     "DedicatedComponents": {
       "additionalProperties": false,
       "description": "Complete stack pins; no customer inventory, secrets, or private pack assets.",
@@ -356,6 +378,17 @@
     },
     "components": {
       "$ref": "#/$defs/DedicatedComponents"
+    },
+    "database": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DatabaseArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "foundation": {
       "anyOf": [
