@@ -22,7 +22,6 @@ and manual dispatch run validation only.
 | Event | What Runs |
 |-------|-----------|
 | Pull request | Quality only; no deploy |
-| Merge group in the `dev` merge queue | `CodeQL`, `Lint PR title`, `GitGuardian scan`, and PR Gate with Quality; no deploy |
 | Push to `dev` / `main` | Quality only; no deploy |
 | Manual dispatch of `deploy.yml` | Full validation; no deploy |
 | Release Please release on `main` | GCP release (`release-gcp.yml`) for the tagged commit; no deploy |
@@ -31,38 +30,22 @@ and manual dispatch run validation only.
 No GitHub Actions workflow deploys an AWS (ADR-073) or GCP (ADR-070, #2672)
 tenant. `dev` is the integration branch (Quality only).
 
-## Merge Queue
+## Branch Ruleset
 
-Pull requests to `dev` merge through a GitHub merge queue (ADR-003-R9).
-`main` does not use a merge queue and keeps strict status checks.
+Pull requests to `dev` and `main` do not use a GitHub merge queue (ADR-003-R9).
+Both branches require strict status checks (`strict_required_status_checks_policy: true`).
 
 The `dev` repository ruleset is in `docs/adr/dev-ruleset.json`.
-GitHub configures a merge queue only through a ruleset.
-The ruleset requires the `Lint PR title`, `PR Gate`, and `GitGuardian scan` contexts and CodeQL code scanning results.
-It does not require strict status checks, because the queue tests each pull request against the latest `dev`.
-The queue squash-merges (ADR-042-R4) and can put more than one pull request in a merge group.
+The ruleset requires the `Lint PR title` and `PR Gate` contexts and CodeQL code scanning results.
+Secret scanning uses GitHub secret scanning (with push protection, non-provider patterns, and validity checks) and `Quality / Security (gitleaks)` inside `PR Gate`.
+`.github/workflows/gitguardian.yml` is removed because the GitGuardian GitHub App skips forked repositories by default and `ggshield` Actions runs provide no GitHub review UI.
 
-A pull request must pass the required checks before it enters the queue.
-The queue then makes a merge group commit that contains `dev`, the queued pull requests in front, and the pull request.
-Each required context runs again on the `merge_group` event for that commit.
-When a check fails, the queue removes the pull request, and the pull request does not merge.
-
-On a merge group, the workflows have no pull request payload:
-
-- Quality change detection compares with the queue base branch. The SonarQube Cloud scan uses the same base, so tests and coverage run for all new code in the merge group.
-- The other change detection and the diff-based gates compare with `merge_group.base_sha`.
-- `Lint PR title` reads the current titles of the queued pull requests in the merge group.
-- `GitGuardian scan` runs `ggshield` on the merge group commits. The GitGuardian App does not report on a merge group.
-- The SonarQube Cloud scan is a pull request analysis of the queued pull request against the queue base branch.
-- CodeQL gates `dev` through a `code_scanning` ruleset rule. The code scanning check run does not report on a merge group, so it cannot be a required status check.
-
-The composite action `.github/actions/merge-group-prs` reads the queued pull requests from the GraphQL merge queue.
-The `dev-merge-queue` ADR guard fails when a required producer does not run on `merge_group`.
+The `dev-merge-queue` ADR guard verifies that `docs/adr/dev-ruleset.json` targets only `dev`, has no `merge_queue` rule, requires strict status checks, and names only required contexts whose producer workflows run on `pull_request` to `dev`.
 
 A repository administrator applies the ruleset:
 
 ```bash
-gh api -X POST "repos/{owner}/{repo}/rulesets" --input docs/adr/dev-ruleset.json
+gh api -X PUT "repos/{owner}/{repo}/rulesets/<ruleset-id>" --input docs/adr/dev-ruleset.json
 ```
 
 The ruleset replaces the classic branch protection for `dev`.
