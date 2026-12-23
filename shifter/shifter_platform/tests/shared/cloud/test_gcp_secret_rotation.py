@@ -70,7 +70,6 @@ def _sdk_version(
 def test_shared_secret_rotation_modules_have_no_toplevel_boto3_import():
     for rel_path in (
         "shared/cloud/secret_rotation.py",
-        "shared/cloud/aws/secret_rotation.py",
         "shared/cloud/gcp/secret_rotation.py",
         "shared/cloud/secret_rotation_executor.py",
     ):

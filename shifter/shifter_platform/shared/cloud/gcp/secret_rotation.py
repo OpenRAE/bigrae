@@ -211,7 +211,7 @@ class GcpSecretRotationAdapter:
             self._subscriber_client = pubsub_v1.SubscriberClient()
         return self._subscriber_client
 
-    def _require_supported(self, target: SecretRotationTarget) -> str:
+    def _supported_binding_for(self, target: SecretRotationTarget) -> str:
         capability = self.capability_for(target)
         if capability.status != "supported":
             raise SecretRotationAdapterError(
@@ -300,7 +300,7 @@ class GcpSecretRotationAdapter:
 
     def retire_superseded_keys(self, target: SecretRotationTarget) -> str | None:
         """Idempotently publish a clean bundle removing superseded overlap keys after adoption (core-F9)."""
-        secret_id = self._require_supported(target)
+        secret_id = self._supported_binding_for(target)
         result: str | None = None
         if target == "django":
             raw = self._read_latest_payload(secret_id)
@@ -396,7 +396,7 @@ class GcpSecretRotationAdapter:
 
     def observe(self, target: SecretRotationTarget) -> RotationObservation:
         """Read current Secret Manager rotation metadata without accessing payloads."""
-        secret_id = self._require_supported(target)
+        secret_id = self._supported_binding_for(target)
         try:
             return self._observe(target, secret_id)
         except SecretRotationAdapterError:
@@ -430,7 +430,7 @@ class GcpSecretRotationAdapter:
 
     def update_schedule(self, target: SecretRotationTarget, interval: RotationInterval) -> RotationObservation:
         """Set or clear the Secret Manager rotation schedule and verify readback."""
-        secret_id = self._require_supported(target)
+        secret_id = self._supported_binding_for(target)
         secret_payload, paths = self._build_rotation_payload(secret_id, interval)
         sm = self._sm()
         uncertain_types = _gcp_uncertain_exceptions()
@@ -465,7 +465,7 @@ class GcpSecretRotationAdapter:
 
     def rotate_now(self, target: SecretRotationTarget, interval: RotationInterval) -> RotationObservation:
         """Execute an immediate GCP secret rotation while preserving ``interval``."""
-        secret_id = self._require_supported(target)
+        secret_id = self._supported_binding_for(target)
         runner = self._executor if self._executor is not None else self._default_execute
         try:
             requested_version = runner(target, secret_id)
