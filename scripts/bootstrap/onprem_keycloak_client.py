@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Protocol
 from urllib.parse import quote, urlencode
 
@@ -176,8 +176,7 @@ class RealmPlan:
 
     def with_client(self, duty: str, record: ClientRecord) -> RealmPlan:
         """Return this plan with one replaced client identity."""
-        plan: RealmPlan = replace(self, clients={**self.clients, duty: record})
-        return plan
+        return RealmPlan(**{**vars(self), "clients": {**self.clients, duty: record}})
 
 
 def realm_plan(
