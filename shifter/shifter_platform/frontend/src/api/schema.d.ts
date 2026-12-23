@@ -15735,7 +15735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "image/*": string;
+                    "image/*": Blob;
                 };
             };
             /** @description Authentication failed. */
@@ -20094,7 +20094,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": string;
+                    "application/x-openvpn-profile": Blob;
                 };
             };
             202: {
@@ -21750,7 +21750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": string;
+                    "application/x-openvpn-profile": Blob;
                 };
             };
             202: {
