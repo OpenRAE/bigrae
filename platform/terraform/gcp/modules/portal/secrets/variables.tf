@@ -86,9 +86,8 @@ variable "secret_rotation_days" {
 }
 
 variable "rotation_topic_kms_key_name" {
-  description = "Optional Cloud KMS crypto key ID used to encrypt the Secret Manager rotation notification topic."
+  description = "Cloud KMS crypto key ID used to encrypt the Secret Manager rotation notification topic (CMEK, CKV_GCP_83)."
   type        = string
-  default     = ""
 }
 
 variable "rotation_next_time" {

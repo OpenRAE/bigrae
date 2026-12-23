@@ -45,7 +45,7 @@ resource "google_pubsub_topic" "secret_rotation" {
   name         = "${var.name_prefix}-secret-rotation"
   project      = var.project_id
   labels       = var.common_labels
-  kms_key_name = var.rotation_topic_kms_key_name != "" ? var.rotation_topic_kms_key_name : null
+  kms_key_name = var.rotation_topic_kms_key_name
 }
 
 # Exact-resource publisher grant for the Secret Manager service agent only.
