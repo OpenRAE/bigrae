@@ -11,9 +11,9 @@ from botocore.exceptions import ClientError
 from django.test import override_settings
 
 from shared.cloud import get_secret_rotation_adapter
+from shared.cloud.aws.secret_rotation import AwsSecretRotationAdapter
 from shared.cloud.exceptions import CloudProviderNotImplementedError
 from shared.cloud.secret_rotation import (
-    AwsSecretRotationAdapter,
     RotationOutcomeUncertainError,
     SecretRotationAdapterError,
 )
@@ -168,8 +168,8 @@ def test_database_rotate_now_uses_secrets_manager_and_detects_fast_promotion():
     assert obs.current_version_id == "v2"
 
 
-def test_adapter_factory_refuses_non_aws_backend():
-    with override_settings(CLOUD_PROVIDER="gcp"), pytest.raises(CloudProviderNotImplementedError):
+def test_adapter_factory_refuses_unsupported_backend():
+    with override_settings(CLOUD_PROVIDER="onprem"), pytest.raises(CloudProviderNotImplementedError):
         get_secret_rotation_adapter()
 
 

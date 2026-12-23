@@ -165,6 +165,31 @@ def owned_keys_in_values(path: Path) -> list[str]:
     return sorted(terraform_assignment_names(path) & COMMAND_OWNED_KEYS)
 
 
+def _secret_rotation_terraform_days(root_config: object) -> dict[str, int | None]:
+    """Derive Terraform ``secret_rotation_days`` from ``settings.secret_rotation`` (#3066)."""
+    from shared.contracts.secret_rotation import NEVER, SecretRotationPolicy
+
+    raw_settings = getattr(root_config, "settings", {}) or {}
+    raw_block = raw_settings.get("secret_rotation") if isinstance(raw_settings, dict) else None
+    policy = (
+        SecretRotationPolicy.model_validate(dict(raw_block)) if isinstance(raw_block, dict) else SecretRotationPolicy()
+    )
+
+    def _tf_value(target: str) -> int | None:
+        """Convert one logical target's GCP rotation interval into Terraform days or None."""
+        val = policy.interval_for(target, provider="gcp")  # type: ignore[arg-type]
+        return None if val == NEVER else int(val)
+
+    return {
+        "app": _tf_value("django"),
+        "field-encryption": _tf_value("field-encryption"),
+        "guacamole-json-auth": _tf_value("guacamole-json-auth"),
+        "guacamole-db": _tf_value("guacamole-db"),
+        "redis": None,
+        "dc-domain-password": None,
+    }
+
+
 def deployment_values(inputs: DeploymentInputs, *, destroy: bool = False) -> dict[str, object]:
     """Return the Terraform values that the root config owns."""
     from installation.settings_gcp_deploy import deployment_terraform_values
@@ -177,6 +202,7 @@ def deployment_values(inputs: DeploymentInputs, *, destroy: bool = False) -> dic
         "environment": inputs.environment,
         "public_hostname": inputs.public_hostname,
         "enable_managed_tls": True,
+        "secret_rotation_days": _secret_rotation_terraform_days(inputs.root_config),
         **deployment_terraform_values(
             settings.range_cells,  # type: ignore[attr-defined]
             settings.participant_openvpn,  # type: ignore[attr-defined]

@@ -16,7 +16,7 @@ import {
   type SecretRotationTargetStatus,
 } from "./secretRotationApi";
 
-const TARGET_LABELS: Record<SecretRotationTargetStatus["target"], { title: string; description: string }> = {
+const TARGET_LABELS: Record<string, { title: string; description: string }> = {
   database: {
     title: "Database master password",
     description: "RDS-managed master credential in AWS Secrets Manager.",
@@ -27,14 +27,43 @@ const TARGET_LABELS: Record<SecretRotationTargetStatus["target"], { title: strin
   },
   django: {
     title: "Django signing key",
-    description: "Staged Django SECRET_KEY rotation. Field encryption key never rotates.",
+    description: "Staged Django SECRET_KEY rotation with fallback signing key overlap.",
+  },
+  "field-encryption": {
+    title: "Field encryption key",
+    description: "MultiFernet key ring rotation with batch re-encryption before retiring old keys.",
+  },
+  "guacamole-json-auth": {
+    title: "Guacamole JSON-auth key",
+    description: "Hex signing key rotated with coordinated Guacamole and portal refresh.",
+  },
+  "guacamole-db": {
+    title: "Guacamole database password",
+    description: "Cloud SQL guacamole_admin password rotated with runtime secret refresh.",
+  },
+  "openfga-preshared": {
+    title: "OpenFGA preshared keys",
+    description: "Zero-downtime rotation using OpenFGA's overlapping preshared key list.",
+  },
+  redis: {
+    title: "Redis AUTH string",
+    description: "Standard Memorystore Redis AUTH string (requires Memorystore Cluster IAM auth for zero-downtime rotation).",
   },
   "dc-domain-password": {
     title: "DC domain password",
     description:
-      "Legacy seed secret (unused by native EC2 RAES). Rotating queues live range-credentials rotate on ready AWS ranges.",
+      "Seed secret for Windows domain controllers. Updating the secret store alone does not rotate live controllers.",
   },
 };
+
+const STARTUP_BOUND_TARGETS = new Set([
+  "cognito",
+  "django",
+  "field-encryption",
+  "guacamole-json-auth",
+  "guacamole-db",
+  "openfga-preshared",
+]);
 
 function formatInterval(value: RotationInterval): string {
   return value === "never" ? "Never" : `${value} days`;
@@ -65,7 +94,12 @@ function rotationErrorMessage(localError: string | null, mutationError: unknown)
 }
 
 function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatus }) {
-  const meta = TARGET_LABELS[item.target];
+  const meta = TARGET_LABELS[item.target] ?? {
+    title: item.target,
+    description: "Managed portal secret rotation target.",
+  };
+  const capability = item.capability ?? "supported";
+  const supported = capability === "supported";
   const [mode, setMode] = useState<"days" | "never">(item.effective === "never" ? "never" : "days");
   const [daysInput, setDaysInput] = useState<string>(() => initialDaysInput(item));
   const [localError, setLocalError] = useState<string | null>(null);
@@ -74,12 +108,15 @@ function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatu
   const reset = useResetSecretRotation(item.target);
   const rotate = useRotateSecretNow(item.target);
 
-  const busy = update.isPending || reset.isPending || rotate.isPending;
+  const busy = !supported || update.isPending || reset.isPending || rotate.isPending;
   const mutationError = update.error ?? reset.error ?? rotate.error;
 
-  const minDays = item.target === "cognito" || item.target === "django" ? 2 : 1;
+  const minDays = STARTUP_BOUND_TARGETS.has(item.target) ? 2 : 1;
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!supported) {
+      return;
+    }
     setLocalError(null);
     if (mode === "never") {
       update.mutate({ expected_revision: item.revision, interval: "never" });
@@ -120,6 +157,15 @@ function SecretRotationCard({ item }: { readonly item: SecretRotationTargetStatu
             <dd className="font-medium">{formatLastRotation(item)}</dd>
           </div>
         </dl>
+
+        {!supported && (
+          <Alert>
+            <AlertTitle>{capability === "not_applicable" ? "Not applicable" : "Automatic rotation unavailable"}</AlertTitle>
+            <AlertDescription>
+              {item.capability_reason || "This secret does not support automatic rotation on this backend."}
+            </AlertDescription>
+          </Alert>
+        )}
 
         {(localError || mutationError) && (
           <Alert variant="destructive">
@@ -207,8 +253,8 @@ export function SecretRotationSection() {
           Secret rotation
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Set an automatic rotation interval in days (1–365) or Never for each AWS portal secret. You can also start an
-          immediate rotation at any time, including when automatic rotation is set to Never.
+          Set an automatic rotation interval in days (1–365) or Never for each supported portal secret. You can also
+          start an immediate rotation at any time, including when automatic rotation is set to Never.
         </p>
       </div>
 

@@ -351,6 +351,11 @@ def _mission_control_lease_runtime_values() -> dict[str, str]:
     return _policy_json_runtime_values("MISSION_CONTROL_LEASE_POLICY_JSON")
 
 
+def _secret_rotation_runtime_values() -> dict[str, str]:
+    """Pass through the validated portal secret rotation policy JSON (#3066)."""
+    return _policy_json_runtime_values("SECRET_ROTATION_POLICY_JSON")
+
+
 #: The capacity partition that disposable experiment workers draw from.
 WORKER_CAPACITY_PARTITION = "gce-workers"
 
@@ -526,7 +531,27 @@ def render_env(outputs: dict[str, object], *, engine_image: str) -> str:
         "PROVISIONER_DB_SECRET_ID": secret_ids["db-provisioner"],
         "DB_MIGRATION_SECRET_ID": secret_ids["db-migration"],
         "APP_SECRET_ID": secret_ids["app"],
+        **(
+            {"FIELD_ENCRYPTION_SECRET_ID": secret_ids["field-encryption"]} if secret_ids.get("field-encryption") else {}
+        ),
         "GUACAMOLE_SECRET_ID": secret_ids["guacamole-json-auth"],
+        **({"GUACAMOLE_DB_SECRET_ID": secret_ids["guacamole-db"]} if secret_ids.get("guacamole-db") else {}),
+        **(
+            {"SECRET_ROTATION_SUBSCRIPTION_ID": str(outputs["secret_rotation_subscription_id"]["value"]).strip()}
+            if isinstance(outputs.get("secret_rotation_subscription_id"), dict)
+            and str(outputs["secret_rotation_subscription_id"].get("value") or "").strip()
+            else {}
+        ),
+        **(
+            {"OPENFGA_RUNTIME_SECRET_ID": os.environ["OPENFGA_RUNTIME_SECRET_ID"].strip()}
+            if os.environ.get("OPENFGA_RUNTIME_SECRET_ID", "").strip()
+            else {}
+        ),
+        **(
+            {"OPENFGA_ADMIN_SECRET_ID": os.environ["OPENFGA_ADMIN_SECRET_ID"].strip()}
+            if os.environ.get("OPENFGA_ADMIN_SECRET_ID", "").strip()
+            else {}
+        ),
         # Prebaked Windows DC domain Administrator password (GCE + GDC range
         # backends). The entrypoint resolves DC_DOMAIN_PASSWORD from this
         # reference and ecs.py passes it into the provisioner Job; without it the
@@ -667,6 +692,7 @@ def render_env(outputs: dict[str, object], *, engine_image: str) -> str:
     values.update(_ctf_content_runtime_values(outputs))
     values.update(_openvpn_runtime_values(outputs))
     values.update(_mission_control_lease_runtime_values())
+    values.update(_secret_rotation_runtime_values())
     values.update(_range_telemetry_runtime_values())
     values.update(_capacity_planning_runtime_values(real_project, range_network_region))
     # These references originate in the same validated shifter.yaml map that

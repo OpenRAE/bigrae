@@ -24838,6 +24838,15 @@
           "results"
         ]
       },
+      "CapabilityEnum": {
+        "enum": [
+          "supported",
+          "unsupported",
+          "not_applicable"
+        ],
+        "type": "string",
+        "description": "* `supported` - supported\n* `unsupported` - unsupported\n* `not_applicable` - not_applicable"
+      },
       "CatalogEntry": {
         "type": "object",
         "description": "Read-only catalog entry projection for the CMS catalog API.\n\nSerializes the presentation DTO from ``cms.scenarios.catalog_presentation``.\nEvery emitted entry is backed by a RAES package source.",
@@ -34957,6 +34966,18 @@
           },
           "last_rotation_error_code": {
             "type": "string"
+          },
+          "capability": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityEnum"
+              }
+            ],
+            "default": "supported"
+          },
+          "capability_reason": {
+            "type": "string",
+            "default": ""
           }
         },
         "required": [

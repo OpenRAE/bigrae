@@ -571,6 +571,9 @@ def test_render_env_keys_match_runtime_inventory(monkeypatch):
         '{"initial_days":7,"extension_days":3,"maximum_days":90,"extensions_enabled":false}',
     )
     monkeypatch.setenv("GCP_RANGE_TELEMETRY_POLICY_JSON", '{"nat_logs":{"enabled":true}}')
+    monkeypatch.setenv("SECRET_ROTATION_POLICY_JSON", '{"django":30}')
+    monkeypatch.setenv("OPENFGA_RUNTIME_SECRET_ID", "projects/shifter-gcp-dev/secrets/shifter-gcp-dev-openfga-runtime")
+    monkeypatch.setenv("OPENFGA_ADMIN_SECRET_ID", "projects/shifter-gcp-dev/secrets/shifter-gcp-dev-openfga-admin")
     _seed_gce_range_env(monkeypatch)
     outputs = _outputs(
         identity_allowed_emails=["alice@example.com", "bob@example.com"],
@@ -586,6 +589,15 @@ def test_render_env_keys_match_runtime_inventory(monkeypatch):
             },
         },
     )
+    outputs["runtime_secret_ids"]["value"]["field-encryption"] = (
+        "projects/shifter-gcp-dev/secrets/shifter-gcp-dev-field-encryption"
+    )
+    outputs["runtime_secret_ids"]["value"]["guacamole-db"] = (
+        "projects/shifter-gcp-dev/secrets/shifter-gcp-dev-guacamole-db"
+    )
+    outputs["secret_rotation_subscription_id"] = {
+        "value": "projects/shifter-gcp-dev/subscriptions/shifter-gcp-dev-secret-rotation-worker"
+    }
     outputs["provisioner_static_secret_refs"] = {
         "value": {
             key: f"projects/static-project/secrets/{key.lower().replace('_', '-')}"

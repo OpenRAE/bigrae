@@ -45,6 +45,48 @@ through `range-credentials rotate`. Rotating `dc-domain-password` in the portal
 refuses while any legacy non-RAES AWS range is active and queues immediate
 `range-credentials rotate` runs for ready native EC2 RAES ranges.
 
+## GCP secret rotation (#3066)
+
+Set `settings.secret_rotation` in `bigrae.yaml` to define the single
+deploy-time baseline for GCP Secret Manager rotation. The GCP deployer derives
+Terraform's `secret_rotation_days` directly from that block and renders
+`SECRET_ROTATION_POLICY_JSON` for the portal. Each value is a whole number of
+days from `1` to `365` (`2` to `365` for startup-bound secrets), or `"never"`
+to disable automatic rotation.
+
+| Target | Terraform secret | Default | Notes |
+| --- | --- | --- | --- |
+| `django` | `app` | 30 days | Uses `django_secret_key_fallbacks` and retires old keys after adoption. |
+| `field-encryption` | `field-encryption` | 90 days | Independent secret; uses `MultiFernet` key ring and CAS re-encryption. |
+| `guacamole-json-auth` | `guacamole-json-auth` | 30 days | Refreshes `guacamole-runtime` and restarts portal and Guacamole. |
+| `guacamole-db` | `guacamole-db` | 30 days | Rotates `guacamole_admin` SQL password and refreshes `guacamole-runtime`. |
+| `openfga-preshared` | OpenFGA runtime/admin | 30 days | Uses overlapping `OPENFGA_AUTHN_PRESHARED_KEYS` and retires old keys after adoption. |
+| `redis` | `redis` | `never` | Unsupported on Standard Memorystore Redis (no dual-token rotation). |
+| `dc-domain-password` | `dc-domain-password` | `never` | Unsupported for live Windows domain controllers. |
+| `db`, `db-provisioner`, `db-migration` | `db*` | n/a | Not applicable under mandatory Cloud SQL IAM authentication. |
+
+Terraform always creates one CMEK-encrypted Pub/Sub topic and pull subscription
+and attaches the topic to every rotatable secret. This keeps runtime schedule
+enablement working even when a deployment starts with `"never"`. Terraform
+ignores subsequent changes to `rotation` so portal overrides survive redeploy.
+
+After deploy, platform superusers manage supported GCP targets in **Administer >
+Platform settings > Secret rotation**:
+
+1. Choose **Rotate every (days)** or **Never**, then select **Save interval**.
+2. Select **Reset to default** to remove a UI override and return to the
+   deployment baseline.
+3. Select **Rotate now** to start an immediate rotation. Immediate rotation
+   works even when automatic rotation is set to **Never** and keeps the
+   configured schedule unchanged.
+
+Unsupported and not-applicable targets display the reason in the UI and keep
+mutating buttons disabled.
+
+To re-encrypt existing database rows after rotating `field_encryption_key`,
+run `cms.services.field_encryption_rotation.rotate_encrypted_model_fields()`
+before removing the old key from `field_encryption_key_fallbacks`.
+
 ## Manage rotation in the portal UI
 
 Platform superusers can change intervals and start rotations from **Administer >

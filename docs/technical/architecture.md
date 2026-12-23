@@ -95,7 +95,10 @@ optional callback preserves its earlier binding.
 
 Portal secret rotation policy is shared between the installer and platform
 through `shared/contracts/secret_rotation`, with revisioned runtime overrides
-and provider-neutral rotation controls behind `shared/cloud/secret_rotation.py`.
+and symmetric provider adapters in `shared/cloud/aws/secret_rotation.py` and
+`shared/cloud/gcp/secret_rotation.py` (#3032, #3066). Field encryption uses a
+`MultiFernet` key ring (`FIELD_ENCRYPTION_KEY_FALLBACKS`) with bounded-batch
+re-encryption in `cms/services/field_encryption_rotation.py`.
 See [secrets rotation strategy](../architecture/secrets-rotation-strategy.md).
 
 Event membership, organization/workspace membership, range

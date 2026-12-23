@@ -16,6 +16,7 @@ EXPECTED_SENSITIVE = frozenset(
     {
         "DB_PASSWORD",
         "FIELD_ENCRYPTION_KEY",
+        "FIELD_ENCRYPTION_KEY_FALLBACKS",
         "DC_DOMAIN_PASSWORD",
     }
 )

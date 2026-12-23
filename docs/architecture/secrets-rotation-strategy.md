@@ -16,9 +16,11 @@ operator procedures are in the
 | Range credentials | Management SSH keys, local account passwords and keys, domain account, authority, and DSRM passwords of a native EC2 range |
 | Platform API tokens | `shared.api_tokens.ApiToken` |
 
-The Django `field_encryption_key` does not rotate. A change makes the encrypted
-fields unreadable without a re-encryption migration. GCP secrets are out of
-scope.
+The Django `field_encryption_key` rotates through a `MultiFernet` key ring
+with bounded fallback keys (`FIELD_ENCRYPTION_KEY_FALLBACKS`) and batch
+re-encryption (`cms/services/field_encryption_rotation.py`) before retiring old
+keys (#3066). See [GCP portal controls](#gcp-portal-controls-3066) for the GCP
+deployment policy.
 
 ## Principles
 
@@ -101,13 +103,38 @@ Live native EC2 RAES domain controllers rotate through `range-credentials rotate
 When `dc-domain-password` rotates, the portal queues exhaustive `range-credentials rotate`
 runs across ready native EC2 RAES ranges and tracks their completion before reporting success.
 
+## GCP portal controls (#3066)
+
+GCP deployments reuse the same shared policy contract, CMS administration
+service, durable reservation state, REST API, and portal settings UI as AWS
+(#3032). The GCP adapter (`shared/cloud/gcp/secret_rotation.py`) manages
+Secret Manager rotation metadata and schedules through exact resource IDs.
+The [GCP secret rotation design](gcp-secret-rotation-design-3066.md) records the
+full inventory, data flows, and security controls.
+
+| Target | Capability | Default | Mechanism |
+| --- | --- | --- | --- |
+| `django` | `supported` | 30 days | Staged signing key rotation with `django_secret_key_fallbacks`. |
+| `field-encryption` | `supported` | 90 days | `MultiFernet` key ring (`FIELD_ENCRYPTION_KEY_FALLBACKS`) and batch re-encryption via `MultiFernet.rotate()`. |
+| `guacamole-json-auth` | `supported` | 30 days | 32-byte hex key rotation with coordinated `guacamole-runtime` refresh and restart. |
+| `guacamole-db` | `supported` | 30 days | Cloud SQL `guacamole_admin` password rotation, Secret Manager update, and `guacamole-runtime` refresh. |
+| `openfga-preshared` | `supported` | 30 days | Overlapping `OPENFGA_AUTHN_PRESHARED_KEYS` list rotation. |
+| `redis` | `unsupported` | `never` | Standard Memorystore (`google_redis_instance`) has no dual-token rotation; toggling AUTH drops authentication and disconnects clients. |
+| `dc-domain-password` | `unsupported` | `never` | Updating Secret Manager does not rotate live Windows domain controllers. |
+| `db`, `db-provisioner`, `db-migration` | `not_applicable` | n/a | `settings_gcp.py` requires Cloud SQL IAM authentication; static SQL password bundles are dormant. |
+
+Optional email API keys (`email`) use manual vendor-native overlap (SendGrid
+parallel keys; Mailgun 48-hour grace period). OpenFGA TLS certificates and
+OpenVPN PKI use separate certificate renewal workflows; `vpn-pool/release` is
+deployment metadata. The initial operator bootstrap password stays `never` per
+`NIST SP 800-63B`.
+
 ## Consumer refresh
 
 `scripts/bootstrap/aws_rollout.py` enables `platformCredentialRefresh` and supplies the
 Guacamole secret ARNs whenever the `platformCredentialRefresh` role and both secret ARNs
-are present. The portal also enforces a 24-hour overlap window before allowing a second
-immediate rotation on `cognito` or `django` so running pods keep their active credential
-until the daily refresh cycle runs.
+are present. The portal also enforces a 24-hour overlap window for `cognito` and `django`.
+This stops a second immediate rotation before the daily refresh cycle runs.
 
 When enabled, the `platform-credential-refresh` CronJob runs daily. It copies the
 current Guacamole database login and JSON-auth key into the

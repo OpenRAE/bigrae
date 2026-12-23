@@ -43,13 +43,13 @@ def validate_settings_block(settings: Mapping[str, Any]) -> tuple[dict[str, Any]
             issues.append(
                 ConfigIssue(
                     f"settings.{SETTINGS_KEY}",
-                    f"must be a mapping of database/cognito/django/dc-domain-password; got {type(raw).__name__}",
+                    f"must be a mapping of supported secret rotation target names; got {type(raw).__name__}",
                 )
             )
         else:
             try:
                 policy = SecretRotationPolicy.model_validate(dict(raw))
-                normalized[SETTINGS_KEY] = policy.model_dump(mode="json", by_alias=True)
+                normalized[SETTINGS_KEY] = policy.model_dump(mode="json", by_alias=True, exclude_none=True)
             except ValidationError as exc:
                 issues = _issues_from_pydantic_error(exc)
     return normalized, issues
