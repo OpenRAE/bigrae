@@ -174,6 +174,21 @@ output "runtime_secret_ids" {
   value       = module.platform_core.runtime_secret_ids
 }
 
+output "secret_rotation_topic_id" {
+  description = "Pub/Sub topic ID receiving Secret Manager SECRET_ROTATE notifications (#3066)."
+  value       = module.platform_core.secret_rotation_topic_id
+}
+
+output "secret_rotation_subscription_id" {
+  description = "Pub/Sub subscription ID consumed by the platform rotation worker (#3066)."
+  value       = module.platform_core.secret_rotation_subscription_id
+}
+
+output "secret_rotation_days" {
+  description = "Effective deploy-time rotation intervals in days (null means 'never') for each runtime secret (#3066)."
+  value       = module.platform_core.secret_rotation_days
+}
+
 output "email_config" {
   description = "Transactional-email runtime config for render_runtime_env.py (PLAT-002, #671); null when email is unconfigured."
   value       = module.platform_core.email_config

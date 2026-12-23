@@ -435,6 +435,7 @@ class GcpRenderArtifacts:
     """
 
     mission_control_lease_env: str = ""
+    secret_rotation_env: str = ""
     range_telemetry_env: str = ""
     openfga_settings: dict | None = None
     capacity_profile_id: str = "gcp-shared-v1-p10"
@@ -482,6 +483,8 @@ def render_gcp_helm_values(
     # authoritative here, independent of this render process's environment.
     if artifacts.mission_control_lease_env:
         runtime_env.update(parse_env_contract(artifacts.mission_control_lease_env))
+    if artifacts.secret_rotation_env:
+        runtime_env.update(parse_env_contract(artifacts.secret_rotation_env))
     # Range audit telemetry policy (#2535): the provisioner applies the same validated
     # settings.range_telemetry the Terraform bridge consumed.
     if artifacts.range_telemetry_env:

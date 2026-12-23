@@ -8314,6 +8314,13 @@ export interface components {
             last_rotated_at: string | null;
             last_rotation_status: components["schemas"]["LastRotationStatusEnum"];
             last_rotation_error_code: string;
+            /**
+             * @default supported
+             * @enum {string}
+             */
+            capability: "supported" | "unsupported" | "not_applicable";
+            /** @default  */
+            capability_reason: string;
         };
         /** @description Project non-secret native service admission metadata. */
         ServiceCredential: {
@@ -15724,7 +15731,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "image/*": Blob;
+                    "image/*": string;
                 };
             };
             /** @description Authentication failed. */
@@ -20083,7 +20090,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": Blob;
+                    "application/x-openvpn-profile": string;
                 };
             };
             202: {
@@ -21739,7 +21746,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": Blob;
+                    "application/x-openvpn-profile": string;
                 };
             };
             202: {

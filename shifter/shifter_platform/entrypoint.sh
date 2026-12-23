@@ -112,8 +112,15 @@ if [[ -n "${APP_SECRET_ID:-}" ]]; then
         export SHIFTER_CTF_CONTENT_REFERENCES_JSON
     fi
 
-    # Export field encryption key with proper base64 padding (Fernet requires it)
-    FIELD_ENCRYPTION_KEY=$(echo "$APP_SECRET" | python -c "
+    # Export field encryption key and optional MultiFernet fallbacks (#3066).
+    # Prefer the dedicated FIELD_ENCRYPTION_SECRET_ID when configured so
+    # Django signing and field encryption rotate on independent schedules;
+    # fall back to APP_SECRET_ID for backward compatibility.
+    FIELD_ENCRYPTION_BUNDLE="$APP_SECRET"
+    if [[ -n "${FIELD_ENCRYPTION_SECRET_ID:-}" ]]; then
+        FIELD_ENCRYPTION_BUNDLE=$(fetch_runtime_secret "$FIELD_ENCRYPTION_SECRET_ID")
+    fi
+    FIELD_ENCRYPTION_KEY=$(echo "$FIELD_ENCRYPTION_BUNDLE" | python -c "
 import sys, json
 key = json.load(sys.stdin)['field_encryption_key']
 # Add padding if missing (base64 requires length % 4 == 0)
@@ -121,6 +128,18 @@ padding = (4 - len(key) % 4) % 4
 print(key + '=' * padding)
 ")
     export FIELD_ENCRYPTION_KEY
+
+    # Optional previous Fernet keys for zero-downtime MultiFernet rotation
+    # (FIELD_ENCRYPTION_KEY_FALLBACKS, #3066). Absent in steady state.
+    FIELD_ENCRYPTION_KEY_FALLBACKS=$(echo "$FIELD_ENCRYPTION_BUNDLE" | python -c "
+import sys, json
+keys = json.load(sys.stdin).get('field_encryption_key_fallbacks', [])
+if not isinstance(keys, list):
+    raise SystemExit('field_encryption_key_fallbacks must be a list')
+padded = [str(k).strip() + '=' * ((4 - len(str(k).strip()) % 4) % 4) for k in keys if str(k).strip()]
+print(json.dumps(padded))
+")
+    export FIELD_ENCRYPTION_KEY_FALLBACKS
 
     # Fetch OIDC secret if provided
     if [[ -n "${OIDC_SECRET_ID:-}" ]]; then

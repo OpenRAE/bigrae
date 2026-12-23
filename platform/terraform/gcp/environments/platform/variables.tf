@@ -514,3 +514,17 @@ variable "range_private_google_access" {
   type        = bool
   default     = false
 }
+
+variable "secret_rotation_days" {
+  description = "Optional per-secret Secret Manager rotation interval overrides in whole days (1..365), or null for 'never' (#3066)."
+  type        = map(number)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for key, days in var.secret_rotation_days :
+      days == null || (days >= 1 && days <= 365 && floor(days) == days)
+    ])
+    error_message = "secret_rotation_days values must be null ('never') or whole numbers between 1 and 365."
+  }
+}

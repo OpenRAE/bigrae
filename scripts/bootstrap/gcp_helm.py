@@ -70,15 +70,31 @@ def build_values(
     the values bind the pinned settings IDs, or leave the policy client unbound
     until publication (#2679).
     """
-    from installation.render import render_gcp_range_telemetry_env, render_mission_control_lease_env
+    from installation.render import (
+        render_gcp_range_telemetry_env,
+        render_mission_control_lease_env,
+        render_secret_rotation_env,
+    )
+    from installation.settings_gcp import resolve_openfga_settings
 
     from gcp_control_plane import GcpRenderArtifacts, render_gcp_helm_values
     from gcp_runtime import gdc_config
 
     root_config = inputs.root_config
     settings = inputs.settings
+    resolved_openfga = resolve_openfga_settings(
+        settings.openfga,  # type: ignore[attr-defined]
+        project_id=inputs.project_id,
+        deployment=inputs.environment,
+    )
+    enriched_runtime_env = dict(runtime_env)
+    if resolved_openfga.runtime_secret_ref:
+        enriched_runtime_env.setdefault("OPENFGA_RUNTIME_SECRET_ID", resolved_openfga.runtime_secret_ref)
+    if resolved_openfga.admin_secret_ref:
+        enriched_runtime_env.setdefault("OPENFGA_ADMIN_SECRET_ID", resolved_openfga.admin_secret_ref)
     artifacts = GcpRenderArtifacts(
         mission_control_lease_env=render_mission_control_lease_env(root_config),  # type: ignore[arg-type]
+        secret_rotation_env=render_secret_rotation_env(root_config),  # type: ignore[arg-type]
         range_telemetry_env=render_gcp_range_telemetry_env(root_config),  # type: ignore[arg-type]
         openfga_settings=_openfga_settings(settings.openfga, policy_binding),  # type: ignore[attr-defined]
         capacity_profile_id=settings.shared_service_capacity_profile,  # type: ignore[attr-defined]
@@ -86,7 +102,7 @@ def build_values(
     return render_gcp_helm_values(
         gdc_config(inputs),
         dict(outputs),  # type: ignore[arg-type]
-        runtime_env=runtime_env,
+        runtime_env=enriched_runtime_env,
         image_identities={
             "platform": identities["portal"],
             "guacd": identities["guacd"],

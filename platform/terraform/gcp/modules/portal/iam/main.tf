@@ -191,10 +191,11 @@ locals {
     }
   }
   migration_secret_bindings = {
-    for key in toset(["app", "db-migration"]) : "migrator:${key}" => {
+    for key in toset(["app", "field-encryption", "db-migration"]) : "migrator:${key}" => {
       workload  = "migrator"
       secret_id = var.runtime_secret_ids[key]
     }
+    if contains(keys(var.runtime_secret_ids), key)
   }
   provisioner_database_secret_binding = var.cloud_sql_iam_auth ? {} : {
     "provisioner-launcher:db-provisioner" = {
@@ -302,6 +303,79 @@ resource "google_secret_manager_secret_iam_member" "workload_secret_readers" {
   secret_id = each.value.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.workload[each.value.workload].email}"
+}
+
+# Narrowly scoped metadata-only schedule controller role (security-F4).
+# Grants schedule read/update/list ONLY (no secretmanager.versions.access and no
+# secretmanager.versions.disable), preserving guacamole-db read isolation.
+resource "google_project_iam_custom_role" "secret_rotation_scheduler" {
+  project     = var.project_id
+  role_id     = substr("${replace(var.name_prefix, "-", "_")}_secret_rot_sched", 0, 64)
+  title       = "Shifter Secret Rotation Scheduler"
+  description = "Metadata-only Secret Manager schedule update and version listing (#3066)."
+  permissions = [
+    "secretmanager.secrets.get",
+    "secretmanager.secrets.update",
+    "secretmanager.versions.list",
+  ]
+}
+
+resource "google_secret_manager_secret_iam_member" "secret_rotation_schedulers" {
+  for_each = merge([
+    for workload in ["portal", "workers"] : {
+      for key in ["app", "field-encryption", "guacamole-json-auth", "guacamole-db"] :
+      "${workload}:${key}" => {
+        workload  = workload
+        secret_id = var.runtime_secret_ids[key]
+      }
+      if contains(keys(var.runtime_secret_ids), key)
+    }
+  ]...)
+
+  secret_id = each.value.secret_id
+  role      = google_project_iam_custom_role.secret_rotation_scheduler.id
+  member    = "serviceAccount:${google_service_account.workload[each.value.workload].email}"
+}
+
+# Narrowly scoped version-publication role for portal/worker-readable secrets
+# ONLY. Explicitly excludes guacamole-db so portal and shared workers never gain
+# access to the Guacamole database password (security-F4).
+resource "google_project_iam_custom_role" "secret_rotation_writer" {
+  project     = var.project_id
+  role_id     = substr("${replace(var.name_prefix, "-", "_")}_secret_rot_write", 0, 64)
+  title       = "Shifter Secret Rotation Writer"
+  description = "Per-secret version publication on non-isolated rotatable deployment secrets (#3066)."
+  permissions = [
+    "secretmanager.versions.add",
+  ]
+}
+
+resource "google_secret_manager_secret_iam_member" "secret_rotation_writers" {
+  for_each = merge([
+    for workload in ["portal", "workers"] : {
+      for key in ["app", "field-encryption", "guacamole-json-auth"] :
+      "${workload}:${key}" => {
+        workload  = workload
+        secret_id = var.runtime_secret_ids[key]
+      }
+      if contains(keys(var.runtime_secret_ids), key)
+    }
+  ]...)
+
+  secret_id = each.value.secret_id
+  role      = google_project_iam_custom_role.secret_rotation_writer.id
+  member    = "serviceAccount:${google_service_account.workload[each.value.workload].email}"
+}
+
+# Exact-resource subscriber grant on the Secret Manager rotation subscription (#3066).
+# Driven by plan-time boolean enable_secret_rotation_subscription (core-F2).
+resource "google_pubsub_subscription_iam_member" "secret_rotation_worker_subscriber" {
+  count = var.enable_secret_rotation_subscription ? 1 : 0
+
+  project      = var.project_id
+  subscription = var.secret_rotation_subscription_id
+  role         = "roles/pubsub.subscriber"
+  member       = "serviceAccount:${google_service_account.workload["workers"].email}"
 }
 
 # Operator-created inputs (GDC image credentials, shared Vertex key, and any

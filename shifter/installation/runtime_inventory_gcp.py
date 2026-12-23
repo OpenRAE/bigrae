@@ -134,10 +134,16 @@ GCP_HELM_RENDERED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset({"FEATURE_ARTIFAC
 GCP_OPTIONAL_GENERATED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
     {
         "CLOUD_SQL_INSTANCE_CONNECTION_NAME",
+        "FIELD_ENCRYPTION_SECRET_ID",
         "GCP_DATABASE_IAM_USERS_JSON",
+        "GUACAMOLE_DB_SECRET_ID",
+        "OPENFGA_ADMIN_SECRET_ID",
+        "OPENFGA_RUNTIME_SECRET_ID",
         "PROVISIONER_DB_HOST",
         "PROVISIONER_DB_PORT",
         "PROVISIONER_DB_NAME",
+        "SECRET_ROTATION_POLICY_JSON",
+        "SECRET_ROTATION_SUBSCRIPTION_ID",
         # Range audit telemetry policy (#2535): rendered from settings.range_telemetry by
         # the deploy pipeline. Absent -> the provisioner applies the default-on policy.
         "GCP_RANGE_TELEMETRY_POLICY_JSON",

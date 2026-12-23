@@ -6,10 +6,11 @@ Provider resolution lives in the dependency-light ``cloud.provider`` module.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, MultiFernet
 
 from cloud import get_object_storage
 from cloud.provider import resolve_cloud_provider
@@ -73,7 +74,21 @@ def decrypt_field(encrypted_value: str) -> str:
         raise FieldDecryptError("FIELD_ENCRYPTION_KEY is not set; cannot decrypt provisioner field")
 
     try:
-        fernet = Fernet(key.encode() if isinstance(key, str) else key)
+        raw_fallbacks = os.environ.get("FIELD_ENCRYPTION_KEY_FALLBACKS", "").strip()
+        fallback_keys: list[str] = []
+        if raw_fallbacks:
+            try:
+                parsed = json.loads(raw_fallbacks)
+                if isinstance(parsed, list):
+                    fallback_keys = [str(item).strip() for item in parsed if str(item).strip()]
+            except json.JSONDecodeError:
+                fallback_keys = [line.strip() for line in raw_fallbacks.splitlines() if line.strip()]
+        fernet = MultiFernet(
+            [
+                Fernet(key.encode() if isinstance(key, str) else key),
+                *(Fernet(item.encode()) for item in fallback_keys),
+            ]
+        )
         encrypted_bytes = (
             encrypted_value.removeprefix(_ENCRYPTED_VALUE_PREFIX).encode("ascii")
             if encrypted_value.startswith(_ENCRYPTED_VALUE_PREFIX)

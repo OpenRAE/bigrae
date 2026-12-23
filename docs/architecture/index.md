@@ -25,6 +25,9 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Choose a record
 
+The [GCP secret rotation preflight (#3066)](gcp-secret-rotation-preflight-3066.md) records credential ownership, consumer adoption, and security gates.
+The [GCP secret rotation design (#3066)](gcp-secret-rotation-design-3066.md) records the secret inventory, #3032 reuse seam, data flows, and security controls.
+
 The [deployer CI repair preflight (#3152)](deployer-ci-repair-preflight-3152.md) records Python compatibility and ADR parser preservation boundaries.
 
 | Reader question | Route and applicability |

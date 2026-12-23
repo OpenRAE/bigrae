@@ -23,10 +23,14 @@ from installation.registry import get_backend_bundle
 _GCP_SECRET_ID_KEYS = frozenset(
     {
         "APP_SECRET_ID",
+        "FIELD_ENCRYPTION_SECRET_ID",
         "DB_SECRET_ID",
         "PROVISIONER_DB_SECRET_ID",
         "REDIS_SECRET_ID",
         "GUACAMOLE_SECRET_ID",
+        "GUACAMOLE_DB_SECRET_ID",
+        "OPENFGA_RUNTIME_SECRET_ID",
+        "OPENFGA_ADMIN_SECRET_ID",
         "GDC_ACCESS_SECRET_ID",
         "GDC_VM_IMAGE_GCS_SECRET_ID",
         "GDC_VMSERIES_BOOTSTRAP_XML_TEMPLATE_SECRET_ID",

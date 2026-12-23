@@ -76,6 +76,18 @@ variable "runtime_secret_ids" {
   description = "Secret Manager secret resource IDs keyed by runtime bundle name (from module.portal_secrets.runtime_secret_ids)."
 }
 
+variable "enable_secret_rotation_subscription" {
+  type        = bool
+  default     = false
+  description = "Plan-time toggle enabling the worker Pub/Sub subscriber IAM grant on secret_rotation_subscription_id (core-F2)."
+}
+
+variable "secret_rotation_subscription_id" {
+  type        = string
+  default     = ""
+  description = "Pub/Sub subscription ID consumed by the platform worker for SECRET_ROTATE notifications (#3066)."
+}
+
 variable "feature_artifact_prefix" {
   type        = string
   default     = "raes/content-delivery"

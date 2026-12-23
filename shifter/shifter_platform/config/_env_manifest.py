@@ -66,6 +66,7 @@ _EXPLICIT_BINDINGS = (
     EnvBinding(name="EMAIL_BACKEND", default=None, source_file="config/_email.py"),
     EnvBinding(name="ENVIRONMENT", default=None, source_file=_SETTINGS_FILE),
     EnvBinding(name="FIELD_ENCRYPTION_KEY", default=None, source_file=_SETTINGS_FILE),
+    EnvBinding(name="FIELD_ENCRYPTION_KEY_FALLBACKS", default=None, source_file="config/_database_settings.py"),
     EnvBinding(name="OIDC_AUTH_DOMAIN", default=None, source_file=_OIDC_SETTINGS_FILE),
     EnvBinding(name="OIDC_ISSUER_URL", default=None, source_file=_OIDC_SETTINGS_FILE),
     EnvBinding(name="OIDC_RP_CLIENT_ID", default=None, source_file=_OIDC_SETTINGS_FILE),

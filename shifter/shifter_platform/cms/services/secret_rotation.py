@@ -9,6 +9,7 @@ rotations against verified version promotion.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -40,6 +41,7 @@ from shared.contracts.secret_rotation import (
     RotationInterval,
     SecretRotationPolicy,
     SecretRotationTarget,
+    TargetCapability,
     min_rotation_days_for,
 )
 from shared.credentials import CredentialContext, resolve_current_credential
@@ -94,6 +96,8 @@ class SecretRotationTargetStatus:
     last_rotated_at: str | None
     last_rotation_status: str
     last_rotation_error_code: str
+    capability: str = "supported"
+    capability_reason: str = ""
 
 
 def _require_admin(actor: CredentialContext) -> CredentialContext:
@@ -175,11 +179,54 @@ def _interval_from_row(row: SecretRotationPolicyState | None) -> RotationInterva
     return int(row.interval_days)
 
 
-def _build_status(target: SecretRotationTarget, row: SecretRotationPolicyState | None) -> SecretRotationTargetStatus:
+def _adapter_targets(client: SecretRotationAdapter) -> tuple[SecretRotationTarget, ...]:
+    """Return the active backend's logical rotation targets."""
+    targets = getattr(client, "targets", None)
+    if callable(targets):
+        resolved = targets()
+        if isinstance(resolved, (tuple, list)):
+            return tuple(resolved)
+    return SECRET_ROTATION_TARGETS
+
+
+def _capability_for(client: SecretRotationAdapter, target: SecretRotationTarget) -> TargetCapability:
+    """Return the backend capability descriptor for ``target``."""
+    lookup = getattr(client, "capability_for", None)
+    if callable(lookup):
+        cap = lookup(target)
+        if isinstance(cap, TargetCapability):
+            return cap
+    return TargetCapability("supported")
+
+
+def _require_supported(client: SecretRotationAdapter, target: SecretRotationTarget) -> None:
+    """Fail closed when ``target`` is unsupported or not applicable on the active backend."""
+    cap = _capability_for(client, target)
+    if cap.status != "supported":
+        raise SecretRotationAdminError(
+            SecretRotationAdminError.Kind.UNSUPPORTED_BACKEND,
+            cap.reason or "Secret rotation target is not supported on this backend.",
+        )
+
+
+def _adapter_provider(client: SecretRotationAdapter | None) -> str | None:
+    """Return the provider identifier for ``client`` when declared."""
+    raw = getattr(client, "provider", None)
+    return raw if isinstance(raw, str) and raw else None
+
+
+def _build_status(
+    target: SecretRotationTarget,
+    row: SecretRotationPolicyState | None,
+    *,
+    capability: TargetCapability | None = None,
+    provider: str | None = None,
+) -> SecretRotationTargetStatus:
     """Build the API-ready status projection for one target."""
-    baseline = _baseline_policy().interval_for(target)
+    baseline = _baseline_policy().interval_for(target, provider=provider)
     override = _interval_from_row(row)
     effective = override if override is not None else baseline
+    cap = capability or TargetCapability("supported")
     return SecretRotationTargetStatus(
         target=target,
         baseline=baseline,
@@ -192,6 +239,8 @@ def _build_status(target: SecretRotationTarget, row: SecretRotationPolicyState |
         last_rotated_at=row.last_rotated_at.isoformat() if row and row.last_rotated_at else None,
         last_rotation_status=row.last_rotation_status if row else "idle",
         last_rotation_error_code=row.last_rotation_error_code if row else "",
+        capability=cap.status,
+        capability_reason=cap.reason,
     )
 
 
@@ -539,13 +588,141 @@ def _detect_dc_scheduled_rotation(client: SecretRotationAdapter) -> int:
     return actions
 
 
+def _reserve_scheduled_target(
+    target: SecretRotationTarget,
+    message_id: str,
+    current_version_id: str,
+    provider: str | None,
+) -> tuple[int, RotationInterval | None, bool]:
+    """Reserve a target row for a scheduled notification.
+
+    Returns ``(row_id, effective_interval, should_ack_skip)``.
+    """
+    with transaction.atomic():
+        row, _ = SecretRotationPolicyState.objects.select_for_update().get_or_create(target=target)
+        if row.last_rotation_status == "pending":
+            return 0, None, False
+        override = _interval_from_row(row)
+        effective = override if override is not None else _baseline_policy().interval_for(target, provider=provider)
+        if effective == NEVER:
+            return 0, None, True
+        row.revision += 1
+        row.last_rotation_status = "pending"
+        row.pending_operation = f"sched:{message_id[:24]}"
+        row.pending_interval = str(int(effective))
+        row.previous_version_id = current_version_id
+        row.pending_version_id = ""
+        row.last_rotation_error_code = ""
+        row.save(
+            update_fields=[
+                "revision",
+                "last_rotation_status",
+                "pending_operation",
+                "pending_interval",
+                "previous_version_id",
+                "pending_version_id",
+                "last_rotation_error_code",
+                "updated_at",
+            ]
+        )
+        return row.pk, effective, False
+
+
+def _handle_one_scheduled_notification(
+    client: SecretRotationAdapter,
+    raw_item: tuple[object, ...],
+    provider: str | None,
+) -> tuple[str | None, int]:
+    """Process one pulled notification, returning ``(ack_id_or_none, action_count)``."""
+    ack_id, message_id, target = raw_item if len(raw_item) == 3 else (raw_item[0], raw_item[0], raw_item[1])
+    ack_str = str(ack_id)
+    if target is None or _capability_for(client, target).status != "supported":
+        return ack_str, 0
+    try:
+        current_obs = client.observe(target)
+    except SecretRotationAdapterError:
+        return None, 0
+    row_id, effective, skip_ack = _reserve_scheduled_target(
+        target, str(message_id), current_obs.current_version_id, provider
+    )
+    result: tuple[str | None, int] = (ack_str if skip_ack else None, 0)
+    if not skip_ack and effective is not None:
+        try:
+            obs = client.rotate_now(target, effective)
+            _finalize_immediate_rotation(client, row_id, target, effective, obs)
+            result = (ack_str, 1)
+        except SecretRotationAdapterError as exc:
+            with contextlib.suppress(SecretRotationAdminError):
+                _record_immediate_rotation_error(row_id, target, effective, exc, _SYSTEM_AUDIT)
+    return result
+
+
+def _process_scheduled_notifications(client: SecretRotationAdapter) -> int:
+    """Consume authenticated GCP Pub/Sub ``SECRET_ROTATE`` notifications (#3066)."""
+    pull = getattr(client, "pull_rotation_notifications", None)
+    ack = getattr(client, "acknowledge_notifications", None)
+    if not callable(pull) or not callable(ack):
+        return 0
+    try:
+        items = pull()
+    except Exception:  # noqa: BLE001  # keep subscription messages for next worker pass
+        logger.warning("secret_rotation: scheduled notification pull deferred")
+        return 0
+    provider = _adapter_provider(client)
+    ack_ids: list[str] = []
+    actions = 0
+    for raw_item in items or ():
+        ack_id, count = _handle_one_scheduled_notification(client, raw_item, provider)
+        if ack_id is not None:
+            ack_ids.append(ack_id)
+        actions += count
+    if ack_ids:
+        ack(ack_ids)
+    return actions
+
+
+def _retire_adopted_overlap_keys(client: SecretRotationAdapter, target: SecretRotationTarget) -> int:
+    """Idempotently retire superseded overlap keys under a row lock after adoption (core-F9, security-F2)."""
+    retire = getattr(client, "retire_superseded_keys", None)
+    ready = False
+    if callable(retire) and target in {"django", "field-encryption", "openfga-preshared"}:
+        with transaction.atomic():
+            row = SecretRotationPolicyState.objects.select_for_update().filter(target=target).first()
+            ready = bool(
+                row is not None
+                and row.last_rotation_status == "succeeded"
+                and row.last_rotated_at is not None
+                and not row.pending_operation
+                and timezone.now() - row.last_rotated_at >= _CONSUMER_ADOPTION_WINDOW
+            )
+    if not ready:
+        return 0
+    if target == "field-encryption":
+        from cms.services.field_encryption_rotation import (  # noqa: PLC0415
+            count_values_needing_rotation,
+            rotate_encrypted_model_fields,
+        )
+
+        rotate_encrypted_model_fields()
+        if count_values_needing_rotation() > 0:
+            return 0
+    try:
+        retired = retire(target)
+    except SecretRotationAdapterError:
+        retired = None
+    return 1 if retired is not None else 0
+
+
 def reconcile_pending_secret_rotations(*, adapter: SecretRotationAdapter | None = None) -> int:
-    """Automatic background owner for pending rotations and 'never' restoration (#3032).
+    """Automatic background owner for pending rotations and 'never' restoration (#3032, #3066).
 
     Called by ``worker-reconciler`` every 60 seconds:
     - Advances pending schedule/rotation rows from provider state.
     - Restores ``"never"`` automatically once an asynchronous immediate rotation
       finishes promoting, using strict system audit records.
+    - Consumes authenticated GCP Pub/Sub ``SECRET_ROTATE`` notifications through
+      the same durable reservation path.
+    - Retires superseded authentication overlap keys after consumer adoption.
     - Detects scheduled AWS ``dc-domain-password`` rotations and queues exhaustive
       live range credential rotations so running domain controllers stay in sync.
     """
@@ -553,8 +730,14 @@ def reconcile_pending_secret_rotations(*, adapter: SecretRotationAdapter | None 
         client = _adapter_or_error(adapter)
     except SecretRotationAdminError:
         return 0
-    actions = sum(_reconcile_one_target(client, target) for target in SECRET_ROTATION_TARGETS)
-    return actions + _detect_dc_scheduled_rotation(client)
+    active_targets = _adapter_targets(client)
+    supported_targets = [target for target in active_targets if _capability_for(client, target).status == "supported"]
+    actions = sum(_reconcile_one_target(client, target) for target in supported_targets)
+    actions += _process_scheduled_notifications(client)
+    actions += sum(_retire_adopted_overlap_keys(client, target) for target in supported_targets)
+    if "dc-domain-password" in supported_targets:
+        return actions + _detect_dc_scheduled_rotation(client)
+    return actions
 
 
 @dataclass(frozen=True, slots=True)
@@ -726,6 +909,7 @@ def reconcile_secret_rotation_baseline(
     target = _validate_target(raw_target)
     baseline = _baseline_policy().interval_for(target)
     client = _adapter_or_error(adapter)
+    _require_supported(client, target)
     shortcut, row_id, reserved_revision, restore_never, target_interval, previous_interval = _reserve_reconcile(
         client, target, baseline, audit
     )
@@ -760,13 +944,21 @@ def get_secret_rotation_settings(
     _require_admin(actor)
     rows = {row.target: row for row in SecretRotationPolicyState.objects.all()}
     client = _adapter_or_error(adapter)
-    for target in SECRET_ROTATION_TARGETS:
+    active_targets = _adapter_targets(client)
+    capabilities = {target: _capability_for(client, target) for target in active_targets}
+    for target in active_targets:
+        if capabilities[target].status != "supported":
+            continue
         with transaction.atomic():
             row = SecretRotationPolicyState.objects.select_for_update().filter(target=target).first()
             if row is not None:
                 _reconcile_pending(row, client)
                 rows[target] = row
-    return [_build_status(target, rows.get(target)) for target in SECRET_ROTATION_TARGETS]
+    provider = _adapter_provider(client)
+    return [
+        _build_status(target, rows.get(target), capability=capabilities[target], provider=provider)
+        for target in active_targets
+    ]
 
 
 def _validate_schedule_update(target: SecretRotationTarget, interval: RotationInterval) -> None:
@@ -929,6 +1121,7 @@ def update_secret_rotation_interval(
     target = _validate_target(raw_target)
     _validate_schedule_update(target, interval)
     client = _adapter_or_error(adapter)
+    _require_supported(client, target)
     return _apply_schedule_mutation(
         client,
         target,
@@ -952,6 +1145,7 @@ def reset_secret_rotation_interval(
     target = _validate_target(raw_target)
     baseline = _baseline_policy().interval_for(target)
     client = _adapter_or_error(adapter)
+    _require_supported(client, target)
     return _apply_schedule_mutation(
         client,
         target,
@@ -1127,12 +1321,13 @@ def trigger_immediate_rotation(
     """Start an immediate rotation and keep it pending until AWS promotes the new version."""
     _require_admin(actor)
     target = _validate_target(raw_target)
+    client = _adapter_or_error(adapter)
+    _require_supported(client, target)
     if target == "dc-domain-password" and has_legacy_non_raes_aws_ranges():
         raise SecretRotationAdminError(
             SecretRotationAdminError.Kind.PROVIDER_ERROR,
             "Cannot rotate dc-domain-password while legacy non-RAES AWS ranges are active.",
         )
-    client = _adapter_or_error(adapter)
     row_id, effective = _reserve_immediate_rotation(client, target, audit)
     try:
         obs = client.rotate_now(target, effective)

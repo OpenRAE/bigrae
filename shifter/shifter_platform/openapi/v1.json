@@ -30224,7 +30224,7 @@
       },
       "OrganizerScoreboardResponse": {
         "type": "object",
-        "description": "Organizer monitoring scoreboard — always the full ranking payload.\n\nUnlike :class:`PublicScoreboardResponseSerializer`, this projection never\ncarries the ``scoreboard_hidden`` state and never withholds rows: an\norganizer sees every ranking regardless of the event's ``scoreboard_visible``\nflag or freeze window. ``frozen`` is reported for display only; the rankings\nare computed as of now (``freeze_at=None``).",
+        "description": "Organizer monitoring scoreboard \u2014 always the full ranking payload.\n\nUnlike :class:`PublicScoreboardResponseSerializer`, this projection never\ncarries the ``scoreboard_hidden`` state and never withholds rows: an\norganizer sees every ranking regardless of the event's ``scoreboard_visible``\nflag or freeze window. ``frozen`` is reported for display only; the rankings\nare computed as of now (``freeze_at=None``).",
         "properties": {
           "event_id": {
             "type": "string",
@@ -30320,7 +30320,7 @@
       },
       "PackRegistration": {
         "type": "object",
-        "description": "Validate the shape of a uniform pack-registration request body (#1578).\n\nThis is a thin boundary check: it rejects missing/oversized/wrong-typed\nfields so the service and the reference-record validator receive a\nwell-formed request. Domain validation (source-kind allowlist, digest shape,\nbounded provenance, pack conformance, no-shadow) remains authoritative in the\nservice and model — this serializer does not restate it.",
+        "description": "Validate the shape of a uniform pack-registration request body (#1578).\n\nThis is a thin boundary check: it rejects missing/oversized/wrong-typed\nfields so the service and the reference-record validator receive a\nwell-formed request. Domain validation (source-kind allowlist, digest shape,\nbounded provenance, pack conformance, no-shadow) remains authoritative in the\nservice and model \u2014 this serializer does not restate it.",
         "properties": {
           "scope_kind": {
             "allOf": [
@@ -34957,6 +34957,19 @@
           },
           "last_rotation_error_code": {
             "type": "string"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "unsupported",
+              "not_applicable"
+            ],
+            "default": "supported"
+          },
+          "capability_reason": {
+            "type": "string",
+            "default": ""
           }
         },
         "required": [
@@ -35265,7 +35278,7 @@
       },
       "SuccessResponse": {
         "type": "object",
-        "description": "Generic ``{\"success\": true}`` response body.\n\nShared by the range lifecycle mutations (cancel/destroy/pause/resume),\nupload cancel, and credential delete — every Mission Control mutation\nendpoint that has no payload beyond a boolean acknowledgement.",
+        "description": "Generic ``{\"success\": true}`` response body.\n\nShared by the range lifecycle mutations (cancel/destroy/pause/resume),\nupload cancel, and credential delete \u2014 every Mission Control mutation\nendpoint that has no payload beyond a boolean acknowledgement.",
         "properties": {
           "success": {
             "type": "boolean"
@@ -35551,7 +35564,7 @@
       },
       "UploadInitiateResponse": {
         "type": "object",
-        "description": "Response body for ``UploadInitiateView.post`` (``cms.services.initiate_upload``).\n\n``presigned_url`` is a short-lived, single-use S3 PUT URL — an existing\nresponse field, typed here for the schema but never given a real example.",
+        "description": "Response body for ``UploadInitiateView.post`` (``cms.services.initiate_upload``).\n\n``presigned_url`` is a short-lived, single-use S3 PUT URL \u2014 an existing\nresponse field, typed here for the schema but never given a real example.",
         "properties": {
           "presigned_url": {
             "type": "string"
