@@ -219,6 +219,23 @@ def _adapter_provider(client: SecretRotationAdapter | None) -> str | None:
     return raw if isinstance(raw, str) and raw else None
 
 
+def _row_status_projection(
+    row: SecretRotationPolicyState | None,
+) -> tuple[int, str, str, str | None, str, str]:
+    """Extract nullable policy-state row columns with API defaults."""
+    if row is None:
+        return 0, "", "", None, "idle", ""
+    last_rotated_at = row.last_rotated_at.isoformat() if row.last_rotated_at else None
+    return (
+        row.revision,
+        row.pending_operation,
+        row.pending_version_id,
+        last_rotated_at,
+        row.last_rotation_status,
+        row.last_rotation_error_code,
+    )
+
+
 def _build_status(
     target: SecretRotationTarget,
     row: SecretRotationPolicyState | None,
@@ -231,18 +248,19 @@ def _build_status(
     override = _interval_from_row(row)
     effective = override if override is not None else baseline
     cap = capability or TargetCapability("supported")
+    revision, pending_op, pending_ver, last_rotated_at, last_status, last_error = _row_status_projection(row)
     return SecretRotationTargetStatus(
         target=target,
         baseline=baseline,
         override=override,
         effective=effective,
         effective_source="runtime" if override is not None else "deployment",
-        revision=row.revision if row is not None else 0,
-        pending_operation=row.pending_operation if row is not None else "",
-        pending_version_id=row.pending_version_id if row is not None else "",
-        last_rotated_at=row.last_rotated_at.isoformat() if row and row.last_rotated_at else None,
-        last_rotation_status=row.last_rotation_status if row else "idle",
-        last_rotation_error_code=row.last_rotation_error_code if row else "",
+        revision=revision,
+        pending_operation=pending_op,
+        pending_version_id=pending_ver,
+        last_rotated_at=last_rotated_at,
+        last_rotation_status=last_status,
+        last_rotation_error_code=last_error,
         capability=cap.status,
         capability_reason=cap.reason,
     )
@@ -694,20 +712,21 @@ def _process_scheduled_notifications(client: SecretRotationAdapter) -> int:
     return actions
 
 
+def _row_ready_for_overlap_retirement(target: SecretRotationTarget) -> bool:
+    """Return True when ``target`` has completed adoption and has no pending operation."""
+    with transaction.atomic():
+        row = SecretRotationPolicyState.objects.select_for_update().filter(target=target).first()
+        if row is None or row.last_rotation_status != "succeeded" or row.last_rotated_at is None:
+            return False
+        return not row.pending_operation and timezone.now() - row.last_rotated_at >= _CONSUMER_ADOPTION_WINDOW
+
+
 def _retire_adopted_overlap_keys(client: SecretRotationAdapter, target: SecretRotationTarget) -> int:
     """Idempotently retire superseded overlap keys under a row lock after adoption (core-F9, security-F2)."""
     retire = getattr(client, "retire_superseded_keys", None)
     if not callable(retire) or target not in {"django", "field-encryption", "openfga-preshared"}:
         return 0
-    with transaction.atomic():
-        row = SecretRotationPolicyState.objects.select_for_update().filter(target=target).first()
-        ready = bool(
-            row is not None
-            and row.last_rotation_status == "succeeded"
-            and row.last_rotated_at is not None
-            and not row.pending_operation
-            and timezone.now() - row.last_rotated_at >= _CONSUMER_ADOPTION_WINDOW
-        )
+    ready = _row_ready_for_overlap_retirement(target)
     if ready and target == "field-encryption":
         rotate_encrypted_model_fields()
         ready = count_values_needing_rotation() == 0

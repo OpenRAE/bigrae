@@ -19,6 +19,7 @@ AND col = %s``) with bounded conflict retries.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.apps import apps
@@ -134,10 +135,29 @@ def _count_needing_rotation_leaves(data: object) -> int:
     return total
 
 
+def _build_field_cas_clause(
+    field: models.Field,
+    value: object,
+    quote: Callable[[str], str],
+) -> tuple[str, str, str, int] | None:
+    """Return ``(clause, new_val, old_val, rotated_count)`` for one column if rotation is needed."""
+    col_name = field.column or field.attname
+    if isinstance(field, EncryptedStringField) and isinstance(value, str) and encrypted_value_needs_rotation(value):
+        return f"{quote(col_name)} = %s", rotate_encrypted_value(value), value, 1
+    if isinstance(field, models.JSONField) and value is not None:
+        parsed = _coerce_raw_json(value)
+        if isinstance(parsed, (dict, list)):
+            new_data, count = _rotate_any_encrypted_leaves(parsed)
+            if count > 0:
+                old_raw = value if isinstance(value, str) else json.dumps(value)
+                return f"{quote(col_name)} = %s", json.dumps(new_data), old_raw, count
+    return None
+
+
 def _build_cas_clauses(
     fields: tuple[models.Field, ...],
     raw_values: tuple[object, ...],
-    quote: object,
+    quote: Callable[[str], str],
 ) -> tuple[list[str], list[str], list[str], list[str], int]:
     """Build SET/WHERE compare-and-swap clauses for one row's encrypted columns."""
     set_clauses: list[str] = []
@@ -146,25 +166,15 @@ def _build_cas_clauses(
     where_params: list[str] = []
     rotated_values = 0
     for field, value in zip(fields, raw_values, strict=True):
-        col_name = field.column or field.attname
-        if isinstance(field, EncryptedStringField) and isinstance(value, str) and encrypted_value_needs_rotation(value):
-            col = quote(col_name)  # type: ignore[operator]
-            set_clauses.append(f"{col} = %s")
-            set_params.append(rotate_encrypted_value(value))
-            where_clauses.append(f"{col} = %s")
-            where_params.append(value)
-            rotated_values += 1
-        elif isinstance(field, models.JSONField) and value is not None:
-            parsed = _coerce_raw_json(value)
-            if isinstance(parsed, (dict, list)):
-                new_data, count = _rotate_any_encrypted_leaves(parsed)
-                if count > 0:
-                    col = quote(col_name)  # type: ignore[operator]
-                    set_clauses.append(f"{col} = %s")
-                    set_params.append(json.dumps(new_data))
-                    where_clauses.append(f"{col} = %s")
-                    where_params.append(value if isinstance(value, str) else json.dumps(value))
-                    rotated_values += count
+        entry = _build_field_cas_clause(field, value, quote)
+        if entry is None:
+            continue
+        clause, new_val, old_val, count = entry
+        set_clauses.append(clause)
+        set_params.append(new_val)
+        where_clauses.append(clause)
+        where_params.append(old_val)
+        rotated_values += count
     return set_clauses, where_clauses, set_params, where_params, rotated_values
 
 
@@ -183,14 +193,12 @@ def _rotate_row_cas(
     db_pk = pk_field.get_db_prep_value(pk, connection=connection)
     col_sql = ", ".join(quote(field.column or field.attname) for field in fields)
     lock_suffix = " FOR UPDATE" if connection.features.has_select_for_update else ""
+    select_sql = f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s{lock_suffix}"  # nosec B608  # NOSONAR
 
     result: tuple[int, bool] = (0, True)
     for _ in range(_MAX_CAS_RETRIES):
         with connection.cursor() as cursor:
-            cursor.execute(
-                f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s{lock_suffix}",  # nosec B608
-                [db_pk],
-            )
+            cursor.execute(select_sql, [db_pk])
             raw_values = cursor.fetchone()
         if raw_values is None:
             result = (0, False)
@@ -202,11 +210,9 @@ def _rotate_row_cas(
             result = (0, False)
             break
         where_clauses = [f"{pk_col} = %s", *extra_where]
+        update_sql = f"UPDATE {table} SET {', '.join(set_clauses)} WHERE {' AND '.join(where_clauses)}"  # nosec B608  # NOSONAR
         with connection.cursor() as cursor:
-            cursor.execute(
-                f"UPDATE {table} SET {', '.join(set_clauses)} WHERE {' AND '.join(where_clauses)}",  # nosec B608
-                [*set_params, db_pk, *extra_params],
-            )
+            cursor.execute(update_sql, [*set_params, db_pk, *extra_params])
             if cursor.rowcount == 1:
                 result = (rotated_values, False)
                 break
@@ -227,38 +233,75 @@ def _count_row_needing_rotation(fields: tuple[models.Field, ...], raw_values: tu
     return total
 
 
+def _iter_model_pk_batches(model: type[models.Model], pk_name: str, batch_size: int) -> list[list[object]]:
+    """Yield ordered primary-key batches for ``model`` without loading full model instances."""
+    batches: list[list[object]] = []
+    last_pk = None
+    while True:
+        qs = model._default_manager.order_by(pk_name)
+        if last_pk is not None:
+            qs = qs.filter(**{f"{pk_name}__gt": last_pk})
+        batch_pks = list(qs.values_list(pk_name, flat=True)[:batch_size])
+        if not batch_pks:
+            break
+        batches.append(batch_pks)
+        last_pk = batch_pks[-1]
+    return batches
+
+
+def _count_model_needing_rotation(
+    model: type[models.Model],
+    fields: tuple[models.Field, ...],
+    batch_size: int,
+) -> int:
+    """Count persisted ``enc:v1:`` values needing rotation across one model."""
+    pk_field = model._meta.pk
+    if pk_field is None:
+        return 0
+    quote = connection.ops.quote_name
+    table = quote(model._meta.db_table)
+    pk_col = quote(pk_field.column or pk_field.attname)
+    col_sql = ", ".join(quote(field.column or field.attname) for field in fields)
+    select_sql = f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s"  # nosec B608  # NOSONAR
+    remaining = 0
+    for batch_pks in _iter_model_pk_batches(model, pk_field.attname, batch_size):
+        for pk in batch_pks:
+            db_pk = pk_field.get_db_prep_value(pk, connection=connection)
+            with connection.cursor() as cursor:
+                cursor.execute(select_sql, [db_pk])
+                raw_values = cursor.fetchone()
+            if raw_values is not None:
+                remaining += _count_row_needing_rotation(fields, raw_values)
+    return remaining
+
+
 def count_values_needing_rotation(*, batch_size: int = DEFAULT_BATCH_SIZE) -> int:
     """Return the count of persisted ``enc:v1:`` values still encrypted under fallback keys."""
-    remaining = 0
-    quote = connection.ops.quote_name
-    for model, fields in _encrypted_fields_by_model():
-        pk_field = model._meta.pk
-        if pk_field is None:
-            continue
-        table = quote(model._meta.db_table)
-        pk_col = quote(pk_field.column or pk_field.attname)
-        col_sql = ", ".join(quote(field.column or field.attname) for field in fields)
-        last_pk = None
-        pk_name = pk_field.attname
-        while True:
-            qs = model._default_manager.order_by(pk_name)
-            if last_pk is not None:
-                qs = qs.filter(**{f"{pk_name}__gt": last_pk})
-            batch_pks = list(qs.values_list(pk_name, flat=True)[:batch_size])
-            if not batch_pks:
-                break
-            for pk in batch_pks:
-                db_pk = pk_field.get_db_prep_value(pk, connection=connection)
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s",  # nosec B608
-                        [db_pk],
-                    )
-                    raw_values = cursor.fetchone()
-                if raw_values is not None:
-                    remaining += _count_row_needing_rotation(fields, raw_values)
-            last_pk = batch_pks[-1]
-    return remaining
+    return sum(
+        _count_model_needing_rotation(model, fields, batch_size) for model, fields in _encrypted_fields_by_model()
+    )
+
+
+def _rotate_model_batch(
+    model: type[models.Model],
+    batch_pks: list[object],
+    fields: tuple[models.Field, ...],
+) -> tuple[int, int, int, int]:
+    """Rotate one transactional batch of rows for ``model``."""
+    scanned = 0
+    rotated_rows = 0
+    rotated_values = 0
+    cas_conflicts = 0
+    with transaction.atomic():
+        for pk in batch_pks:
+            scanned += 1
+            count, conflicted = _rotate_row_cas(model, pk, fields)
+            if conflicted:
+                cas_conflicts += 1
+            elif count > 0:
+                rotated_rows += 1
+                rotated_values += count
+    return scanned, rotated_rows, rotated_values, cas_conflicts
 
 
 def rotate_encrypted_model_fields(*, batch_size: int = DEFAULT_BATCH_SIZE) -> FieldEncryptionRotationResult:
@@ -278,25 +321,12 @@ def rotate_encrypted_model_fields(*, batch_size: int = DEFAULT_BATCH_SIZE) -> Fi
         pk_field = model._meta.pk
         if pk_field is None:
             continue
-        last_pk = None
-        pk_name = pk_field.attname
-        while True:
-            qs = model._default_manager.order_by(pk_name)
-            if last_pk is not None:
-                qs = qs.filter(**{f"{pk_name}__gt": last_pk})
-            batch_pks = list(qs.values_list(pk_name, flat=True)[:batch_size])
-            if not batch_pks:
-                break
-            with transaction.atomic():
-                for pk in batch_pks:
-                    scanned += 1
-                    count, conflicted = _rotate_row_cas(model, pk, fields)
-                    if conflicted:
-                        cas_conflicts += 1
-                    elif count > 0:
-                        rotated_rows += 1
-                        rotated_values += count
-            last_pk = batch_pks[-1]
+        for batch_pks in _iter_model_pk_batches(model, pk_field.attname, batch_size):
+            b_scanned, b_rows, b_vals, b_conflicts = _rotate_model_batch(model, batch_pks, fields)
+            scanned += b_scanned
+            rotated_rows += b_rows
+            rotated_values += b_vals
+            cas_conflicts += b_conflicts
     return FieldEncryptionRotationResult(
         scanned_rows=scanned,
         rotated_rows=rotated_rows,

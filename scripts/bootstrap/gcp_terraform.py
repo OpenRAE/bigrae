@@ -176,6 +176,7 @@ def _secret_rotation_terraform_days(root_config: object) -> dict[str, int | None
     )
 
     def _tf_value(target: str) -> int | None:
+        """Convert one logical target's GCP rotation interval into Terraform days or None."""
         val = policy.interval_for(target, provider="gcp")  # type: ignore[arg-type]
         return None if val == NEVER else int(val)
 

@@ -77,11 +77,13 @@ class AwsSecretRotationAdapter:
         self._client = client
         self._rds_client = rds_client
 
-    def targets(self) -> tuple[SecretRotationTarget, ...]:
+    @staticmethod
+    def targets() -> tuple[SecretRotationTarget, ...]:
         """Return the ordered logical targets managed by AWS."""
         return AWS_ROTATION_TARGETS
 
-    def capability_for(self, target: SecretRotationTarget) -> TargetCapability:
+    @staticmethod
+    def capability_for(target: SecretRotationTarget) -> TargetCapability:
         """Return capability status for one target on AWS."""
         if target in _TARGET_ENV_BINDINGS:
             return TargetCapability("supported")

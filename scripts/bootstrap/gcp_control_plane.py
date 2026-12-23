@@ -452,6 +452,17 @@ def _merge_capacity_values(target: dict[str, object], projection: dict[str, obje
     return target
 
 
+def _merge_artifact_runtime_envs(runtime_env: dict[str, str], artifacts: "GcpRenderArtifacts") -> None:
+    """Merge validated policy env-contract blocks from render artifacts into ``runtime_env``."""
+    for contract_text in (
+        artifacts.mission_control_lease_env,
+        artifacts.secret_rotation_env,
+        artifacts.range_telemetry_env,
+    ):
+        if contract_text:
+            runtime_env.update(parse_env_contract(contract_text))
+
+
 def render_gcp_helm_values(
     config: GDCBootstrapConfig,
     outputs: dict[str, dict[str, object]],
@@ -477,18 +488,9 @@ def render_gcp_helm_values(
             "GCP Helm values require public_hostname and managed_tls_enabled; refusing to render an insecure edge"
         )
     runtime_env = dict(runtime_env)
-    # Mission Control lease policy (#27): derived from the validated root config and
-    # merged into the runtime env so a configured policy (including extensions_enabled:
-    # false) reaches the platform-runtime ConfigMap rather than defaulting. The value is
-    # authoritative here, independent of this render process's environment.
-    if artifacts.mission_control_lease_env:
-        runtime_env.update(parse_env_contract(artifacts.mission_control_lease_env))
-    if artifacts.secret_rotation_env:
-        runtime_env.update(parse_env_contract(artifacts.secret_rotation_env))
-    # Range audit telemetry policy (#2535): the provisioner applies the same validated
-    # settings.range_telemetry the Terraform bridge consumed.
-    if artifacts.range_telemetry_env:
-        runtime_env.update(parse_env_contract(artifacts.range_telemetry_env))
+    # Merge validated root-config policy contracts (Mission Control leases #27,
+    # secret rotation #3066, range audit telemetry #2535) into platform-runtime.
+    _merge_artifact_runtime_envs(runtime_env, artifacts)
     edge_policy_name = str(_get_output_value(outputs, "cloud_armor_security_policy_name")).strip()
     # The range-provisioning Jobs reach the GDC range cluster apiserver through
     # the internal TCP load balancer on the peered range VPC. Allow egress to

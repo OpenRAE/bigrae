@@ -58,6 +58,7 @@ _TARGET_ENV_BINDINGS: dict[SecretRotationTarget, str] = {
 }
 
 _MIN_SCHEDULE_LEAD_TIME = timedelta(minutes=5)
+_UNSUPPORTED_GCP_TARGET_MSG = "Rotation target is not supported on GCP."
 
 
 def _gcp_uncertain_exceptions() -> tuple[type[Exception], ...]:
@@ -67,10 +68,14 @@ def _gcp_uncertain_exceptions() -> tuple[type[Exception], ...]:
 
 
 class _SecretPayload(Protocol):
+    """Minimal Secret Manager payload surface carrying raw secret bytes."""
+
     data: bytes
 
 
 class _AccessSecretResponse(Protocol):
+    """Minimal Secret Manager ``access_secret_version`` response surface."""
+
     payload: _SecretPayload
 
 
@@ -104,6 +109,24 @@ def _iso_from_timestamp(value: object) -> str | None:
     return result
 
 
+def _period_to_seconds(period: object) -> int | None:
+    """Convert a Secret Manager ``rotation_period`` value to positive whole seconds."""
+    result: int | None = None
+    if isinstance(period, timedelta):
+        raw = period.total_seconds()
+        result = int(raw) if raw > 0 and raw.is_integer() else None
+    elif isinstance(period, str) and period.endswith("s"):
+        try:
+            raw_int = int(period[:-1])
+        except ValueError:
+            raw_int = 0
+        result = raw_int if raw_int > 0 else None
+    elif period is not None:
+        seconds = getattr(period, "seconds", None)
+        result = seconds if isinstance(seconds, int) and seconds > 0 else None
+    return result
+
+
 def _interval_days_from_period(rotation: object) -> int | None:
     """Extract whole days from a Secret Manager ``rotation.rotation_period``.
 
@@ -111,23 +134,7 @@ def _interval_days_from_period(rotation: object) -> int | None:
     30 days has ``days=30, seconds=0``), protobuf ``Duration`` objects, and
     ``"<N>s"`` strings, enforcing whole-day precision.
     """
-    period = getattr(rotation, "rotation_period", None)
-    total_seconds: int | None = None
-    if isinstance(period, timedelta):
-        raw = period.total_seconds()
-        if raw > 0 and raw.is_integer():
-            total_seconds = int(raw)
-    elif isinstance(period, str) and period.endswith("s"):
-        try:
-            raw_int = int(period[:-1])
-        except ValueError:
-            raw_int = 0
-        if raw_int > 0:
-            total_seconds = raw_int
-    elif period is not None:
-        seconds = getattr(period, "seconds", None)
-        if isinstance(seconds, int) and seconds > 0:
-            total_seconds = seconds
+    total_seconds = _period_to_seconds(getattr(rotation, "rotation_period", None))
     if total_seconds is None or total_seconds < 86400 or total_seconds % 86400 != 0:
         return None
     return total_seconds // 86400
@@ -139,7 +146,7 @@ def _binding_for(target: SecretRotationTarget) -> str:
     if not env_name:
         raise SecretRotationAdapterError(
             "rotation_target_unsupported",
-            "Rotation target is not supported on GCP.",
+            _UNSUPPORTED_GCP_TARGET_MSG,
         )
     secret_id = os.environ.get(env_name, "").strip()
     if not secret_id:
@@ -190,11 +197,13 @@ class GcpSecretRotationAdapter:
         self._consumer_refresher = consumer_refresher
         self._now_fn = now_fn or (lambda: datetime.now(UTC))
 
-    def targets(self) -> tuple[SecretRotationTarget, ...]:
+    @staticmethod
+    def targets() -> tuple[SecretRotationTarget, ...]:
         """Return the ordered logical targets reported for GCP deployments."""
         return GCP_ROTATION_TARGETS
 
-    def capability_for(self, target: SecretRotationTarget) -> TargetCapability:
+    @staticmethod
+    def capability_for(target: SecretRotationTarget) -> TargetCapability:
         """Return capability status and reason for one target on GCP."""
         return GCP_TARGET_CAPABILITIES.get(
             target,
@@ -216,7 +225,7 @@ class GcpSecretRotationAdapter:
         if capability.status != "supported":
             raise SecretRotationAdapterError(
                 "rotation_target_unsupported",
-                capability.reason or "Rotation target is not supported on GCP.",
+                capability.reason or _UNSUPPORTED_GCP_TARGET_MSG,
             )
         return _binding_for(target)
 
@@ -275,7 +284,7 @@ class GcpSecretRotationAdapter:
         else:
             raise SecretRotationAdapterError(
                 "rotation_target_unsupported",
-                "Rotation target is not supported on GCP.",
+                _UNSUPPORTED_GCP_TARGET_MSG,
             )
         if self._consumer_refresher is not None:
             self._consumer_refresher(target, version_id)
@@ -316,6 +325,28 @@ class GcpSecretRotationAdapter:
             result = self._retire_openfga_bundles(secret_id)
         return result
 
+    @staticmethod
+    def _parse_received_notification(
+        received: object,
+        *,
+        project_id: str,
+        target_by_secret: dict[str, SecretRotationTarget],
+    ) -> tuple[str, str, SecretRotationTarget | None]:
+        """Validate one raw Pub/Sub received message into ``(ack_id, message_id, target)``."""
+        ack_id = str(getattr(received, "ack_id", ""))
+        msg = getattr(received, "message", None)
+        message_id = str(getattr(msg, "message_id", "") or ack_id)
+        attrs = dict(getattr(msg, "attributes", {}) or {})
+        try:
+            note = parse_rotation_notification(
+                attrs,
+                expected_project=project_id,
+                allowed_secret_ids=frozenset(target_by_secret),
+            )
+        except RotationExecutorError:
+            return ack_id, message_id, None
+        return ack_id, message_id, (target_by_secret[note.secret_id] if note is not None else None)
+
     def pull_rotation_notifications(
         self,
         *,
@@ -328,31 +359,16 @@ class GcpSecretRotationAdapter:
         """
         subscription_id = os.environ.get("SECRET_ROTATION_SUBSCRIPTION_ID", "").strip()
         project_id = (os.environ.get("GCP_PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT") or "").strip()
-        if not subscription_id or not project_id:
-            return []
         target_by_secret = _allowed_target_by_secret_id()
-        if not target_by_secret:
+        if not subscription_id or not project_id or not target_by_secret:
             return []
         response = self._subscriber().pull(
             request={"subscription": subscription_id, "max_messages": max_messages},
         )
-        results: list[tuple[str, str, SecretRotationTarget | None]] = []
-        for received in getattr(response, "received_messages", ()) or ():
-            ack_id = str(getattr(received, "ack_id", ""))
-            msg = getattr(received, "message", None)
-            message_id = str(getattr(msg, "message_id", "") or ack_id)
-            attrs = dict(getattr(msg, "attributes", {}) or {})
-            try:
-                note = parse_rotation_notification(
-                    attrs,
-                    expected_project=project_id,
-                    allowed_secret_ids=frozenset(target_by_secret),
-                )
-            except RotationExecutorError:
-                results.append((ack_id, message_id, None))
-                continue
-            results.append((ack_id, message_id, target_by_secret[note.secret_id] if note is not None else None))
-        return results
+        return [
+            self._parse_received_notification(received, project_id=project_id, target_by_secret=target_by_secret)
+            for received in (getattr(response, "received_messages", ()) or ())
+        ]
 
     def acknowledge_notifications(self, ack_ids: list[str]) -> None:
         """Acknowledge handled Pub/Sub rotation notifications."""
