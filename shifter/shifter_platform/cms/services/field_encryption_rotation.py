@@ -198,7 +198,7 @@ def _rotate_row_cas(
     result: tuple[int, bool] = (0, True)
     for _ in range(_MAX_CAS_RETRIES):
         with connection.cursor() as cursor:
-            cursor.execute(select_sql, [db_pk])
+            cursor.execute(select_sql, [db_pk])  # NOSONAR
             raw_values = cursor.fetchone()
         if raw_values is None:
             result = (0, False)
@@ -212,7 +212,7 @@ def _rotate_row_cas(
         where_clauses = [f"{pk_col} = %s", *extra_where]
         update_sql = f"UPDATE {table} SET {', '.join(set_clauses)} WHERE {' AND '.join(where_clauses)}"  # nosec B608  # NOSONAR
         with connection.cursor() as cursor:
-            cursor.execute(update_sql, [*set_params, db_pk, *extra_params])
+            cursor.execute(update_sql, [*set_params, db_pk, *extra_params])  # NOSONAR
             if cursor.rowcount == 1:
                 result = (rotated_values, False)
                 break
@@ -268,7 +268,7 @@ def _count_model_needing_rotation(
         for pk in batch_pks:
             db_pk = pk_field.get_db_prep_value(pk, connection=connection)
             with connection.cursor() as cursor:
-                cursor.execute(select_sql, [db_pk])
+                cursor.execute(select_sql, [db_pk])  # NOSONAR
                 raw_values = cursor.fetchone()
             if raw_values is not None:
                 remaining += _count_row_needing_rotation(fields, raw_values)

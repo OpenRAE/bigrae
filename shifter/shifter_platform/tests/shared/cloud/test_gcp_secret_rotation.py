@@ -386,3 +386,76 @@ def test_parse_rotation_notification_filters_and_validates():
             expected_project="synthetic-proj",
             allowed_secret_ids=allowed,
         )
+
+
+def test_gcp_timestamp_and_period_decoders():
+    from shared.cloud.gcp.secret_rotation import _interval_days_from_period, _iso_from_timestamp, _period_to_seconds
+
+    assert _iso_from_timestamp(None) is None
+    assert _iso_from_timestamp(datetime(2026, 12, 1, 0, 0)).startswith("2026-12-01T00:00:00")
+    assert _iso_from_timestamp(SimpleNamespace(seconds=1764547200)).startswith("2025-12-01")
+
+    assert _period_to_seconds("2592000s") == 2592000
+    assert _period_to_seconds("bad-s") is None
+    assert _period_to_seconds(SimpleNamespace(seconds=86400)) == 86400
+    assert _interval_days_from_period(SimpleNamespace(rotation_period="2592000s")) == 30
+    assert _interval_days_from_period(SimpleNamespace(rotation_period="3600s")) is None
+
+
+def test_gcp_default_execute_and_retire_for_all_supported_targets():
+    old_fernet = Fernet.generate_key().decode("ascii")
+    field_secret = "projects/synthetic-proj/secrets/shifter-field-encryption"
+    guac_secret = "projects/synthetic-proj/secrets/shifter-guac"
+    guac_db_secret = "projects/synthetic-proj/secrets/shifter-guac-db"
+    payloads = {
+        APP_SECRET: json.dumps(
+            {
+                "django_secret_key": "old-django-key",
+                "django_secret_key_fallbacks": ["older-key"],
+                "field_encryption_key": old_fernet,
+            }
+        ),
+        field_secret: json.dumps(
+            {
+                "field_encryption_key": old_fernet,
+                "field_encryption_key_fallbacks": [Fernet.generate_key().decode("ascii")],
+            }
+        ),
+        guac_secret: "a" * 64,
+        guac_db_secret: json.dumps({"username": "guacamole", "password": "old-guac-db-password"}),
+    }
+
+    sm = MagicMock()
+    sm.get_secret.return_value = SimpleNamespace(rotation=SimpleNamespace(rotation_period=timedelta(days=30)))
+    sm.list_secret_versions.return_value = [
+        SimpleNamespace(name=f"{APP_SECRET}/versions/3", state=SimpleNamespace(name="ENABLED"), create_time=None)
+    ]
+    sm.access_secret_version.side_effect = lambda *, request: SimpleNamespace(
+        payload=SimpleNamespace(data=payloads[request["name"].rsplit("/versions/", 1)[0]].encode("utf-8"))
+    )
+    sm.add_secret_version.side_effect = lambda *, request: SimpleNamespace(name=f"{request['parent']}/versions/4")
+
+    sql_calls: list[tuple[str, str]] = []
+    refreshes: list[tuple[str, str]] = []
+    adapter = GcpSecretRotationAdapter(
+        client=sm,
+        sql_password_updater=lambda target, pwd: sql_calls.append((target, pwd)),
+        consumer_refresher=lambda target, ver: refreshes.append((target, ver)),
+    )
+    env = {
+        "APP_SECRET_ID": APP_SECRET,
+        "FIELD_ENCRYPTION_SECRET_ID": field_secret,
+        "GUACAMOLE_SECRET_ID": guac_secret,
+        "GUACAMOLE_DB_SECRET_ID": guac_db_secret,
+    }
+    with patch.dict(os.environ, env, clear=True):
+        assert adapter.rotate_now("django", 30).requested_version_id == "4"
+        assert adapter.rotate_now("field-encryption", 90).requested_version_id == "4"
+        assert adapter.rotate_now("guacamole-json-auth", 30).requested_version_id == "4"
+        assert adapter.rotate_now("guacamole-db", 30).requested_version_id == "4"
+        assert adapter.retire_superseded_keys("django") == "4"
+        assert adapter.retire_superseded_keys("field-encryption") == "4"
+        assert adapter.retire_superseded_keys("guacamole-json-auth") is None
+
+    assert len(sql_calls) == 1 and sql_calls[0][0] == "guacamole"
+    assert len(refreshes) == 4

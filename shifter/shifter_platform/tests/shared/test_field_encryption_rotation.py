@@ -87,10 +87,58 @@ def test_rotate_encrypted_model_fields_rewraps_raw_ciphertext_rows():
         assert raw_before.startswith(ENCRYPTED_VALUE_PREFIX)
 
     with override_settings(FIELD_ENCRYPTION_KEY=new_key, FIELD_ENCRYPTION_KEY_FALLBACKS=[old_key]):
+        from cms.services.field_encryption_rotation import count_values_needing_rotation
+
+        assert count_values_needing_rotation(batch_size=50) >= 1
         result = rotate_encrypted_model_fields(batch_size=50)
         assert result.rotated_rows >= 1
         assert result.rotated_values >= 1
+        assert count_values_needing_rotation(batch_size=50) == 0
 
     with override_settings(FIELD_ENCRYPTION_KEY=new_key, FIELD_ENCRYPTION_KEY_FALLBACKS=[]):
         refreshed = GuacamoleBootstrapRequest.objects.get(pk=row.pk)
         assert refreshed.result_url == "https://example.invalid/session"
+
+
+def test_field_encryption_rotation_json_leaf_helpers_and_validation():
+    from django.db import models
+
+    from cms.services.field_encryption_rotation import (
+        _build_cas_clauses,
+        _coerce_raw_json,
+        _count_needing_rotation_leaves,
+        _count_row_needing_rotation,
+        _rotate_any_encrypted_leaves,
+    )
+
+    old_key = Fernet.generate_key().decode("ascii")
+    new_key = Fernet.generate_key().decode("ascii")
+    with override_settings(FIELD_ENCRYPTION_KEY=old_key, FIELD_ENCRYPTION_KEY_FALLBACKS=[]):
+        tok1 = encrypt_value("leaf-1")
+        tok2 = encrypt_value("leaf-2")
+
+    assert _coerce_raw_json('{"a": 1}') == {"a": 1}
+    assert _coerce_raw_json("not-json") is None
+    assert _coerce_raw_json([1, 2]) == [1, 2]
+    assert _coerce_raw_json(123) is None
+
+    nested = {"outer": [tok1, {"inner": tok2, "plain": "hello"}]}
+    with override_settings(FIELD_ENCRYPTION_KEY=new_key, FIELD_ENCRYPTION_KEY_FALLBACKS=[old_key]):
+        assert _count_needing_rotation_leaves(nested) == 2
+        rotated_nested, count = _rotate_any_encrypted_leaves(nested)
+        assert count == 2
+        assert _count_needing_rotation_leaves(rotated_nested) == 0
+
+        json_field = models.JSONField(name="cloud_content")
+        json_field.column = "cloud_content"
+        set_clauses, where_clauses, set_params, where_params, rotated = _build_cas_clauses(
+            (json_field,), (json.dumps(nested),), lambda name: f'"{name}"'
+        )
+        assert rotated == 2
+        assert set_clauses == ['"cloud_content" = %s']
+        assert where_clauses == ['"cloud_content" = %s']
+        assert len(set_params) == 1 and len(where_params) == 1
+        assert _count_row_needing_rotation((json_field,), (json.dumps(nested),)) == 2
+
+    with pytest.raises(ValueError, match="batch_size"):
+        rotate_encrypted_model_fields(batch_size=0)
