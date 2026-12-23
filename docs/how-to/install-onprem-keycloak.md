@@ -2,6 +2,7 @@
 
 This guide runs the P07 `onprem-keycloak` command on an admitted dedicated cluster.
 Complete P02 foundation, P03 storage, P04 OpenBao and P05 PostgreSQL before you run this command.
+You can install the optional P06 messaging services before or after this command.
 The [reference](../technical/dev/onprem-keycloak.md) lists the settings, limits and checks.
 
 ## Prerequisites

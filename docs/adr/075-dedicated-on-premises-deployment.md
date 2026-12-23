@@ -134,6 +134,14 @@ The [PostgreSQL preflight](../architecture/on-prem-database-preflight-3097.md) a
 Live three-host failover and backup restoration remain unverified until executed on a running cluster.
 Runtime backend capabilities and qualified support remain closed for P10, P11, P17, and P18.
 
+## P06 messaging and advisory cache services
+
+Issue #3098 delivers the three-member RabbitMQ quorum-queue cluster and single-endpoint authenticated TLS Redis manifests, settings, release artifacts, one-time private credential custody, and probe contracts.
+Both services run under `restricted` Pod Security without ADR-006 privilege exceptions.
+Redis preserves Channels database 0 and admission-cache database 1 with password-only authentication compatible with `config/_redis.py`.
+The [messaging preflight](../architecture/on-prem-messaging-preflight-3098.md) and [service explanation](../architecture/on-prem-messaging.md) define the boundaries and controls.
+Runtime backend capabilities, adapters, and application projections remain closed for P10, P11, and P18.
+
 ## P07 dedicated Keycloak identity
 
 Issue #3099 delivers the Keycloak installation stage, exact issuer and subject binding, password and OTP login, service proofs, session checks and client rotation.
@@ -193,6 +201,8 @@ support is introduced.
 - `docs/architecture/on-prem-openbao-services.md`
 - `docs/architecture/on-prem-database-preflight-3097.md`
 - `docs/architecture/on-prem-database.md`
+- `docs/architecture/on-prem-messaging-preflight-3098.md`
+- `docs/architecture/on-prem-messaging.md`
 - `docs/architecture/on-prem-keycloak.md`
 - `docs/architecture/on-prem-range-host-preflight-3104.md`
 - `docs/architecture/on-prem-range-hosts.md`

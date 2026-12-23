@@ -90,6 +90,14 @@ class DatabaseArtifacts(_ContractModel):
     database_configuration: ArtifactPin
 
 
+class MessagingArtifacts(_ContractModel):
+    """Verified RabbitMQ and Redis image archives and reviewed configuration."""
+
+    rabbitmq_image_archive: ArtifactPin
+    redis_image_archive: ArtifactPin
+    configuration: ArtifactPin
+
+
 class IdentityArtifacts(_ContractModel):
     """Verified archive of the image that ``components.keycloak`` pins."""
 
@@ -144,6 +152,7 @@ class OnpremReleaseManifest(_ContractModel):
     storage: StorageArtifacts | None = None
     openbao: OpenbaoArtifacts | None = None
     database: DatabaseArtifacts | None = None
+    messaging: MessagingArtifacts | None = None
     range_hosts: RangeHostArtifacts | None = None
     identity: IdentityArtifacts | None = None
 

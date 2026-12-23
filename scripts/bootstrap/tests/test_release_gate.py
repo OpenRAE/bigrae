@@ -22,6 +22,7 @@ GATED_COMMANDS = (
     "onprem-bootstrap",
     "onprem-database",
     "onprem-keycloak",
+    "onprem-messaging",
     "onprem-openbao",
     "onprem-range",
     "onprem-storage",

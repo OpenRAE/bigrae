@@ -32,6 +32,22 @@ _OPENBAO_STATE_KEYS = {
     "previous_issuer_serial",
     "rotations",
 }
+_MESSAGING_STATE_KEYS = {
+    "schema",
+    "installation_id",
+    "rabbitmq_node_names",
+    "erlang_cookie_sha256",
+    "rabbitmq_admin_secret_sha256",
+    "redis_password_sha256",
+    "credential_set_sha256",
+    "rabbitmq_tls_serial",
+    "rabbitmq_previous_tls_serial",
+    "redis_tls_serial",
+    "redis_previous_tls_serial",
+    "credential_generation",
+    "verified_probes",
+    "rotations",
+}
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -154,7 +170,7 @@ def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allo
         state.value["binding"] not in allowed_predecessors
         or (
             state.stage not in ("ready", "database-ready")
-            and not state.stage.startswith(("openbao-", "range-", "identity-"))
+            and not state.stage.startswith(("openbao-", "range-", "identity-", "messaging-"))
             and state.stage != "transitioned-range-binding"
         )
         or state.value["contracts_sha256"] is None
@@ -266,12 +282,240 @@ class OpenbaoCustodyState:
         self.update("openbao-initialized", share_sha256s=list(share_sha256s), cluster_id=cluster_id)
 
 
+def canonical_binding_dump(dumped: JsonObject) -> JsonObject:
+    """Strip optional ``messaging: null`` so pre-P06 journal hashes stay unchanged."""
+    settings = dumped.get("settings")
+    if isinstance(settings, dict) and settings.get("messaging") is None and "messaging" in settings:
+        normalized_settings = {key: value for key, value in settings.items() if key != "messaging"}
+        return {**dumped, "settings": normalized_settings}
+    return dumped
+
+
+def _valid_messaging_digests_and_serials(value: dict[str, object]) -> bool:
+    """Validate optional digest and TLS serial fields in ``messaging-state.json``."""
+    digest_keys = (
+        "erlang_cookie_sha256",
+        "rabbitmq_admin_secret_sha256",
+        "redis_password_sha256",
+        "credential_set_sha256",
+    )
+    serial_keys = (
+        "rabbitmq_tls_serial",
+        "rabbitmq_previous_tls_serial",
+        "redis_tls_serial",
+        "redis_previous_tls_serial",
+    )
+    return all(_optional_hex64(value[k]) for k in digest_keys) and all(_optional_str(value[k]) for k in serial_keys)
+
+
+def _valid_messaging_nodes_and_probes(value: dict[str, object]) -> bool:
+    """Validate stable RabbitMQ node-name list and boolean probe-result mapping."""
+    nodes = value["rabbitmq_node_names"]
+    probes = value["verified_probes"]
+    nodes_ok = isinstance(nodes, list) and len(nodes) in (0, 3) and all(isinstance(n, str) and bool(n) for n in nodes)
+    probes_ok = isinstance(probes, dict) and all(isinstance(k, str) and type(v) is bool for k, v in probes.items())
+    return nodes_ok and probes_ok
+
+
+def _valid_messaging_state(value: object, installation_id: str) -> bool:
+    """Validate safe, value-free messaging state metadata; never admit raw secrets."""
+    if not isinstance(value, dict) or set(value) != _MESSAGING_STATE_KEYS:
+        return False
+    return (
+        value["schema"] == "bigrae.messaging-state.v1"
+        and value["installation_id"] == installation_id
+        and type(value["credential_generation"]) is int
+        and value["credential_generation"] >= 0
+        and isinstance(value["rotations"], dict)
+        and _valid_messaging_nodes_and_probes(value)
+        and _valid_messaging_digests_and_serials(value)
+    )
+
+
+@dataclass
+class MessagingCustodyState:
+    """Value-free RabbitMQ and Redis lifecycle metadata under the exclusive foundation lock."""
+
+    state: FoundationState
+    path: Path
+    value: JsonObject
+
+    @classmethod
+    def load(cls, state: FoundationState) -> MessagingCustodyState:
+        """Load or initialize safe messaging metadata bound to ``state.installation_id``."""
+        path = state.path.parent / "messaging-state.json"
+        if path.exists() or path.is_symlink():
+            try:
+                value = json.loads(read_private_bytes(path, limit=65536))
+                if not _valid_messaging_state(value, state.installation_id):
+                    raise ValueError
+            except (OSError, ValueError, TypeError):
+                raise DeploymentInputError("messaging custody state is unsafe, malformed, or foreign") from None
+        else:
+            marker_path = state.path.parent / "messaging-committed.json"
+            if (
+                marker_path.exists()
+                or marker_path.is_symlink()
+                or (state.stage.startswith("messaging-") and state.stage != "messaging-bound")
+            ):
+                raise DeploymentInputError(
+                    "messaging metadata is missing after credential commitment; explicit recovery is required"
+                )
+            value = {
+                "schema": "bigrae.messaging-state.v1",
+                "installation_id": state.installation_id,
+                "rabbitmq_node_names": [],
+                "erlang_cookie_sha256": None,
+                "rabbitmq_admin_secret_sha256": None,  # nosec B105
+                "redis_password_sha256": None,  # nosec B105
+                "credential_set_sha256": None,
+                "rabbitmq_tls_serial": None,
+                "rabbitmq_previous_tls_serial": None,
+                "redis_tls_serial": None,
+                "redis_previous_tls_serial": None,
+                "credential_generation": 0,
+                "verified_probes": {},
+                "rotations": {},
+            }
+            _write(path, value)
+        return cls(state=state, path=path, value=value)
+
+    def update(self, stage: str, **fields: object) -> None:
+        """Atomically persist updated value-free messaging metadata and advance the journal."""
+        candidate = {**self.value, **fields}
+        if not _valid_messaging_state(candidate, self.state.installation_id):
+            raise DeploymentInputError("messaging custody update failed schema validation")
+        _write(self.path, candidate)
+        if candidate["credential_generation"] > 0 or candidate["credential_set_sha256"] is not None:
+            marker_path = self.state.path.parent / "messaging-committed.json"
+            if not (marker_path.exists() or marker_path.is_symlink()):
+                _write(
+                    marker_path,
+                    {
+                        "schema": "bigrae.messaging-committed.v1",
+                        "installation_id": self.state.installation_id,
+                        "credential_generation": candidate["credential_generation"],
+                    },
+                )
+        self.state.checkpoint(stage)
+        self.value = candidate
+
+
+def _recover_pending_storage_rebind(state: FoundationState) -> None:
+    """Finish an interrupted storage-contract pointer update once the journal holds the new binding."""
+    from onprem_storage_custody import StorageCustody
+
+    intent_path = state.path.parent / "storage-rebind-pending.json"
+    if not (intent_path.exists() or intent_path.is_symlink()):
+        return
+    try:
+        intent = json.loads(read_private_bytes(intent_path, limit=16384))
+    except (OSError, ValueError, TypeError):
+        raise DeploymentInputError("pending storage rebind intent is unsafe or unreadable") from None
+    valid = (
+        isinstance(intent, dict)
+        and intent.get("schema") == "bigrae.storage-rebind-pending.v1"
+        and intent.get("installation_id") == state.installation_id
+        and _HEX64.fullmatch(str(intent.get("new_binding", ""))) is not None
+        and _HEX64.fullmatch(str(intent.get("new_storage_sha", ""))) is not None
+    )
+    if not valid:
+        raise DeploymentInputError("pending storage rebind intent is malformed or foreign")
+    if state.value["binding"] == intent["new_binding"]:
+        storage = StorageCustody(state)
+        if storage.value["storage_contracts_sha256"] != intent["new_storage_sha"]:
+            updated = {
+                **storage.value,
+                "binding": intent["new_binding"],
+                "storage_contracts_sha256": intent["new_storage_sha"],
+            }
+            _write(storage.path, updated)
+        intent_path.unlink(missing_ok=True)
+
+
+def _verify_openbao_prerequisite(state: FoundationState) -> None:
+    """Require initialized P04 OpenBao custody with revoked root token and active PKI issuer."""
+    openbao_path = state.path.parent / "openbao-state.json"
+    if not openbao_path.exists() or openbao_path.is_symlink():
+        raise DeploymentInputError("messaging installation requires retained P04 openbao-state.json")
+    try:
+        openbao_data = json.loads(read_private_bytes(openbao_path, limit=65536))
+    except (OSError, ValueError, TypeError):
+        raise DeploymentInputError("messaging prerequisite custody is unsafe or unreadable") from None
+    if not _valid_openbao_state(openbao_data, state.installation_id):
+        raise DeploymentInputError("P04 OpenBao custody is invalid or belongs to another installation")
+    if (
+        openbao_data["root_token_revoked"] is not True
+        or len(openbao_data["share_sha256s"]) != 3
+        or not isinstance(openbao_data["active_issuer_serial"], str)
+        or not openbao_data["active_issuer_serial"]
+    ):
+        raise DeploymentInputError("P04 OpenBao initialization, root revocation, and active PKI issuer must complete")
+
+
+def _verify_storage_prerequisite(state: FoundationState, expected_hosts: Sequence[str]) -> None:
+    """Require complete P03 storage custody, host coverage, and completed storage contracts."""
+    from onprem_storage_custody import StorageContractCustody, StorageCustody
+
+    storage = StorageCustody(state)
+    if not storage.path.exists() or storage.path.is_symlink():
+        raise DeploymentInputError("messaging installation requires retained P03 storage-custody.json")
+    incomplete = (
+        storage.value["disks_confirmed"] is not True
+        or storage.value["fsid"] is None
+        or storage.value["storage_contracts_sha256"] is None
+    )
+    if incomplete:
+        raise DeploymentInputError("P03 storage custody is incomplete; finish storage installation first")
+    if expected_hosts and not set(expected_hosts).issubset(storage.value["hosts"]):
+        raise DeploymentInputError("P03 storage custody is missing one or more declared platform hosts")
+    if StorageContractCustody(state).value["complete"] is not True:
+        raise DeploymentInputError("P03 storage contracts must be complete before messaging installation")
+
+
+def verify_messaging_prerequisites(state: FoundationState, *, expected_hosts: Sequence[str] = ()) -> None:
+    """Validate completed P02 contracts, P03 storage custody/contracts, and P04 OpenBao custody."""
+    from onprem_contract_custody import ContractCustody
+
+    _recover_pending_storage_rebind(state)
+    _verify_storage_prerequisite(state, expected_hosts)
+    _verify_openbao_prerequisite(state)
+    if state.value["contracts_sha256"] is None or ContractCustody(state).value["complete"] is not True:
+        raise DeploymentInputError("foundation contracts must be complete before messaging installation")
+
+
+def _rebind_messaging_predecessor(state: FoundationState, new_binding: str) -> None:
+    """Advance a completed P03+P04 journal to include P06 messaging atomically and recoverably."""
+    from onprem_contract_custody import ContractCustody
+    from onprem_storage_custody import StorageContractCustody
+
+    verify_messaging_prerequisites(state)
+    custody = ContractCustody(state)
+    storage_contracts = StorageContractCustody(state)
+    # Stage both content-addressed contract files and durable intent before mutating journal.json.
+    new_contracts_sha = custody.authorize_binding_transition(new_binding)
+    new_storage_sha = storage_contracts.prepare_binding_transition(new_binding)
+    intent_path = state.path.parent / "storage-rebind-pending.json"
+    _write(
+        intent_path,
+        {
+            "schema": "bigrae.storage-rebind-pending.v1",
+            "installation_id": state.installation_id,
+            "new_binding": new_binding,
+            "new_storage_sha": new_storage_sha,
+        },
+    )
+    state.checkpoint("messaging-bound", contracts_sha256=new_contracts_sha, binding=new_binding)
+    storage_contracts.commit_binding_transition(new_binding, new_storage_sha)
+    intent_path.unlink(missing_ok=True)
+
+
 def _transition_foundation_binding(state: FoundationState, new_binding: str) -> None:
     """Authorize the narrow P02-to-P04 binding upgrade without discarding completed P02 contracts."""
     from onprem_contract_custody import ContractCustody
 
     if state.stage not in ("ready", "database-ready", "transitioned-openbao-binding") and not state.stage.startswith(
-        ("openbao-", "identity-")
+        ("openbao-", "identity-", "messaging-")
     ):
         raise DeploymentInputError("foundation bootstrap must reach ready before extending the journal binding")
     if state.value["contracts_sha256"] is None:
@@ -290,6 +534,8 @@ def canonical_document_binding(document: JsonObject) -> str:
     """Compute the canonical binding of one dumped configuration document."""
     raw = dict(document)
     settings = dict(raw.get("settings", {}))
+    if settings.get("messaging") is None:
+        settings.pop("messaging", None)
     if settings.get("range_hosts") is None:
         settings.pop("range_hosts", None)
         inventory = dict(settings.get("inventory", {}))
@@ -338,7 +584,7 @@ def _transition_range_binding(state: FoundationState, new_binding: str) -> None:
         "database-ready",
         "transitioned-openbao-binding",
         "transitioned-range-binding",
-    ) or state.stage.startswith(("openbao-", "range-", "identity-"))
+    ) or state.stage.startswith(("openbao-", "range-", "identity-", "messaging-"))
     if not allowed:
         raise DeploymentInputError("foundation bootstrap must reach ready before range-host binding transition")
     custody = ContractCustody(state)
@@ -352,6 +598,7 @@ def _apply_journal_binding_transition(
     binding: str,
     storage_predecessors: set[str],
     openbao_predecessors: Sequence[str],
+    messaging_predecessors: Sequence[str] = (),
     range_predecessors: Sequence[str] = (),
 ) -> None:
     """Rebind or transition an existing foundation journal when authorized by predecessor bindings."""
@@ -363,6 +610,9 @@ def _apply_journal_binding_transition(
         return
     if current in openbao_predecessors:
         _transition_foundation_binding(state, binding)
+        return
+    if current in messaging_predecessors:
+        _rebind_messaging_predecessor(state, binding)
         return
     if current in range_predecessors:
         _transition_range_binding(state, binding)
@@ -388,6 +638,7 @@ def foundation_state(
     binding: str,
     predecessor_binding: str | set[str] | frozenset[str] | None = None,
     allowed_predecessor_bindings: Sequence[str] = (),
+    messaging_predecessor_bindings: Sequence[str] = (),
     allowed_range_predecessors: Sequence[str] = (),
 ) -> Iterator[FoundationState]:
     """Never unlink the lock inode or repair permissions on untrusted custody."""
@@ -413,11 +664,12 @@ def foundation_state(
                 binding,
                 allowed_predecessors,
                 allowed_predecessor_bindings,
+                messaging_predecessor_bindings,
                 allowed_range_predecessors,
             )
         else:
-            if allowed_predecessors:
-                raise DeploymentInputError("storage installation requires an existing ready foundation journal")
+            if allowed_predecessors or messaging_predecessor_bindings:
+                raise DeploymentInputError("dependent installation requires an existing ready foundation journal")
             value = {
                 "schema": "bigrae.foundation-journal.v1",
                 "installation_id": uuid.uuid4().hex,

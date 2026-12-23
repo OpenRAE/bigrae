@@ -36,19 +36,12 @@ from urllib import error as urllib_error  # noqa: E402
 from urllib import parse as urllib_parse  # noqa: E402
 from urllib import request as urllib_request  # noqa: E402
 
-_RELEASE_GATED_COMMANDS = frozenset(
-    {
-        "gcp-deploy",
-        "gcp-destroy",
-        "gcp-install",
-        "onprem-bootstrap",
-        "onprem-database",
-        "onprem-keycloak",
-        "onprem-openbao",
-        "onprem-range",
-        "onprem-storage",
-    }
-)
+# fmt: off
+_RELEASE_GATED_COMMANDS = frozenset({
+    "gcp-deploy", "gcp-destroy", "gcp-install", "onprem-bootstrap",
+    "onprem-database", "onprem-keycloak", "onprem-messaging", "onprem-openbao", "onprem-range", "onprem-storage",
+})
+# fmt: on
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
 _PREIMPORT_UNSAFE_SUFFIXES = tuple(
     ".py .pth .so .dll .dylib .tf .tfvars .yaml .yml .json .sh .j2 .tpl".split()  # noqa: SIM905

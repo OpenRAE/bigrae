@@ -77,6 +77,7 @@ from onprem_openbao_kube import OPENBAO_FOUNDATION_ADMIN_SA, OPENBAO_NAMESPACE
 from onprem_policy import release_image
 from onprem_state import (
     FoundationState,
+    canonical_binding_dump,
     canonical_document_binding,
     foundation_state,
     read_private_bytes,
@@ -126,8 +127,12 @@ class IdentityRunOptions:
 
 
 def _binding_forms(document: JsonObject) -> set[str]:
-    """Return both retained binding forms that earlier stages record for one configuration."""
-    return {_digest_json_document(document), canonical_document_binding(document)}
+    """Return each retained binding form that earlier stages and releases record for one configuration."""
+    return {
+        _digest_json_document(document),
+        _digest_json_document(canonical_binding_dump(document)),
+        canonical_document_binding(document),
+    }
 
 
 def _identity_settings_and_bindings(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import time
 from dataclasses import replace
@@ -11,15 +12,17 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from installation.loader import validate_root_config_data
+from installation.loader import load_root_config, validate_root_config_data
 from installation.settings_onprem import OnpremSettings
 
 from gcp_inputs import DeploymentInputError
 from gcp_process import ProcessResult
 from onprem_database import _database_settings_and_bindings
+from onprem_messaging import compute_messaging_bindings
 from onprem_openbao import _dedicated_openbao_settings
 from onprem_state import foundation_state, write_private_bytes
 from tests.test_onprem_database import _sample_onprem_settings
+from tests.test_onprem_messaging import _messaging_settings, _seed_completed_prerequisites
 from tests.test_onprem_openbao_kube import _complete_p02_contracts
 
 
@@ -159,6 +162,54 @@ def test_earlier_stages_run_again_after_identity(tmp_path):
     with foundation_state(root, binding=database_binding, predecessor_binding=database_predecessors) as state:
         assert state.installation_id == installation
     assert retained.read_bytes() == b"retained"
+
+
+def test_identity_and_messaging_extend_one_installation_in_either_order(tmp_path):
+    from onprem_keycloak import _identity_settings_and_bindings
+
+    complete = identity_root_config()
+    complete["settings"]["messaging"] = _messaging_settings().model_dump(mode="json")
+    both = _write_inputs(tmp_path / "both", complete)
+    hosts = complete["settings"]["inventory"]["platform_hosts"]
+    _, _, binding, identity_predecessors = _identity_settings_and_bindings(both)
+    _, _, messaging_binding, messaging_predecessors = compute_messaging_bindings(both)
+    assert messaging_binding == binding
+
+    without_identity = copy.deepcopy(complete)
+    del without_identity["settings"]["identity"]
+    messaging_first = compute_messaging_bindings(_write_inputs(tmp_path / "messaging", without_identity))[2]
+    root = tmp_path / "messaging-first"
+    installation = _seed_completed_prerequisites(root, messaging_first, hosts)
+    with foundation_state(root, binding=messaging_first) as state:
+        state.checkpoint("messaging-ready")
+    with foundation_state(root, binding=binding, predecessor_binding=identity_predecessors) as state:
+        assert state.installation_id == installation
+
+    without_messaging = copy.deepcopy(complete)
+    del without_messaging["settings"]["messaging"]
+    identity_first = _identity_settings_and_bindings(_write_inputs(tmp_path / "identity", without_messaging))[2]
+    root = tmp_path / "identity-first"
+    installation = _seed_completed_prerequisites(root, identity_first, hosts)
+    with foundation_state(root, binding=identity_first) as state:
+        state.checkpoint("identity-ready")
+    with foundation_state(root, binding=binding, messaging_predecessor_bindings=messaging_predecessors) as state:
+        assert state.installation_id == installation
+        state.checkpoint("messaging-ready")
+    _, _, openbao_binding, openbao_predecessors = _dedicated_openbao_settings(both)
+    with foundation_state(root, binding=openbao_binding, allowed_predecessor_bindings=openbao_predecessors) as state:
+        assert state.installation_id == installation
+
+
+def test_identity_admits_a_journal_that_predates_the_messaging_section(tmp_path):
+    from onprem_keycloak import _identity_settings_and_bindings
+
+    earlier = identity_root_config()
+    del earlier["settings"]["identity"]
+    document = load_root_config(_write_inputs(tmp_path / "before", earlier) / "bigrae.yaml").model_dump(mode="json")
+    assert document["settings"].pop("messaging") is None
+    recorded = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
+    inputs = _write_inputs(tmp_path / "after", identity_root_config())
+    assert recorded in _identity_settings_and_bindings(inputs)[3]
 
 
 class _FakeLeaseApi:
