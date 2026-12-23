@@ -85,6 +85,8 @@ class SecretRotationTargetStatusSerializer(serializers.Serializer):
     last_rotated_at = serializers.CharField(allow_null=True)
     last_rotation_status = serializers.ChoiceField(choices=["idle", "pending", "succeeded", "failed"])
     last_rotation_error_code = serializers.CharField(allow_blank=True)
+    capability = serializers.ChoiceField(choices=["supported", "unsupported", "not_applicable"], default="supported")
+    capability_reason = serializers.CharField(allow_blank=True, default="")
 
 
 class SecretRotationSettingsSerializer(serializers.Serializer):
@@ -120,6 +122,8 @@ def _target_payload(item: SecretRotationTargetStatus) -> dict[str, object]:
         "last_rotated_at": item.last_rotated_at,
         "last_rotation_status": item.last_rotation_status,
         "last_rotation_error_code": item.last_rotation_error_code,
+        "capability": item.capability,
+        "capability_reason": item.capability_reason,
     }
 
 

@@ -31,6 +31,7 @@ from shared.cloud.aws.config import secrets_client_config
 from shared.cloud.aws.event_bus import AWSEventBus
 from shared.cloud.aws.metrics import CloudWatchMetricPublisher
 from shared.cloud.aws.queue import AWSQueueConsumer, AWSQueuePublisher
+from shared.cloud.aws.secret_rotation import AwsSecretRotationAdapter
 from shared.cloud.aws.secrets import AWSSecretsStore
 from shared.cloud.aws.storage import AWSObjectStorage
 from shared.cloud.aws.task_runner import AWSKubernetesTaskRunner
@@ -41,12 +42,13 @@ from shared.cloud.gcp.config import secrets_request_timeout
 from shared.cloud.gcp.event_bus import GCPEventBus
 from shared.cloud.gcp.metrics import GCPMetricPublisher
 from shared.cloud.gcp.queue import GCPQueueConsumer, GCPQueuePublisher
+from shared.cloud.gcp.secret_rotation import GcpSecretRotationAdapter
 from shared.cloud.gcp.secrets import GCPSecretsStore
 from shared.cloud.gcp.storage import GCPObjectStorage
 from shared.cloud.gcp.task_runner import GCPTaskRunner
 from shared.cloud.preparation_readback import GCEPreparationReadback
 from shared.cloud.preparation_runtime import PreparationTask, preparation_task
-from shared.cloud.secret_rotation import AwsSecretRotationAdapter, SecretRotationAdapter
+from shared.cloud.secret_rotation import SecretRotationAdapter
 
 # Cross-provider container-name contract for the engine provisioner Job. Defined
 # in the cloud-neutral ``shared.cloud.types`` so the task-runner adapters import
@@ -252,4 +254,6 @@ def get_secret_rotation_adapter() -> SecretRotationAdapter:
     provider = _provider_with_capability(BackendCapability.SECRETS)
     if provider == "aws":
         return AwsSecretRotationAdapter()
+    if provider == "gcp":
+        return GcpSecretRotationAdapter()
     raise CloudProviderNotImplementedError(provider, BackendCapability.SECRETS)

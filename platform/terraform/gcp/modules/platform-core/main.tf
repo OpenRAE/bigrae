@@ -87,7 +87,8 @@ locals {
   }
 
   runtime_secrets = merge({
-    "app"                 = "Django runtime secret bundle (SECRET_KEY and field encryption key)."
+    "app"                 = "Django runtime secret bundle (SECRET_KEY and legacy field encryption key)."
+    "field-encryption"    = "Dedicated MultiFernet field-encryption key ring secret bundle (#3066)."
     "db"                  = "Database connection secret bundle for the platform control plane."
     "db-provisioner"      = "Function-bound database connection bundle restricted to the provisioner launcher."
     "db-migration"        = "Schema-owner database connection bundle restricted to the migration workload."
@@ -385,8 +386,10 @@ module "portal_secrets" {
   cloud_sql_guacamole_db_password   = module.portal_cloud_sql.guacamole_db_password
   redis_auth_string                 = module.portal_redis.auth_string
   redis_server_ca_cert              = module.portal_redis.server_ca_cert
+  secret_rotation_days              = var.secret_rotation_days
+  rotation_topic_kms_key_name       = module.portal_messaging.messaging_kms_key_id
 
-  depends_on = [module.project_services, module.portal_cloud_sql, module.portal_redis]
+  depends_on = [module.project_services, module.portal_cloud_sql, module.portal_redis, module.portal_messaging]
 }
 
 module "portal_iam" {
@@ -402,16 +405,18 @@ module "portal_iam" {
 
   # ADR-008-R7: resource IDs from the owning modules so workload Secret Manager /
   # Cloud Storage access is bound per named resource instead of at project scope.
-  runtime_secret_ids             = module.portal_secrets.runtime_secret_ids
-  provisioner_static_secret_ids  = toset(values(var.provisioner_static_secret_refs))
-  assets_bucket_name             = module.portal_gcs.assets_bucket_name
-  terraform_state_bucket_name    = "${var.project_id}-terraform-state"
-  vmseries_bootstrap_bucket_name = var.vmseries_bootstrap_bucket_name
-  raes_package_bucket_name       = var.raes_package_bucket_name
-  ctf_content_bucket_name        = var.ctf_content_bucket_name
-  workload_identity_pool         = module.portal_gke.workload_identity_pool
-  range_host_identity_pool_size  = var.range_host_identity_pool_size
-  deploy_service_account_email   = var.deploy_service_account_email
+  runtime_secret_ids                  = module.portal_secrets.runtime_secret_ids
+  enable_secret_rotation_subscription = true
+  secret_rotation_subscription_id     = module.portal_secrets.secret_rotation_subscription_id
+  provisioner_static_secret_ids       = toset(values(var.provisioner_static_secret_refs))
+  assets_bucket_name                  = module.portal_gcs.assets_bucket_name
+  terraform_state_bucket_name         = "${var.project_id}-terraform-state"
+  vmseries_bootstrap_bucket_name      = var.vmseries_bootstrap_bucket_name
+  raes_package_bucket_name            = var.raes_package_bucket_name
+  ctf_content_bucket_name             = var.ctf_content_bucket_name
+  workload_identity_pool              = module.portal_gke.workload_identity_pool
+  range_host_identity_pool_size       = var.range_host_identity_pool_size
+  deploy_service_account_email        = var.deploy_service_account_email
 
   depends_on = [module.portal_secrets, module.portal_gcs, module.dynamic_secret_project_services]
 }

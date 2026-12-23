@@ -532,3 +532,83 @@ def test_background_reconciler_retries_dc_adoption_dispatch_and_finishes_after_n
     row.refresh_from_db()
     assert row.last_rotation_status == "succeeded"
     assert row.pending_operation == ""
+
+
+@pytest.mark.django_db
+def test_reconcile_consumes_gcp_pubsub_notifications_and_retires_overlap_keys(monkeypatch):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from shared.contracts.secret_rotation import TargetCapability
+
+    acked: list[list[str]] = []
+    retired: list[str] = []
+
+    class FakeGcpAdapter:
+        provider = "gcp"
+
+        @staticmethod
+        def targets():
+            return ("django", "field-encryption", "redis")
+
+        @staticmethod
+        def capability_for(target):
+            if target == "redis":
+                return TargetCapability("unsupported", "Not supported")
+            return TargetCapability("supported")
+
+        @staticmethod
+        def observe(target):
+            return RotationObservation(
+                target=target,
+                rotation_enabled=True,
+                interval_days=30,
+                last_rotated_at="2026-12-20T01:00:00+00:00",
+                current_version_id="v1",
+            )
+
+        @staticmethod
+        def rotate_now(target, _interval):
+            return RotationObservation(
+                target=target,
+                rotation_enabled=True,
+                interval_days=30,
+                last_rotated_at="2026-12-23T01:00:00+00:00",
+                current_version_id="v2",
+                requested_version_id="v2",
+            )
+
+        @staticmethod
+        def pull_rotation_notifications():
+            return [
+                ("ack-1", "msg-1", "django"),
+                ("ack-2", "msg-1", "django"),
+                ("ack-3", "msg-3", "redis"),
+                ("ack-4", "msg-4", None),
+            ]
+
+        @staticmethod
+        def acknowledge_notifications(ack_ids):
+            acked.append(list(ack_ids))
+
+        @staticmethod
+        def retire_superseded_keys(target):
+            retired.append(target)
+            return "v3"
+
+    # Seed field-encryption as past the adoption window so overlap retirement runs.
+    SecretRotationPolicyState.objects.create(
+        target="field-encryption",
+        has_override=False,
+        revision=1,
+        last_rotation_status="succeeded",
+        last_rotated_at=timezone.now() - timedelta(days=2),
+    )
+    monkeypatch.setattr("cms.services.secret_rotation.rotate_encrypted_model_fields", lambda: None)
+    monkeypatch.setattr("cms.services.secret_rotation.count_values_needing_rotation", lambda: 0)
+
+    actions = reconcile_pending_secret_rotations(adapter=FakeGcpAdapter())
+    assert actions >= 2
+    assert acked == [["ack-1", "ack-2", "ack-3", "ack-4"]]
+    assert "field-encryption" in retired

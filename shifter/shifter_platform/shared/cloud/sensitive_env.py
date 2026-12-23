@@ -48,6 +48,7 @@ SENSITIVE_NAMES: frozenset[str] = frozenset(
     {
         "DB_PASSWORD",
         "FIELD_ENCRYPTION_KEY",
+        "FIELD_ENCRYPTION_KEY_FALLBACKS",
         "DC_DOMAIN_PASSWORD",
         "PREPARATION_TOKEN",
         "SHIFTER_PLUGIN_INPUT",

@@ -1138,7 +1138,7 @@ class EffectivePermissionMatrixTest(unittest.TestCase):
     def test_migrator_reads_only_app_and_migration_database_secrets(self) -> None:
         match = re.search(r"for key in toset\(\[([^\]]+)\]\)", self.local("migration_secret_bindings"))
         self.assertIsNotNone(match)
-        self.assertEqual(set(_quoted(match.group(1))), {"app", "db-migration"})
+        self.assertEqual(set(_quoted(match.group(1))), {"app", "db-migration", "field-encryption"})
         self.assertIn(
             "'migrator': 'serviceAccount:${var.workload_identity_pool}[shifter-platform/migrator]'",
             self.local("workload_identity_members"),

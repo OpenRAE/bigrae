@@ -5004,6 +5004,13 @@ export interface components {
             next_offset: number | null;
         };
         /**
+         * @description * `supported` - supported
+         *     * `unsupported` - unsupported
+         *     * `not_applicable` - not_applicable
+         * @enum {string}
+         */
+        CapabilityEnum: "supported" | "unsupported" | "not_applicable";
+        /**
          * @description Read-only catalog entry projection for the CMS catalog API.
          *
          *     Serializes the presentation DTO from ``cms.scenarios.catalog_presentation``.
@@ -8314,6 +8321,10 @@ export interface components {
             last_rotated_at: string | null;
             last_rotation_status: components["schemas"]["LastRotationStatusEnum"];
             last_rotation_error_code: string;
+            /** @default supported */
+            capability: components["schemas"]["CapabilityEnum"];
+            /** @default  */
+            capability_reason: string;
         };
         /** @description Project non-secret native service admission metadata. */
         ServiceCredential: {

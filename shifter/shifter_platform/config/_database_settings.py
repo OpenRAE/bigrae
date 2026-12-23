@@ -23,9 +23,12 @@ from config._runtime_env import is_test_run, required_runtime_env
 
 __all__ = [
     "DATABASES",
+    "FIELD_ENCRYPTION_KEY_FALLBACKS",
+    "FIELD_ENCRYPTION_KEY_FALLBACKS_MAX",
     "SECRET_KEY_FALLBACKS",
     "SECRET_KEY_FALLBACKS_MAX",
     "SUPPORTED_TEST_DB_BACKENDS",
+    "parse_field_encryption_key_fallbacks",
     "parse_secret_key_fallbacks",
 ]
 
@@ -42,16 +45,11 @@ SUPPORTED_TEST_DB_BACKENDS = ("sqlite", "postgres")
 # rotation. Bounded so a stale/oversized fallback list cannot turn every
 # signature check into an unbounded scan.
 SECRET_KEY_FALLBACKS_MAX = 5
+FIELD_ENCRYPTION_KEY_FALLBACKS_MAX = 5
 
 
-def parse_secret_key_fallbacks(raw: str) -> list[str]:
-    """Parse the ``DJANGO_SECRET_KEY_FALLBACKS`` value into a bounded list.
-
-    Accepts a JSON array of strings (the shape the entrypoint hydrates from the
-    app secret bundle) and falls back to newline-separated values. Older
-    SECRET_KEYs may contain commas, so newlines (not commas) separate the
-    fallback form. Returns at most ``SECRET_KEY_FALLBACKS_MAX`` non-empty keys.
-    """
+def _parse_bounded_key_list(raw: str, *, env_name: str, max_items: int) -> list[str]:
+    """Parse a JSON array (or newline-separated) bounded key list."""
     raw = (raw or "").strip()
     if not raw:
         return []
@@ -62,18 +60,46 @@ def parse_secret_key_fallbacks(raw: str) -> list[str]:
         keys = [line.strip() for line in raw.splitlines()]
     else:
         if not isinstance(parsed, list):
-            raise ValueError("DJANGO_SECRET_KEY_FALLBACKS JSON must be an array of strings")
+            raise ValueError(f"{env_name} JSON must be an array of strings")
         keys = [str(item).strip() for item in parsed]
     keys = [key for key in keys if key]
-    if len(keys) > SECRET_KEY_FALLBACKS_MAX:
-        raise ValueError(f"DJANGO_SECRET_KEY_FALLBACKS has {len(keys)} keys; the maximum is {SECRET_KEY_FALLBACKS_MAX}")
+    if len(keys) > max_items:
+        raise ValueError(f"{env_name} has {len(keys)} keys; the maximum is {max_items}")
     return keys
+
+
+def parse_secret_key_fallbacks(raw: str) -> list[str]:
+    """Parse the ``DJANGO_SECRET_KEY_FALLBACKS`` value into a bounded list.
+
+    Accepts a JSON array of strings (the shape the entrypoint hydrates from the
+    app secret bundle) and falls back to newline-separated values. Older
+    SECRET_KEYs may contain commas, so newlines (not commas) separate the
+    fallback form. Returns at most ``SECRET_KEY_FALLBACKS_MAX`` non-empty keys.
+    """
+    return _parse_bounded_key_list(raw, env_name="DJANGO_SECRET_KEY_FALLBACKS", max_items=SECRET_KEY_FALLBACKS_MAX)
+
+
+def parse_field_encryption_key_fallbacks(raw: str) -> list[str]:
+    """Parse ``FIELD_ENCRYPTION_KEY_FALLBACKS`` into a bounded list of padded keys."""
+    keys = _parse_bounded_key_list(
+        raw,
+        env_name="FIELD_ENCRYPTION_KEY_FALLBACKS",
+        max_items=FIELD_ENCRYPTION_KEY_FALLBACKS_MAX,
+    )
+    return [key + "=" * ((4 - len(key) % 4) % 4) for key in keys]
 
 
 # Previous signing keys kept valid during a SECRET_KEY rotation so existing
 # signed sessions/cookies survive the rollout (zero forced logout). Empty in
 # steady state; populated from the app secret bundle only while rotating.
 SECRET_KEY_FALLBACKS = parse_secret_key_fallbacks(os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", ""))
+
+# Previous Fernet keys kept valid during a FIELD_ENCRYPTION_KEY rotation
+# (MultiFernet decryption key ring). Empty in steady state; populated from the
+# app secret bundle only while re-encrypting rows (#3066).
+FIELD_ENCRYPTION_KEY_FALLBACKS = parse_field_encryption_key_fallbacks(
+    os.environ.get("FIELD_ENCRYPTION_KEY_FALLBACKS", "")
+)
 
 
 def _resolve_test_db_backend() -> str:

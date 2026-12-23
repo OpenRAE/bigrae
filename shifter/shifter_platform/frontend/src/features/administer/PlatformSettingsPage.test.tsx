@@ -78,10 +78,13 @@ beforeEach(() => {
           effective: 7,
           effective_source: "deployment",
           revision: 0,
+          pending_operation: "",
           pending_version_id: "",
           last_rotated_at: null,
           last_rotation_status: "idle",
           last_rotation_error_code: "",
+          capability: "supported",
+          capability_reason: "",
         },
         {
           target: "cognito",
@@ -90,10 +93,13 @@ beforeEach(() => {
           effective: 30,
           effective_source: "deployment",
           revision: 2,
+          pending_operation: "",
           pending_version_id: "",
           last_rotated_at: "2026-12-01T00:00:00+00:00",
           last_rotation_status: "succeeded",
           last_rotation_error_code: "",
+          capability: "supported",
+          capability_reason: "",
         },
       ],
     },
@@ -239,6 +245,39 @@ describe("PlatformSettingsPage", () => {
 
     await user.click(screen.getAllByRole("button", { name: "Rotate now" })[1]);
     expect(api.rotateSecretNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows capability notice and disables actions for unsupported targets", () => {
+    api.secretRotationQuery.mockReturnValue({
+      data: {
+        targets: [
+          {
+            target: "redis",
+            baseline: "never",
+            override: null,
+            effective: "never",
+            effective_source: "deployment",
+            revision: 0,
+            pending_operation: "",
+            pending_version_id: "",
+            last_rotated_at: null,
+            last_rotation_status: "idle",
+            last_rotation_error_code: "",
+            capability: "unsupported",
+            capability_reason: "Standard Memorystore Redis has no dual-token rotation.",
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+    render(<PlatformSettingsPage />);
+    const card = screen.getByTestId("secret-rotation-card-redis");
+    expect(card).toHaveTextContent("Automatic rotation unavailable");
+    expect(card).toHaveTextContent("Standard Memorystore Redis has no dual-token rotation.");
+    expect(screen.getByRole("button", { name: "Save interval" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Rotate now" })).toBeDisabled();
   });
 
   it("hides secret rotation controls when capability is false", () => {

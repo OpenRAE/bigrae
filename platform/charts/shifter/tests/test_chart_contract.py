@@ -11,23 +11,15 @@ from pathlib import Path
 
 import yaml
 
-
 CHART_DIR = Path(__file__).resolve().parents[1]
-VALUES_FILES = {
-    path.stem.removeprefix("values-"): path
-    for path in CHART_DIR.glob("values-*.yaml")
-}
+VALUES_FILES = {path.stem.removeprefix("values-"): path for path in CHART_DIR.glob("values-*.yaml")}
 
 # Placeholder AWS edge identity carried by the non-operational values-aws-dev.yaml
 # scaffold. Production values are projected by scripts/bootstrap/aws_rollout.py from
 # Terraform outputs; these are the checked-in stand-ins (account 000000000000).
-AWS_DEV_CERTIFICATE_ARN = (
-    "arn:aws:acm:us-east-2:000000000000:certificate/"
-    "00000000-0000-0000-0000-000000000000"
-)
+AWS_DEV_CERTIFICATE_ARN = "arn:aws:acm:us-east-2:000000000000:certificate/00000000-0000-0000-0000-000000000000"
 AWS_DEV_WAF_ACL_ARN = (
-    "arn:aws:wafv2:us-east-2:000000000000:regional/webacl/shifter-dev/"
-    "00000000-0000-0000-0000-000000000000"
+    "arn:aws:wafv2:us-east-2:000000000000:regional/webacl/shifter-dev/00000000-0000-0000-0000-000000000000"
 )
 
 # GCP rendering is a literal byte contract (#1823): the AWS edge work must not
@@ -76,15 +68,16 @@ AWS_DEV_WAF_ACL_ARN = (
 # Regenerated for #2960: provisioner jobs may carry GCP_RANGE_SHARED_GUEST_FIREWALLS.
 # Regenerated for the live event settings: portal TCP liveness and a 5 s readiness
 # timeout, portal BackendConfig unhealthyThreshold 5, and API_SESSION_TIMEOUT 15.
+# Regenerated for #3066: provisioner jobs may carry FIELD_ENCRYPTION_KEY_FALLBACKS.
 GCP_RENDER_SHA256 = {
-    "gcp-prod": "1afc851c1f15d730d1bfed680f994f88fee161a477157f35fdeb6d631307e441",
-    "gcp-dev": "32c1179b2175669ec7403dad447fec38c0475b4e156f51b3765d8221b2e85c3c",
+    "gcp-prod": "98e399c1a27d730c45ec58a2e17806e763e9898f21a7a8fce21ef464da5de6ff",
+    "gcp-dev": "0b92a3355427f1bb50f6dfac3d7d1ea3de6f4ec767460934a0ba6bee63b38d9c",
 }
 
 
 def _helm(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["helm", *args],
+    return subprocess.run(  # noqa: S603
+        ["helm", *args],  # noqa: S607
         check=check,
         cwd=CHART_DIR.parents[2],
         capture_output=True,
@@ -97,11 +90,7 @@ def _render(*values_files: Path) -> tuple[str, list[dict[str, object]]]:
     for values_file in values_files:
         args.extend(["-f", str(values_file)])
     rendered = _helm(*args).stdout
-    documents = [
-        document
-        for document in yaml.safe_load_all(rendered)
-        if isinstance(document, dict)
-    ]
+    documents = [document for document in yaml.safe_load_all(rendered) if isinstance(document, dict)]
     return rendered, documents
 
 
@@ -116,16 +105,10 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         for profile in ("gcp-dev", "gcp-prod", "aws-dev"):
             with self.subTest(profile=profile):
                 _, documents = _render(VALUES_FILES[profile])
-                policies = {
-                    doc["metadata"]["name"]: doc
-                    for doc in documents
-                    if doc["kind"] == "NetworkPolicy"
-                }
+                policies = {doc["metadata"]["name"]: doc for doc in documents if doc["kind"] == "NetworkPolicy"}
                 ingress = policies["allow-bootstrap-pruner-to-guacamole-client"]
                 egress = policies["allow-bootstrap-pruner-egress-to-guacamole-client"]
-                self.assertEqual(
-                    ingress["metadata"]["namespace"], egress["metadata"]["namespace"]
-                )
+                self.assertEqual(ingress["metadata"]["namespace"], egress["metadata"]["namespace"])
                 for policy, direction, component, peer, peer_field in (
                     (
                         ingress,
@@ -145,22 +128,12 @@ class BackendNeutralChartContractTests(unittest.TestCase):
                     self.assertEqual(
                         policy["spec"],
                         {
-                            "podSelector": {
-                                "matchLabels": {
-                                    "app.kubernetes.io/component": component
-                                }
-                            },
+                            "podSelector": {"matchLabels": {"app.kubernetes.io/component": component}},
                             "policyTypes": [direction],
                             direction.lower(): [
                                 {
                                     peer_field: [
-                                        {
-                                            "podSelector": {
-                                                "matchLabels": {
-                                                    "app.kubernetes.io/component": peer
-                                                }
-                                            }
-                                        }
+                                        {"podSelector": {"matchLabels": {"app.kubernetes.io/component": peer}}}
                                     ],
                                     "ports": [{"protocol": "TCP", "port": 8080}],
                                 }
@@ -174,9 +147,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         for profile, values_file in VALUES_FILES.items():
             with self.subTest(profile=profile):
                 _, documents = _render(values_file)
-                deployment = next(
-                    doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client")
-                )
+                deployment = next(doc for doc in documents if _identity(doc) == ("Deployment", "guacamole-client"))
                 self.assertEqual(deployment["spec"]["replicas"], 1)
 
     def test_guacamole_uses_dedicated_identity_and_common_authority_configuration(self):
@@ -256,46 +227,88 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         self.assertEqual(set(callers), {"portal", "ctf-scheduler", "guacamole-client"})
         clients = policies["allow-ctf-content-egress-clients"]["spec"]
         self.assertEqual(set(clients["podSelector"]["matchExpressions"][0]["values"]), set(callers))
-        self.assertEqual(clients["egress"], [{
-            "to": [{"podSelector": {"matchLabels": {"app.kubernetes.io/component": "content-egress"}}}],
-            "ports": [{"protocol": "TCP", "port": 3128}],
-        }])
+        self.assertEqual(
+            clients["egress"],
+            [
+                {
+                    "to": [{"podSelector": {"matchLabels": {"app.kubernetes.io/component": "content-egress"}}}],
+                    "ports": [{"protocol": "TCP", "port": 3128}],
+                }
+            ],
+        )
 
     def test_range_access_selects_smoke_without_broadening_destinations(self) -> None:
         for profile in ("gcp-dev", "gcp-prod"):
             with self.subTest(profile=profile):
-                rendered = _helm("template", "contract-test", str(CHART_DIR),
-                                 "-f", str(VALUES_FILES[profile]),
-                                 "--set", "network.rangeAccessCidrs[0]=10.50.0.0/16").stdout
+                rendered = _helm(
+                    "template",
+                    "contract-test",
+                    str(CHART_DIR),
+                    "-f",
+                    str(VALUES_FILES[profile]),
+                    "--set",
+                    "network.rangeAccessCidrs[0]=10.50.0.0/16",
+                ).stdout
                 documents = [doc for doc in yaml.safe_load_all(rendered) if isinstance(doc, dict)]
-                policy = next(doc for doc in documents if _identity(doc) == (
-                    "NetworkPolicy", "allow-platform-range-access-egress"))
-                self.assertEqual(policy["spec"]["podSelector"], {"matchExpressions": [{
-                    "key": "app.kubernetes.io/component", "operator": "In",
-                    "values": ["portal", "guacd", "post-deploy-smoke"],
-                }]})
-                self.assertEqual(policy["spec"]["egress"], [{
-                    "to": [{"ipBlock": {"cidr": "10.50.0.0/16"}}],
-                    "ports": [{"protocol": "TCP", "port": port} for port in (22, 3389)],
-                }])
+                policy = next(
+                    doc
+                    for doc in documents
+                    if _identity(doc) == ("NetworkPolicy", "allow-platform-range-access-egress")
+                )
+                self.assertEqual(
+                    policy["spec"]["podSelector"],
+                    {
+                        "matchExpressions": [
+                            {
+                                "key": "app.kubernetes.io/component",
+                                "operator": "In",
+                                "values": ["portal", "guacd", "post-deploy-smoke"],
+                            }
+                        ]
+                    },
+                )
+                self.assertEqual(
+                    policy["spec"]["egress"],
+                    [
+                        {
+                            "to": [{"ipBlock": {"cidr": "10.50.0.0/16"}}],
+                            "ports": [{"protocol": "TCP", "port": port} for port in (22, 3389)],
+                        }
+                    ],
+                )
                 # Provisioner Jobs dial the management channels and the OpenVPN
                 # gateway health responder (#2030); the portal does not.
-                jobs = next(doc for doc in documents if _identity(doc) == (
-                    "NetworkPolicy", "allow-jobs-range-access-egress"))
-                self.assertEqual(jobs["spec"]["egress"], [{
-                    "to": [{"ipBlock": {"cidr": "10.50.0.0/16"}}],
-                    "ports": [{"protocol": "TCP", "port": port} for port in (22, 2222, 3389, 5985, 5986, 1195)],
-                }])
+                jobs = next(
+                    doc for doc in documents if _identity(doc) == ("NetworkPolicy", "allow-jobs-range-access-egress")
+                )
+                self.assertEqual(
+                    jobs["spec"]["egress"],
+                    [
+                        {
+                            "to": [{"ipBlock": {"cidr": "10.50.0.0/16"}}],
+                            "ports": [{"protocol": "TCP", "port": port} for port in (22, 2222, 3389, 5985, 5986, 1195)],
+                        }
+                    ],
+                )
 
     def test_aws_supplies_gvisor_runtime_class_for_only_the_isolated_pool(self) -> None:
         _, documents = _render(VALUES_FILES["aws-dev"])
         runtime = next(doc for doc in documents if _identity(doc) == ("RuntimeClass", "gvisor"))
         self.assertEqual(runtime["handler"], "runsc")
-        self.assertEqual(runtime["scheduling"]["nodeSelector"],
-                         {"node-restriction.kubernetes.io/shifter-pool": "runtime-plugin"})
-        self.assertEqual(runtime["scheduling"]["tolerations"], [{
-            "key": "shifter.dev/runtime-plugin", "operator": "Equal", "value": "true", "effect": "NoSchedule",
-        }])
+        self.assertEqual(
+            runtime["scheduling"]["nodeSelector"], {"node-restriction.kubernetes.io/shifter-pool": "runtime-plugin"}
+        )
+        self.assertEqual(
+            runtime["scheduling"]["tolerations"],
+            [
+                {
+                    "key": "shifter.dev/runtime-plugin",
+                    "operator": "Equal",
+                    "value": "true",
+                    "effect": "NoSchedule",
+                }
+            ],
+        )
         # GKE owns its managed RuntimeClass; the chart must not replace it.
         _, gcp = _render(VALUES_FILES["gcp-dev"])
         self.assertFalse(any(doc["kind"] == "RuntimeClass" for doc in gcp))
@@ -307,30 +320,52 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         node_group = "eks-runtime-plugins-1234-abcd"
         labeler_role = "arn:aws:iam::123456789012:role/shifter-dev-node-pool-labeler"
         rendered = _helm(
-            "template", "contract-test", str(CHART_DIR), "-f", str(VALUES_FILES["aws-dev"]),
-            "--set", "runtimePluginPool.labeler.enabled=true",
-            "--set", "openfga.enabled=true",
-            "--set", "openfga.storeId=01J00000000000000000000001",
-            "--set", "openfga.modelId=01J00000000000000000000000",
-            "--set", "openfga.databaseCidrs={10.60.0.12/32}",
-            "--set", "openfga.runtimeDatabaseUser=synthetic_runtime",
-            "--set", "openfga.adminDatabaseUser=synthetic_admin",
-            "--set", f"runtimePluginPool.labeler.nodeGroupAsg={node_group}",
-            "--set", f"identity.serviceAccountRoleArns.nodePoolLabeler={labeler_role}",
-            "--set", "runtimeEnv.AWS_REGION=us-east-2",
-            "--set", "network.kubernetesApiCidrs={10.100.0.0/16}",
+            "template",
+            "contract-test",
+            str(CHART_DIR),
+            "-f",
+            str(VALUES_FILES["aws-dev"]),
+            "--set",
+            "runtimePluginPool.labeler.enabled=true",
+            "--set",
+            "openfga.enabled=true",
+            "--set",
+            "openfga.storeId=01J00000000000000000000001",
+            "--set",
+            "openfga.modelId=01J00000000000000000000000",
+            "--set",
+            "openfga.databaseCidrs={10.60.0.12/32}",
+            "--set",
+            "openfga.runtimeDatabaseUser=synthetic_runtime",
+            "--set",
+            "openfga.adminDatabaseUser=synthetic_admin",
+            "--set",
+            f"runtimePluginPool.labeler.nodeGroupAsg={node_group}",
+            "--set",
+            f"identity.serviceAccountRoleArns.nodePoolLabeler={labeler_role}",
+            "--set",
+            "runtimeEnv.AWS_REGION=us-east-2",
+            "--set",
+            "network.kubernetesApiCidrs={10.100.0.0/16}",
         ).stdout
         docs = {_identity(doc): doc for doc in yaml.safe_load_all(rendered) if isinstance(doc, dict)}
         account = docs[("ServiceAccount", "node-pool-labeler")]
         self.assertEqual(account["metadata"]["annotations"], {"eks.amazonaws.com/role-arn": labeler_role})
-        self.assertEqual(docs[("ClusterRole", "shifter-node-pool-labeler")]["rules"], [
-            {"apiGroups": [""], "resources": ["nodes"], "verbs": ["get", "list", "watch", "patch"]},
-        ])
+        self.assertEqual(
+            docs[("ClusterRole", "shifter-node-pool-labeler")]["rules"],
+            [
+                {"apiGroups": [""], "resources": ["nodes"], "verbs": ["get", "list", "watch", "patch"]},
+            ],
+        )
         policy = docs[("ValidatingAdmissionPolicy", "restrict-node-pool-labeler")]
-        self.assertEqual(policy["spec"]["matchConditions"][0]["expression"],
-                         "request.userInfo.username == 'system:serviceaccount:shifter-platform:node-pool-labeler'")
-        self.assertEqual(docs[("ValidatingAdmissionPolicyBinding", "restrict-node-pool-labeler")]["spec"][
-            "validationActions"], ["Deny"])
+        self.assertEqual(
+            policy["spec"]["matchConditions"][0]["expression"],
+            "request.userInfo.username == 'system:serviceaccount:shifter-platform:node-pool-labeler'",
+        )
+        self.assertEqual(
+            docs[("ValidatingAdmissionPolicyBinding", "restrict-node-pool-labeler")]["spec"]["validationActions"],
+            ["Deny"],
+        )
         container = docs[("Deployment", "node-pool-labeler")]["spec"]["template"]["spec"]["containers"][0]
         self.assertEqual(container["command"], ["python", "-m", "shared.cloud.eks_node_pool_labeler"])
         self.assertIn({"name": "RUNTIME_PLUGIN_NODE_GROUP_ASG", "value": node_group}, container["env"])
@@ -369,9 +404,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         for profile, values_file in VALUES_FILES.items():
             with self.subTest(profile=profile):
                 _, documents = _render(values_file)
-                deployments = [
-                    doc for doc in documents if doc.get("kind") == "Deployment"
-                ]
+                deployments = [doc for doc in documents if doc.get("kind") == "Deployment"]
                 self.assertTrue(deployments, f"{profile}: no Deployments rendered")
                 for document in deployments:
                     pod_template = document["spec"]["template"]
@@ -468,7 +501,9 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         self.assertEqual(guacd["spec"]["template"]["spec"]["terminationGracePeriodSeconds"], 330)
         guacamole = by_identity[("Deployment", "guacamole-client")]
         self.assertEqual(guacamole["spec"]["template"]["spec"]["terminationGracePeriodSeconds"], 330)
-        guacamole_env = {entry["name"]: entry for entry in guacamole["spec"]["template"]["spec"]["containers"][0]["env"]}
+        guacamole_env = {
+            entry["name"]: entry for entry in guacamole["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
         self.assertEqual(guacamole_env["POSTGRESQL_ABSOLUTE_MAX_CONNECTIONS"]["value"], "30")
         self.assertIn(("HorizontalPodAutoscaler", "portal-web"), by_identity)
         self.assertIn(("HorizontalPodAutoscaler", "guacd"), by_identity)
@@ -565,11 +600,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
         # A single standard Ingress carrying the ALB class -- no second ingress
         # template, no provider.name branch.
         self.assertIn(("Ingress", "platform-external"), identities)
-        ingress = next(
-            document
-            for document in documents
-            if _identity(document) == ("Ingress", "platform-external")
-        )
+        ingress = next(document for document in documents if _identity(document) == ("Ingress", "platform-external"))
         self.assertEqual(ingress["spec"]["ingressClassName"], "alb")
 
         # ACM certificate + AWS WAF association ride on ALB controller
@@ -681,9 +712,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
                     self.assertEqual(set(policy["policyTypes"]), {"Ingress", "Egress"})
                     self.assertEqual(policy.get("ingress", []), [])
                     self.assertEqual(policy.get("egress", []), [])
-                deployments = [
-                    doc for doc in documents if doc.get("kind") == "Deployment"
-                ]
+                deployments = [doc for doc in documents if doc.get("kind") == "Deployment"]
                 self.assertTrue(deployments, f"{profile}: no Deployments rendered")
                 for document in deployments:
                     pod_spec = document["spec"]["template"]["spec"]
@@ -793,9 +822,7 @@ class BackendNeutralChartContractTests(unittest.TestCase):
                     (d for d in documents if _identity(d) == ("Deployment", "ctf-communication-worker")),
                     None,
                 )
-                self.assertIsNotNone(
-                    deployment, f"{profile}: ctf-communication-worker Deployment must render"
-                )
+                self.assertIsNotNone(deployment, f"{profile}: ctf-communication-worker Deployment must render")
                 assert deployment is not None  # for type-narrowing
                 pod_spec = deployment["spec"]["template"]["spec"]
                 # Least-privilege worker identity, no provisioner Job privileges, tokenless.

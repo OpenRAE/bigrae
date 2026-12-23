@@ -509,6 +509,11 @@
     },
     {
       "default": null,
+      "name": "FIELD_ENCRYPTION_KEY_FALLBACKS",
+      "source_file": "config/_database_settings.py"
+    },
+    {
+      "default": null,
       "name": "GCP_DYNAMIC_SECRET_PROJECT_ID",
       "source_file": "config/_cloud.py"
     },
