@@ -98,6 +98,14 @@ def bootstrap_principal_uuid(issuer: str, subject: str) -> UUID | None:
     )
 
 
+def principal_provider_subject(principal_uuid: UUID, issuer: str) -> str | None:
+    """Return the subject that this active principal has at one exact issuer (#3099)."""
+    subjects = ProviderBinding.objects.filter(
+        principal__uuid=principal_uuid, principal__is_active=True, issuer=issuer
+    ).values_list("subject", flat=True)[:2]
+    return subjects[0] if len(subjects) == 1 else None
+
+
 def installation_user_count() -> int:
     """Count users, or 0 before the first migration creates the user table (#2679)."""
     user_model = get_user_model()

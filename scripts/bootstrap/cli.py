@@ -560,6 +560,31 @@ def _add_onprem_database_subparser(subparsers: argparse._SubParsersAction) -> No
     )
 
 
+def _add_onprem_keycloak_subparser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the dedicated Keycloak identity subcommand."""
+    keycloak = subparsers.add_parser("onprem-keycloak", help="Install, verify, or rotate dedicated Keycloak identity")
+    keycloak.add_argument("--inputs", required=True, help=_HELP_ONPREM_INPUTS)
+    keycloak.add_argument("--release", required=True, help="Approved complete identity release directory")
+    keycloak.add_argument("--state", required=True, help=_HELP_ONPREM_STATE)
+    keycloak.add_argument("--mode", choices=("install", "rotate-client", "retire-client"), default="install")
+    keycloak.add_argument("--client", default="", help="browser, status, or one declared service client to rotate")
+    keycloak.add_argument("--server-cert-ref", required=True, help="Confined reference to server TLS cert")
+    keycloak.add_argument("--server-key-ref", required=True, help="Confined reference to server TLS private key")
+    keycloak.add_argument(
+        "--database-credentials-ref",
+        required=True,
+        help="Confined reference to JSON map of both identity database login passwords",
+    )
+    keycloak.add_argument(
+        "--initial-passwords-ref",
+        default="",
+        help="Confined reference to JSON map of temporary administrator passwords for the first installation",
+    )
+    keycloak.add_argument(
+        "--previous-release-digest", default="", help="Optional predecessor release manifest digest for upgrades"
+    )
+
+
 def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
     """Register the dedicated on-prem foundation, storage, database, and OpenBao subcommands."""
     onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
@@ -579,6 +604,7 @@ def _add_onprem_subparsers(subparsers: argparse._SubParsersAction) -> None:
         help="Deployment name confirming initial destructive preparation of reserved platform data disks",
     )
     _add_onprem_database_subparser(subparsers)
+    _add_onprem_keycloak_subparser(subparsers)
     openbao = subparsers.add_parser(
         "onprem-openbao",
         help="Install, unseal, activate PKI, or rotate secrets for dedicated OpenBao services",
@@ -982,6 +1008,40 @@ def _handle_onprem_database(args: argparse.Namespace) -> None:
     success("Dedicated CloudNativePG PostgreSQL checks passed; application support remains unavailable.")
 
 
+def _handle_onprem_keycloak(args: argparse.Namespace) -> None:
+    """Run the dedicated identity operation and report a value-free reason on refusal."""
+    from onprem_access import confined_path, operator_root
+    from onprem_keycloak import IdentityRunOptions, run_identity
+
+    reasons = _onprem_failure_reasons()
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_identity(
+            IdentityRunOptions(
+                inputs=inputs,
+                release=release,
+                state_root=state,
+                server_cert_ref=args.server_cert_ref,
+                server_key_ref=args.server_key_ref,
+                database_credentials_ref=args.database_credentials_ref,
+                initial_passwords_ref=args.initial_passwords_ref or None,
+                mode=args.mode,
+                client=args.client,
+                previous_release_digest=args.previous_release_digest or None,
+            )
+        )
+    except tuple(kind for kind, _ in reasons) as exc:
+        _report_onprem_failure(
+            exc,
+            reasons,
+            state,
+            "Dedicated identity operation failed; readiness remains closed.",
+        )
+    success("Dedicated Keycloak identity checks passed; application support remains unavailable.")
+
+
 def _handle_onprem_openbao(args: argparse.Namespace) -> None:
     """Run the dedicated OpenBao operation and report a value-free reason on refusal."""
     from onprem_access import confined_path, operator_root
@@ -1058,6 +1118,7 @@ _ONPREM_HANDLERS = {
     "onprem-storage": _handle_onprem_storage,
     "onprem-openbao": _handle_onprem_openbao,
     "onprem-database": _handle_onprem_database,
+    "onprem-keycloak": _handle_onprem_keycloak,
     "onprem-range": _handle_onprem_range,
 }
 

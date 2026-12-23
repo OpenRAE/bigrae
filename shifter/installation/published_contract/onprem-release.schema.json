@@ -273,6 +273,20 @@
       "title": "FoundationArtifacts",
       "type": "object"
     },
+    "IdentityArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified archive of the image that ``components.keycloak`` pins.",
+      "properties": {
+        "keycloak_images": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "keycloak_images"
+      ],
+      "title": "IdentityArtifacts",
+      "type": "object"
+    },
     "MessagingArtifacts": {
       "additionalProperties": false,
       "description": "Verified RabbitMQ and Redis image archives and reviewed configuration.",
@@ -394,6 +408,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/FoundationArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "identity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IdentityArtifacts"
         },
         {
           "type": "null"

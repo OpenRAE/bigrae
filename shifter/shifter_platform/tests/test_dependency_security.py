@@ -11,6 +11,7 @@ ASYNCSSH_MIN_VERSION = (2, 23, 1)
 DRF_MIN_VERSION = (3, 18, 3)
 SQLPARSE_MIN_VERSION = (0, 6, 1)
 OAUTHLIB_MIN_VERSION = (4, 0, 1)
+UJSON_MIN_VERSION = (6, 0, 0)
 
 
 def _release_tuple(version: str) -> tuple[int, int, int]:
@@ -26,6 +27,7 @@ def test_asyncssh_direct_dependency_declares_patched_floor() -> None:
     assert "djangorestframework>=3.18.3" in pyproject["project"]["dependencies"]
     assert "sqlparse>=0.6.1" in pyproject["tool"]["uv"]["constraint-dependencies"]
     assert "oauthlib>=4.0.1" in pyproject["tool"]["uv"]["constraint-dependencies"]
+    assert "ujson>=6.0.0" in pyproject["tool"]["uv"]["constraint-dependencies"]
 
 
 def test_asyncssh_lock_uses_patched_release() -> None:
@@ -36,3 +38,4 @@ def test_asyncssh_lock_uses_patched_release() -> None:
     assert _release_tuple(locked_versions["djangorestframework"]) >= DRF_MIN_VERSION
     assert _release_tuple(locked_versions["sqlparse"]) >= SQLPARSE_MIN_VERSION
     assert _release_tuple(locked_versions["oauthlib"]) >= OAUTHLIB_MIN_VERSION
+    assert _release_tuple(locked_versions["ujson"]) >= UJSON_MIN_VERSION

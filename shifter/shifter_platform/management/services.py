@@ -36,6 +36,7 @@ from .policy_admin import PolicyUserAdmin, PolicyUserProfileAdmin
 
 apply_identity_provider_bindings = _identity_cutover.apply_identity_provider_bindings
 bootstrap_principal_uuid = _identity_cutover.bootstrap_principal_uuid
+principal_provider_subject = _identity_cutover.principal_provider_subject
 identity_cutover_disposition = _identity_cutover.identity_cutover_disposition
 identity_cutover_principals = _identity_cutover.identity_cutover_principals
 identity_cutover_token_count = _identity_cutover.identity_cutover_token_count
@@ -243,6 +244,26 @@ def resolve_user_by_provider_identity(issuer: str, subject: str) -> QuerySet[Use
         profile__cognito_sub=subject,
         profile__is_ctf_account=False,
     )
+
+
+def resolve_user_by_exact_provider_identity(issuer: str, subject: str) -> User | None:
+    """Return the human with this exact native binding; a legacy row never matches (#3099)."""
+    return (
+        get_user_model()
+        .objects.select_related("profile")
+        .filter(
+            identity_principal__kind=Principal.Kind.HUMAN,
+            identity_principal__provider_bindings__issuer=issuer,
+            identity_principal__provider_bindings__subject=subject,
+            profile__is_ctf_account=False,
+        )
+        .first()
+    )
+
+
+def native_account_conflicts(email: str) -> bool:
+    """Return whether a platform account already uses this address, so no new account may (#3099)."""
+    return get_user_model().objects.filter(email__iexact=email).exclude(profile__is_ctf_account=True).exists()
 
 
 class BindingConflictError(RuntimeError):

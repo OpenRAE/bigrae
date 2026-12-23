@@ -677,3 +677,143 @@ def test_actual_api_admits_openbao_restricted_manifests_and_denies_privilege_esc
             )
     finally:
         api("delete", "namespace", OPENBAO_NAMESPACE, "--wait=false", "--ignore-not-found")
+
+
+def _pod_from(workload: dict[str, object], name: str) -> dict[str, object]:
+    """Render the Pod that a workload controller creates from its template."""
+    template = copy.deepcopy(workload["spec"]["template"])
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {**template.get("metadata", {}), "name": name, "namespace": "bigrae-identity"},
+        "spec": template["spec"],
+    }
+
+
+@pytest.fixture
+def identity_api(api):
+    yield api
+    api("delete", "validatingadmissionpolicybinding", "dedicated-identity-pods-binding", "--ignore-not-found")
+    api("delete", "validatingadmissionpolicy", "dedicated-identity-pods", "--ignore-not-found")
+    api("delete", "namespace", "bigrae-identity", "--wait=false", "--ignore-not-found")
+
+
+def test_actual_api_enforces_identity_pods_and_separates_credentials(identity_api):
+    """The rendered server and migration Pods are admitted, and each changed duty is refused."""
+    from onprem_keycloak_kube import (
+        identity_namespace,
+        migration_job,
+        network_policies,
+        pod_policy,
+        server_objects,
+        service_accounts,
+    )
+    from tests.test_onprem_keycloak import identity_settings
+
+    api = identity_api
+    image = "registry.example.invalid/keycloak@sha256:" + "a" * 64
+    settings = identity_settings()
+    api("apply", "-f", "-", body=identity_namespace("synthetic"))
+    # This harness runs no controller manager, so it has no default service account.
+    default = {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "default"}}
+    api("apply", "-n", "bigrae-identity", "-f", "-", body=default)
+    for item in (*service_accounts(settings), *network_policies(), *pod_policy(settings, image)):
+        api("apply", "-f", "-", body=item)
+    workloads = server_objects(settings, "synthetic", image)
+    for item in (*workloads, migration_job(settings, "synthetic", image, "bigrae-install-x")):
+        api("apply", "--dry-run=server", "-f", "-", body=item)
+    server = _pod_from(workloads[-1], "keycloak-0")
+    migration = _pod_from(migration_job(settings, "synthetic", image, "bigrae-install-x"), "migration-0")
+
+    callers = {
+        name: f"system:serviceaccount:kube-system:{name}"
+        for name in ("replicaset-controller", "job-controller", "generic-garbage-collector")
+    }
+    metadata = {"name": "test-identity-controllers", "namespace": "bigrae-identity"}
+    group = "rbac.authorization.k8s.io"
+    rules = [{"apiGroups": [""], "resources": ["pods"], "verbs": ["create", "get", "update"]}]
+    subjects = [{"kind": "ServiceAccount", "name": name, "namespace": "kube-system"} for name in callers]
+    reference = {"apiGroup": group, "kind": "Role", "name": metadata["name"]}
+    for item in (
+        {"apiVersion": f"{group}/v1", "kind": "Role", "metadata": metadata, "rules": rules},
+        {
+            "apiVersion": f"{group}/v1",
+            "kind": "RoleBinding",
+            "metadata": metadata,
+            "roleRef": reference,
+            "subjects": subjects,
+        },
+    ):
+        api("apply", "-f", "-", body=item)
+
+    def denied(pod, caller=None) -> str:
+        account = pod["spec"]["serviceAccountName"]
+        caller = caller or ("job-controller" if account == "keycloak-migrator" else "replicaset-controller")
+        result = api("create", "--dry-run=server", "-f", "-", body=pod, caller=callers[caller], check=False)
+        return result.stderr if result.returncode else ""
+
+    changed = copy.deepcopy(server)
+    changed["spec"]["containers"][0]["image"] = "registry.example.invalid/other@sha256:" + "b" * 64
+    for _ in range(50):
+        if "dedicated-identity-pods" in denied(changed):
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("identity pod policy did not enforce Deny")
+    assert denied(server) == ""
+    assert denied(migration) == ""
+    assert "dedicated-identity-pods" in denied(server, "job-controller")
+    assert "dedicated-identity-pods" in denied(migration, "replicaset-controller")
+
+    def secret_of(pod, name):
+        for item in pod["spec"]["containers"][0]["env"]:
+            if "valueFrom" in item:
+                item["valueFrom"]["secretKeyRef"]["name"] = name
+
+    for pod, mutation in (
+        (server, lambda p: secret_of(p, "keycloak-migration")),
+        (migration, lambda p: secret_of(p, "keycloak-runtime-database")),
+        (server, lambda p: p["spec"].update(serviceAccountName="default")),
+        (server, lambda p: p["spec"].update(automountServiceAccountToken=True)),
+        (server, lambda p: p["spec"]["containers"][0].update(command=["/bin/sh"])),
+        (server, lambda p: p["spec"]["containers"][0]["securityContext"].update(readOnlyRootFilesystem=False)),
+        (
+            server,
+            lambda p: p["spec"].update(
+                initContainers=[
+                    {k: p["spec"]["containers"][0][k] for k in ("image", "securityContext")} | {"name": "extra"}
+                ]
+            ),
+        ),
+        (
+            server,
+            lambda p: p["spec"]["volumes"].append({"name": "x", "secret": {"secretName": "keycloak-migration"}}),
+        ),
+    ):
+        tampered = copy.deepcopy(pod)
+        mutation(tampered)
+        assert "dedicated-identity-pods" in denied(tampered)
+    installed = json.loads(api("get", "validatingadmissionpolicy", "dedicated-identity-pods", "-o", "json").stdout)
+    assert not installed.get("status", {}).get("typeChecking", {}).get("expressionWarnings")
+
+    # After an upgrade, a controller can still finish an old Pod but cannot change its containers.
+    created = json.loads(
+        api("create", "-f", "-", "-o", "json", body=server, caller=callers["replicaset-controller"]).stdout
+    )
+    newer = "registry.example.invalid/keycloak@sha256:" + "c" * 64
+    for item in pod_policy(settings, newer):
+        api("apply", "-f", "-", body=item)
+    for _ in range(50):
+        if "dedicated-identity-pods" in denied(server):
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("the replaced identity pod policy did not take effect")
+    finished = copy.deepcopy(created)
+    finished["metadata"]["labels"]["finished"] = "true"
+    collector = callers["generic-garbage-collector"]
+    api("replace", "--dry-run=server", "-f", "-", body=finished, caller=collector)
+    finished["spec"]["containers"][0]["image"] = "registry.example.invalid/other@sha256:" + "b" * 64
+    refused = api("replace", "--dry-run=server", "-f", "-", body=finished, caller=collector, check=False)
+    assert "dedicated-identity-pods" in refused.stderr
+    api("delete", "pod", "keycloak-0", "-n", "bigrae-identity", "--wait=false", "--ignore-not-found")

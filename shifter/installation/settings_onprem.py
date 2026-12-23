@@ -5,12 +5,12 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from .contract import _ContractModel
 from .onprem_inventory import Address, Network, OnpremInventory, OnpremNetwork, PositiveCount, _usable
 from .schema import _validate_domain
-from .settings_gcp_deploy import GcpReleaseTrustSettings
+from .settings_gcp_deploy import GcpReleaseTrustSettings, OperatorEmail
 
 ONPREM_REFERENCE_PATTERN = (
     r"(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)"
@@ -61,6 +61,8 @@ _RESERVED_DATABASE_LOGINS = frozenset(
         "shifter_openfga_owner",
         "shifter_openfga_runtime",
         "shifter_openfga_admin",
+        "shifter_keycloak_owner",
+        "shifter_keycloak_runtime",
     }
 )
 DatabaseDuty = Literal[
@@ -70,6 +72,7 @@ DatabaseDuty = Literal[
     "openfga_admin",
     "openfga_migrator",
     "keycloak_runtime",
+    "keycloak_migrator",
     "guacamole_admin",
     "application_migrator",
     "backup_recovery",
@@ -299,6 +302,7 @@ class DatabaseSettings(_ContractModel):
             "openfga_admin": self.policy_database,
             "openfga_migrator": self.policy_database,
             "keycloak_runtime": self.identity_database,
+            "keycloak_migrator": self.identity_database,
             "guacamole_admin": self.remote_access_database,
             "backup_recovery": self.application_database,
         }
@@ -483,6 +487,52 @@ class RangeSettings(_ContractModel):
         return self
 
 
+KEYCLOAK_NAMESPACE = "bigrae-identity"
+KEYCLOAK_APPLICATION_DUTY = "identity-application"
+KEYCLOAK_SERVICE_DUTY_PREFIX = "identity-service-"
+KEYCLOAK_BUILT_IN_CLIENTS = frozenset({"browser", "status"})
+_KEYCLOAK_SERVICE_NAMES = frozenset(
+    {f"keycloak.{KEYCLOAK_NAMESPACE}.svc", f"keycloak.{KEYCLOAK_NAMESPACE}.svc.cluster.local"}
+)
+
+
+class NativeUserSettings(_ContractModel):
+    """One native Keycloak user that the installer creates without a stored password."""
+
+    username: str = Field(pattern=r"^[a-z][a-z0-9._-]{1,62}$")
+    email: OperatorEmail
+
+
+class IdentitySettings(_ContractModel):
+    """Typed P07 Keycloak realm, first users, service clients, and finite credential limits."""
+
+    realm: str = Field(pattern=_SLUG)
+    public_hostname: DnsHostname
+    server_pki_role: Annotated[str, Field(pattern=_SLUG)]
+    replicas: int = Field(default=2, strict=True, ge=2, le=3)
+    access_token_seconds: int = Field(default=300, strict=True, ge=60, le=600)
+    rotation_overlap_seconds: int = Field(default=3600, strict=True, ge=600, le=86400)
+    realm_administrator: NativeUserSettings
+    application_administrator: NativeUserSettings
+    service_clients: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{1,39}$")]] = Field(
+        default_factory=list, max_length=16
+    )
+
+    @model_validator(mode="after")
+    def separate_identities(self) -> IdentitySettings:
+        """Refuse the built-in realm, one person in both administrator duties, and repeated clients."""
+        if self.realm == "master":
+            raise ValueError("identity realm must not be the built-in administration realm")
+        first, second = self.realm_administrator, self.application_administrator
+        if first.username == second.username or first.email.casefold() == second.email.casefold():
+            raise ValueError("realm and application administrators must be separate native users")
+        if len(set(self.service_clients)) != len(self.service_clients):
+            raise ValueError("identity service clients must be distinct")
+        if KEYCLOAK_BUILT_IN_CLIENTS & set(self.service_clients):
+            raise ValueError("browser and status are reserved identity client names")
+        return self
+
+
 class OnpremSettings(_ContractModel):
     """Closed operator inputs; no inline credentials or implicit trust bypass."""
 
@@ -497,6 +547,15 @@ class OnpremSettings(_ContractModel):
     database: DatabaseSettings | None = None
     messaging: MessagingSettings | None = None
     range_hosts: RangeSettings | None = None
+    identity: IdentitySettings | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_unset_identity(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """Keep the configuration binding of an installation that predates the identity section."""
+        value: dict[str, object] = handler(self)
+        if self.identity is None:
+            value.pop("identity", None)
+        return value
 
     @model_validator(mode="after")
     def management_membership(self) -> OnpremSettings:
@@ -515,11 +574,17 @@ class OnpremSettings(_ContractModel):
             self._openbao_network_bindings()
         if self.database is not None:
             self._database_bindings()
+        self._extension_bindings()
+        return self
+
+    def _extension_bindings(self) -> None:
+        """Validate the optional stages that extend an installed foundation."""
         if self.messaging is not None:
             self._messaging_bindings()
         if self.range_hosts is not None:
             self._range_bindings()
-        return self
+        if self.identity is not None:
+            self._identity_bindings(self.identity)
 
     def _validate_platform_addresses(self, bindings: list[object]) -> None:
         """Require distinct usable platform segment addresses that exclude the VIP."""
@@ -592,6 +657,48 @@ class OnpremSettings(_ContractModel):
             raise ValueError("messaging settings require explicit foundation, storage, and openbao bindings")
         if self.storage.rgw_hostname in (messaging.rabbitmq.hostname, messaging.redis.hostname):
             raise ValueError("messaging hostnames must be distinct from storage.rgw_hostname")
+
+    def _identity_bindings(self, identity: IdentitySettings) -> None:
+        """Require the earlier stages, an exact server certificate, and separate SQL and secret readers."""
+        if self.foundation is None or self.storage is None or self.openbao is None or self.database is None:
+            raise ValueError("identity installation requires foundation, storage, openbao, and database bindings")
+        if identity.public_hostname == self.storage.rgw_hostname:
+            raise ValueError("identity public_hostname must differ from the RGW hostname")
+        self._identity_server_role(identity, self.openbao)
+        self._identity_database_duties(self.database)
+        self._identity_secret_readers(identity, self.openbao)
+
+    @staticmethod
+    def _identity_server_role(identity: IdentitySettings, openbao: OpenbaoSettings) -> None:
+        """Require one server-only PKI role for exactly the public and internal Keycloak hosts."""
+        role = next((item for item in openbao.pki.roles if item.name == identity.server_pki_role), None)
+        if role is None or not role.server_flag or role.client_flag:
+            raise ValueError("identity server_pki_role must match a declared server-only PKI role")
+        if set(role.allowed_dns_names) != {identity.public_hostname, *_KEYCLOAK_SERVICE_NAMES}:
+            raise ValueError("identity server_pki_role must name only the public and internal Keycloak hosts")
+
+    @staticmethod
+    def _identity_secret_readers(identity: IdentitySettings, openbao: OpenbaoSettings) -> None:
+        """Require one separate OpenBao reader for each identity credential duty."""
+        service_duties = [KEYCLOAK_SERVICE_DUTY_PREFIX + name for name in identity.service_clients]
+        credential_duties = {KEYCLOAK_APPLICATION_DUTY, *service_duties}
+        for duty in credential_duties:
+            if sum(duty in item.kv_read_duties for item in openbao.jwt_roles) != 1:
+                raise ValueError("each identity credential duty requires exactly one OpenBao JWT role")
+        if any(len(credential_duties & set(item.kv_read_duties)) > 1 for item in openbao.jwt_roles):
+            raise ValueError("an OpenBao JWT role can read only one identity credential duty")
+
+    @staticmethod
+    def _identity_database_duties(database: DatabaseSettings) -> None:
+        """Require one runtime and one migration login with separate accounts in the identity namespace."""
+        accounts: set[str] = set()
+        for duty in ("keycloak_runtime", "keycloak_migrator"):
+            found = [item for item in database.workload_bindings if item.duty == duty]
+            if len(found) != 1 or found[0].namespace != KEYCLOAK_NAMESPACE:
+                raise ValueError("identity requires one runtime and one migration database binding in its namespace")
+            accounts.add(found[0].service_account)
+        if len(accounts) != 2:
+            raise ValueError("identity runtime and migration duties require separate service accounts")
 
     def _foundation_bindings(self, bindings: list[object]) -> None:
         """Validate complete bindings and exclude participant-controlled destinations."""

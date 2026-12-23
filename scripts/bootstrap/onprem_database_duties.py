@@ -29,6 +29,7 @@ DUTY_CATEGORY: dict[DatabaseDuty, str] = {
     "openfga_admin": "policy",
     "openfga_migrator": "migration",
     "keycloak_runtime": "identity",
+    "keycloak_migrator": "migration",
     "guacamole_admin": "identity",
     "application_migrator": "migration",
     "backup_recovery": "recovery",
@@ -55,6 +56,8 @@ _GROUP_ROLES = (
     "shifter_openfga_owner",
     "shifter_openfga_runtime",
     "shifter_openfga_admin",
+    "shifter_keycloak_owner",
+    "shifter_keycloak_runtime",
 )
 
 
@@ -141,6 +144,20 @@ def _revoke_direct_object_grants(settings: DatabaseSettings) -> list[str]:
     return statements
 
 
+def _identity_runtime_grants() -> list[str]:
+    """Grant the runtime group data access to present and future objects of the identity owner."""
+    owner = _quote_ident("shifter_keycloak_owner")
+    runtime = _quote_ident("shifter_keycloak_runtime")
+    defaults = f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public"
+    return [
+        f"GRANT USAGE ON SCHEMA public TO {runtime};",
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {runtime};",
+        f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {runtime};",
+        f"{defaults} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {runtime};",
+        f"{defaults} GRANT USAGE, SELECT ON SEQUENCES TO {runtime};",
+    ]
+
+
 def _append_database_ownership_statements(
     statements: list[str],
     settings: DatabaseSettings,
@@ -179,9 +196,12 @@ def _append_database_ownership_statements(
     statements.extend(
         [
             f"\\connect {settings.identity_database}",
+            f"ALTER DATABASE {identity_db} OWNER TO {_quote_ident('shifter_keycloak_owner')};",
+            f"ALTER SCHEMA public OWNER TO {_quote_ident('shifter_keycloak_owner')};",
             *common_revokes,
             f"REVOKE CONNECT, TEMPORARY ON DATABASE {identity_db} FROM PUBLIC;",
             *direct_revokes,
+            *_identity_runtime_grants(),
         ]
     )
     remote_db = _quote_ident(settings.remote_access_database)
@@ -205,6 +225,8 @@ _SINGLE_GROUP_GRANTS: dict[str, str] = {
     "application_migrator": "shifter_app_owner",
     "openfga_runtime": "shifter_openfga_runtime",
     "openfga_admin": "shifter_openfga_admin",
+    "keycloak_runtime": "shifter_keycloak_runtime",
+    "keycloak_migrator": "shifter_keycloak_owner",
 }
 
 
@@ -242,6 +264,9 @@ def _append_binding_statements(
     )
     if duty in _SINGLE_GROUP_GRANTS:
         statements.append(f"GRANT {_quote_ident(_SINGLE_GROUP_GRANTS[duty])} TO {role};")
+        if duty == "keycloak_migrator":
+            # The pinned server creates its schema objects as the owner, never as the login.
+            statements.append(f"ALTER ROLE {role} IN DATABASE {target_db} SET role = 'shifter_keycloak_owner';")
     elif duty == "openfga_migrator":
         statements.extend(
             [

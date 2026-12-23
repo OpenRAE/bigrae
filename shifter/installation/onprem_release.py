@@ -98,6 +98,12 @@ class MessagingArtifacts(_ContractModel):
     configuration: ArtifactPin
 
 
+class IdentityArtifacts(_ContractModel):
+    """Verified archive of the image that ``components.keycloak`` pins."""
+
+    keycloak_images: ArtifactPin
+
+
 class ApprovedGuestImage(_ContractModel):
     """One approved KVM guest image with pinned artifact and provenance digests."""
 
@@ -148,6 +154,7 @@ class OnpremReleaseManifest(_ContractModel):
     database: DatabaseArtifacts | None = None
     messaging: MessagingArtifacts | None = None
     range_hosts: RangeHostArtifacts | None = None
+    identity: IdentityArtifacts | None = None
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:

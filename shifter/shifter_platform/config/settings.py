@@ -158,7 +158,7 @@ INSTALLED_APPS = [
     "workspaces.apps.WorkspacesConfig",
 ]
 
-if AUTH_PROVIDER == "oidc":
+if AUTH_PROVIDER in {"oidc", "keycloak"}:
     INSTALLED_APPS.append("mozilla_django_oidc")
 
 MIDDLEWARE = [

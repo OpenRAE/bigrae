@@ -7,7 +7,7 @@ from typing import cast
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
 
-from config.identity_bootstrap import bootstrap_grants, ensure_bootstrap_grant
+from config.identity_bootstrap import bootstrap_grants, ensure_bootstrap_grant, require_administrator_assurance
 from config.identity_cutover import load_identity_bootstrap_facts
 from config.openfga_authorization import configured_authorization_provider
 from management.services import (
@@ -57,6 +57,7 @@ class Command(BaseCommand):
         principal_uuid = bootstrap_principal_uuid(facts.issuer, facts.subject)
         if principal_uuid is None:
             raise CommandError("bootstrap provider identity is unavailable")
+        assurance = require_administrator_assurance(principal_uuid)
         principal_subject = f"principal:{principal_uuid}"
         provider = configured_authorization_provider()
         _assert_provider_binding(state.plan_digest, provider)
@@ -85,6 +86,7 @@ class Command(BaseCommand):
                         ),
                         "plan_digest": state.plan_digest,
                         "state": "verified",
+                        **assurance,
                     },
                     context="identity_cutover",
                 ),

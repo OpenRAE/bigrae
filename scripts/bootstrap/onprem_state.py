@@ -170,8 +170,7 @@ def _rebind_foundation_predecessor(state: FoundationState, *, binding: str, allo
         state.value["binding"] not in allowed_predecessors
         or (
             state.stage not in ("ready", "database-ready")
-            and not state.stage.startswith("openbao-")
-            and not state.stage.startswith("range-")
+            and not state.stage.startswith(("openbao-", "range-", "identity-", "messaging-"))
             and state.stage != "transitioned-range-binding"
         )
         or state.value["contracts_sha256"] is None
@@ -515,10 +514,8 @@ def _transition_foundation_binding(state: FoundationState, new_binding: str) -> 
     """Authorize the narrow P02-to-P04 binding upgrade without discarding completed P02 contracts."""
     from onprem_contract_custody import ContractCustody
 
-    if (
-        state.stage != "ready"
-        and not state.stage.startswith("openbao-")
-        and state.stage != "transitioned-openbao-binding"
+    if state.stage not in ("ready", "database-ready", "transitioned-openbao-binding") and not state.stage.startswith(
+        ("openbao-", "identity-", "messaging-")
     ):
         raise DeploymentInputError("foundation bootstrap must reach ready before extending the journal binding")
     if state.value["contracts_sha256"] is None:
@@ -530,7 +527,12 @@ def _transition_foundation_binding(state: FoundationState, new_binding: str) -> 
 
 def canonical_config_binding(config: object) -> str:
     """Compute a stable SHA-256 binding that omits unset P12 fields for pre-P12 compatibility."""
-    raw = config.model_dump(mode="json")  # type: ignore[attr-defined]
+    return canonical_document_binding(config.model_dump(mode="json"))  # type: ignore[attr-defined]
+
+
+def canonical_document_binding(document: JsonObject) -> str:
+    """Compute the canonical binding of one dumped configuration document."""
+    raw = dict(document)
     settings = dict(raw.get("settings", {}))
     if settings.get("messaging") is None:
         settings.pop("messaging", None)
@@ -577,13 +579,12 @@ def _transition_range_binding(state: FoundationState, new_binding: str) -> None:
 
     if state.value["contracts_sha256"] is None:
         raise DeploymentInputError("foundation contracts are missing; refusing range binding transition")
-    allowed = (
-        state.stage == "ready"
-        or state.stage.startswith("openbao-")
-        or state.stage.startswith("range-")
-        or state.stage == "transitioned-openbao-binding"
-        or state.stage == "transitioned-range-binding"
-    )
+    allowed = state.stage in (
+        "ready",
+        "database-ready",
+        "transitioned-openbao-binding",
+        "transitioned-range-binding",
+    ) or state.stage.startswith(("openbao-", "range-", "identity-", "messaging-"))
     if not allowed:
         raise DeploymentInputError("foundation bootstrap must reach ready before range-host binding transition")
     custody = ContractCustody(state)

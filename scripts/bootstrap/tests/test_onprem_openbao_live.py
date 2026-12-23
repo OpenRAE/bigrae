@@ -9,7 +9,8 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from installation.settings_onprem import OnpremSettings
 
 from gcp_inputs import DeploymentInputError
+from onprem_keycloak import SecretStore, secret_location
 from onprem_openbao import (
     SHARE_FILENAME,
     _wait_for_active_leader,
@@ -206,6 +208,37 @@ class _LiveRaftCluster:
         self.procs.clear()
 
 
+def _verify_identity_credentials(store: SecretStore, login: Callable[[str], str]) -> None:
+    """Publish, resume, overlap, and retire client credentials that only their consumer can read."""
+    old, new = ({"client_id": f"gateway-{n}", "client_secret": f"synthetic-{n}"} for n in (1, 2))
+    assert store.publish("service-gateway", old, expected_version=0) == 1
+    # A lost response resumes the identical write; another value is refused.
+    assert store.publish("service-gateway", old, expected_version=0) == 1
+    with pytest.raises(DeploymentInputError):
+        store.publish("service-gateway", new, expected_version=0)
+    assert store.publish("service-gateway", new, expected_version=1) == 2
+    assert store.read("service-gateway", 1)["client_secret"] == "synthetic-1"
+    assert store.read("service-gateway", 2)["client_secret"] == "synthetic-2"
+    assert store.publish("browser", {"client_id": "browser-1", "client_secret": "synthetic"}, expected_version=0) == 1
+
+    def read(consumer: str, duty: str, version: int) -> str:
+        reader = replace(store, token=login(consumer))
+        kv_duty, name = secret_location(duty)
+        target = {"deployment_name": "synthetic", "duty": kv_duty, "name": name}
+        return reader.client.read_kv(reader.endpoint, reader.token, **target, version=version)[0]["client_id"]
+
+    assert read("identity-service-gateway", "service-gateway", 1) == "gateway-1"
+    assert read("identity-service-gateway", "service-gateway", 2) == "gateway-2"
+    assert read("identity-application", "browser", 1) == "browser-1"
+    for consumer, duty in (("identity-service-gateway", "browser"), ("identity-application", "service-gateway")):
+        with pytest.raises(DeploymentInputError):
+            read(consumer, duty, 1)
+    store.destroy("service-gateway", 1)
+    with pytest.raises(DeploymentInputError):
+        read("identity-service-gateway", "service-gateway", 1)
+    assert read("identity-service-gateway", "service-gateway", 2) == "gateway-2"
+
+
 def test_live_three_node_openbao_raft_sealed_recovery_jwt_denials_root_revocation_and_pki_overlap(
     tmp_path: Path,
 ) -> None:
@@ -222,6 +255,16 @@ def test_live_three_node_openbao_raft_sealed_recovery_jwt_denials_root_revocatio
             "kv_read_duties": ["rabbitmq"],
             "pki_issue_roles": [],
         }
+    )
+    raw_cfg["settings"]["openbao"]["jwt_roles"].extend(  # type: ignore[index]
+        {
+            "name": name,
+            "namespace": "shifter-platform",
+            "service_account": name,
+            "kv_read_duties": [name],
+            "pki_issue_roles": [],
+        }
+        for name in ("identity-application", "identity-service-gateway")
     )
     settings = OnpremSettings.model_validate(raw_cfg["settings"])
     assert settings.openbao is not None
@@ -343,6 +386,13 @@ def test_live_three_node_openbao_raft_sealed_recovery_jwt_denials_root_revocatio
             op_jwt = make_jwt("bigrae-openbao", "openbao-foundation-admin", settings.openbao.jwt_audience)
             op_token, _, _ = client.login_jwt(active, role=FOUNDATION_OPERATOR_ROLE, jwt=op_jwt)
             assert client.raft_voters(active, op_token) == ["openbao-0", "openbao-1", "openbao-2"]
+
+            _verify_identity_credentials(
+                SecretStore(client, active, op_token, "synthetic"),
+                lambda sa: client.login_jwt(
+                    active, role=sa, jwt=make_jwt("shifter-platform", sa, settings.openbao.jwt_audience)
+                )[0],
+            )
 
             # Verify live foundation-operator token cannot rewrite JWT verifier or mint a root JWT role (security-F1):
             for esc_path, esc_payload in (

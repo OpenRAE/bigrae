@@ -137,6 +137,27 @@ def _verify_chain(
         raise DeploymentInputError("database certificate chain failed CA verification") from None
 
 
+def verify_server_tls_material(*, ca_pem: str, cert_pem: str, key_pem: str, names: frozenset[str]) -> str:
+    """Verify one server chain, key, and exact DNS name set, and return the leaf serial."""
+    current = datetime.datetime.now(datetime.UTC)
+    roots = [cert for cert in _load_certs(ca_pem) if _is_valid_ca(cert, current)]
+    if not roots:
+        raise DeploymentInputError("the declared CA bundle contains no valid CA certificate")
+    leaf, *intermediates = _load_certs(cert_pem)
+    _verify_public_key_strength(leaf)
+    _verify_end_entity(leaf, expected_eku=ExtendedKeyUsageOID.SERVER_AUTH)
+    try:
+        san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        raise DeploymentInputError("the server certificate lacks SubjectAlternativeName") from None
+    if set(san.get_values_for_type(x509.DNSName)) != names:
+        raise DeploymentInputError("the server certificate does not name exactly the declared hosts")
+    for name in sorted(names):
+        _verify_chain(leaf, intermediates, roots, server_dns_name=name, now=current)
+    _verify_keypair_match(leaf, _load_private_key(key_pem))
+    return format(leaf.serial_number, "x")
+
+
 def verify_database_tls_material(
     *,
     ca_pem: str,

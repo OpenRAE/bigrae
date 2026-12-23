@@ -82,7 +82,7 @@ def _render_identity_platform_logout(request: HttpRequest) -> HttpResponse:
 
 def _login_response_for_provider(request: HttpRequest) -> HttpResponse:
     """Return the login response for the configured authentication provider."""
-    if settings.AUTH_PROVIDER == "oidc":
+    if settings.AUTH_PROVIDER in {"oidc", "keycloak"}:
         return HttpResponseRedirect(reverse("oidc_authentication_init"))
     if settings.AUTH_PROVIDER != "identity_platform":
         return HttpResponseForbidden("Unsupported auth provider")
@@ -183,8 +183,8 @@ def dashboard_router(request: HttpRequest) -> HttpResponse:
 def logout_view(request: HttpRequest) -> HttpResponse:
     """Log out the current user, routing to the correct logout mechanism.
 
-    OIDC users (authenticated via ShifterOIDCBackend) get their Django
-    session cleared and are redirected to Cognito's logout endpoint to
+    OIDC users (authenticated via ShifterOIDCBackend) or KeycloakBackend) get their
+    Django session cleared and are redirected to the provider logout endpoint to
     also clear the identity provider session.
 
     All other users (local CTF participants, dev-login) get a
@@ -213,7 +213,7 @@ def logout_view(request: HttpRequest) -> HttpResponse:
     )
 
     if is_oidc:
-        # Build the Cognito logout URL before clearing the session,
+        # Build the provider logout URL before clearing the session,
         # since provider_logout_url needs the request for the redirect URI.
         logout_url_method = getattr(settings, "OIDC_OP_LOGOUT_URL_METHOD", "")
         if logout_url_method:

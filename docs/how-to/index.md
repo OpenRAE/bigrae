@@ -29,6 +29,7 @@ Operators own these procedures:
 - [Install dedicated OpenBao and certificate services](install-onprem-openbao.md): experimental Raft, Shamir custody, JWT roles, and internal PKI.
 - [Install dedicated PostgreSQL services](install-onprem-database.md): experimental CloudNativePG cluster and separated database duties.
 - [Install dedicated RabbitMQ and Redis services](install-onprem-messaging.md): experimental quorum queues and authenticated TLS Redis.
+- [Install dedicated Keycloak identity](install-onprem-keycloak.md): experimental native login, service clients, first administrator, and client rotation.
 - [Bootstrap dedicated Proxmox range hosts](bootstrap-onprem-range-hosts.md): experimental host admission, encrypted ZFS mirrors, scoped API identities, and Simple-zone slots.
 - [Register GCP range projects](register-gcp-range-projects.md).
 - [Set up an NGFW demo](ngfw-demo.md).

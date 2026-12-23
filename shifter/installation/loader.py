@@ -279,18 +279,21 @@ def _validate_shared_settings_blocks(
     return normalized_settings
 
 
-def _onprem_storage_domain_issues(config: RootConfig, normalized_settings: dict[str, Any]) -> list[ConfigIssue]:
-    """Reject an on-prem RGW hostname that collides with the primary deployment domain."""
-    storage = normalized_settings.get("storage")
-    if (
-        config.backend == "onprem"
-        and isinstance(storage, dict)
-        and storage.get("rgw_hostname") == config.deployment.domain
+def _onprem_hostname_issues(config: RootConfig, normalized_settings: dict[str, Any]) -> list[ConfigIssue]:
+    """Reject an on-prem service hostname that collides with the primary deployment domain."""
+    if config.backend != "onprem":
+        return []
+    issues = []
+    for section, field, title in (
+        ("storage", "rgw_hostname", "RGW endpoint"),
+        ("identity", "public_hostname", "Keycloak"),
     ):
-        return [
-            ConfigIssue("settings.storage.rgw_hostname", "RGW endpoint hostname must differ from deployment.domain")
-        ]
-    return []
+        value = normalized_settings.get(section)
+        if isinstance(value, dict) and value.get(field) == config.deployment.domain:
+            issues.append(
+                ConfigIssue(f"settings.{section}.{field}", f"{title} hostname must differ from deployment.domain")
+            )
+    return issues
 
 
 def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
@@ -334,7 +337,7 @@ def validate_root_config_data(data: dict[str, Any]) -> RootConfig:
             normalized_settings[shared_key] = config.settings[shared_key]
     normalized_settings = _validate_shared_settings_blocks(normalized_settings, bundle, config.secrets)
     secret_issues = [
-        *_onprem_storage_domain_issues(config, normalized_settings),
+        *_onprem_hostname_issues(config, normalized_settings),
         *bundle.secret_reference_issues(config.secrets),
     ]
     if secret_issues:

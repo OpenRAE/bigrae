@@ -1,7 +1,8 @@
 """Native service proof verification at the composition boundary.
 
 GCP admits Google service ID tokens. AWS admits STS outbound web identity
-tokens. ``CLOUD_PROVIDER`` selects exactly one provider; both admit only an
+tokens. The dedicated backend admits Keycloak service account tokens.
+Deployment configuration selects exactly one provider; each admits only an
 explicit ``ServiceCredentialAdmission`` for the exact issuer and subject.
 """
 
@@ -9,6 +10,13 @@ from functools import partial
 
 from django.conf import settings
 
+from config.keycloak_verification import (
+    KeycloakUnavailable,
+    keycloak_selected,
+    realm_settings,
+    valid_subject,
+    verify_service_token,
+)
 from management.services import resolve_service_credential
 from shared.aws_web_identity import valid_account, valid_issuer, valid_role_arn, verify_aws_web_identity_token
 from shared.cloud.google_identity import verify_google_id_token
@@ -40,8 +48,20 @@ def _aws_account() -> str:
     return str(getattr(settings, "AWS_ACCOUNT_ID", "") or "")
 
 
+def _keycloak_profile() -> ServiceProofProfile:
+    """Return the dedicated realm's profile, or an empty one for a mixed selection."""
+    try:
+        realm = realm_settings()
+    except KeycloakUnavailable:
+        # A mixed selection closes admission; no cloud profile replaces it.
+        return ServiceProofProfile(issuer="", audience="", subject_valid=valid_subject)
+    return ServiceProofProfile(issuer=realm.issuer, audience=realm.service_audience, subject_valid=valid_subject)
+
+
 def service_proof_profile() -> ServiceProofProfile:
     """Return the selected provider's issuer, audience and subject grammar."""
+    if keycloak_selected():
+        return _keycloak_profile()
     if _aws_selected():
         account = _aws_account()
         issuer = str(getattr(settings, "AWS_SERVICE_TOKEN_ISSUER", "") or "")
@@ -75,6 +95,11 @@ def _verify_aws(raw_token: str) -> CredentialContext:
 
 def verify_service_credential(raw_token: str) -> CredentialContext:
     """Require exact native proof, configured audience and explicit SQL admission."""
+    if keycloak_selected():
+        realm = realm_settings()
+        return resolve_service_credential(
+            issuer=realm.issuer, subject=verify_service_token(raw_token), audience=realm.service_audience
+        )
     if _aws_selected():
         return _verify_aws(raw_token)
     audience = getattr(settings, "GCP_SERVICE_TOKEN_AUDIENCE", "")

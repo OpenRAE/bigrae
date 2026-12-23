@@ -39,7 +39,7 @@ from urllib import request as urllib_request  # noqa: E402
 # fmt: off
 _RELEASE_GATED_COMMANDS = frozenset({
     "gcp-deploy", "gcp-destroy", "gcp-install", "onprem-bootstrap",
-    "onprem-database", "onprem-messaging", "onprem-openbao", "onprem-range", "onprem-storage",
+    "onprem-database", "onprem-keycloak", "onprem-messaging", "onprem-openbao", "onprem-range", "onprem-storage",
 })
 # fmt: on
 _PREIMPORT_CACHE_DIRS = frozenset({".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis"})
