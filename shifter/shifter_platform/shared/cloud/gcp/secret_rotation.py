@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
+
+from google.api_core import exceptions as api_exceptions
+from google.cloud import pubsub_v1, secretmanager
 
 from shared.cloud.secret_rotation import (
     RotationObservation,
@@ -58,20 +61,26 @@ _MIN_SCHEDULE_LEAD_TIME = timedelta(minutes=5)
 
 
 def _gcp_uncertain_exceptions() -> tuple[type[Exception], ...]:
-    """Import retryable/ambiguous Google API exception classes lazily."""
-    from google.api_core import exceptions as api_exceptions  # noqa: PLC0415
-
+    """Return retryable/ambiguous Google API exception classes."""
     names = ("DeadlineExceeded", "ServiceUnavailable", "InternalServerError", "ResourceExhausted", "Aborted")
     return tuple(getattr(api_exceptions, name) for name in names if hasattr(api_exceptions, name))
+
+
+class _SecretPayload(Protocol):
+    data: bytes
+
+
+class _AccessSecretResponse(Protocol):
+    payload: _SecretPayload
 
 
 class _SecretManagerClient(Protocol):
     """Minimal Secret Manager client surface used by ``GcpSecretRotationAdapter``."""
 
     def get_secret(self, *, request: dict[str, object]) -> object: ...
-    def list_secret_versions(self, *, request: dict[str, object]) -> object: ...
+    def list_secret_versions(self, *, request: dict[str, object]) -> Iterable[object]: ...
     def update_secret(self, *, request: dict[str, object]) -> object: ...
-    def access_secret_version(self, *, request: dict[str, object]) -> object: ...
+    def access_secret_version(self, *, request: dict[str, object]) -> _AccessSecretResponse: ...
     def add_secret_version(self, *, request: dict[str, object]) -> object: ...
 
 
@@ -194,15 +203,11 @@ class GcpSecretRotationAdapter:
 
     def _sm(self) -> _SecretManagerClient:
         if self._client is None:
-            from google.cloud import secretmanager  # noqa: PLC0415
-
             self._client = secretmanager.SecretManagerServiceClient()
         return self._client
 
     def _subscriber(self) -> _PubSubSubscriberClient:
         if self._subscriber_client is None:
-            from google.cloud import pubsub_v1  # noqa: PLC0415
-
             self._subscriber_client = pubsub_v1.SubscriberClient()
         return self._subscriber_client
 

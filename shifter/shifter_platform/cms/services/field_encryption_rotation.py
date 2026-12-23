@@ -66,9 +66,9 @@ _EXPLICIT_MUTABLE_JSON_FIELDS: frozenset[tuple[str, str]] = frozenset(
 )
 
 
-def _encrypted_fields_by_model() -> list[tuple[type, tuple[models.Field, ...]]]:
+def _encrypted_fields_by_model() -> list[tuple[type[models.Model], tuple[models.Field, ...]]]:
     """Discover explicitly owned mutable encrypted fields, excluding immutable records."""
-    discovered: list[tuple[type, tuple[models.Field, ...]]] = []
+    discovered: list[tuple[type[models.Model], tuple[models.Field, ...]]] = []
     for model in apps.get_models():
         label = model._meta.label_lower
         if label in _IMMUTABLE_MODEL_LABELS:
@@ -138,16 +138,17 @@ def _build_cas_clauses(
     fields: tuple[models.Field, ...],
     raw_values: tuple[object, ...],
     quote: object,
-) -> tuple[list[str], list[str], list[object], list[object], int]:
+) -> tuple[list[str], list[str], list[str], list[str], int]:
     """Build SET/WHERE compare-and-swap clauses for one row's encrypted columns."""
     set_clauses: list[str] = []
     where_clauses: list[str] = []
-    set_params: list[object] = []
-    where_params: list[object] = []
+    set_params: list[str] = []
+    where_params: list[str] = []
     rotated_values = 0
     for field, value in zip(fields, raw_values, strict=True):
+        col_name = field.column or field.attname
         if isinstance(field, EncryptedStringField) and isinstance(value, str) and encrypted_value_needs_rotation(value):
-            col = quote(field.column)  # type: ignore[operator]
+            col = quote(col_name)  # type: ignore[operator]
             set_clauses.append(f"{col} = %s")
             set_params.append(rotate_encrypted_value(value))
             where_clauses.append(f"{col} = %s")
@@ -158,7 +159,7 @@ def _build_cas_clauses(
             if isinstance(parsed, (dict, list)):
                 new_data, count = _rotate_any_encrypted_leaves(parsed)
                 if count > 0:
-                    col = quote(field.column)  # type: ignore[operator]
+                    col = quote(col_name)  # type: ignore[operator]
                     set_clauses.append(f"{col} = %s")
                     set_params.append(json.dumps(new_data))
                     where_clauses.append(f"{col} = %s")
@@ -168,22 +169,28 @@ def _build_cas_clauses(
 
 
 def _rotate_row_cas(
-    model: type,
+    model: type[models.Model],
     pk: object,
     fields: tuple[models.Field, ...],
 ) -> tuple[int, bool]:
     """Re-encrypt raw stored ciphertexts for one row with FOR UPDATE + compare-and-swap."""
+    pk_field = model._meta.pk
+    if pk_field is None:
+        return 0, False
     quote = connection.ops.quote_name
     table = quote(model._meta.db_table)
-    pk_col = quote(model._meta.pk.column)
-    db_pk = model._meta.pk.get_db_prep_value(pk, connection=connection)
-    col_sql = ", ".join(quote(field.column) for field in fields)
+    pk_col = quote(pk_field.column or pk_field.attname)
+    db_pk = pk_field.get_db_prep_value(pk, connection=connection)
+    col_sql = ", ".join(quote(field.column or field.attname) for field in fields)
     lock_suffix = " FOR UPDATE" if connection.features.has_select_for_update else ""
 
     result: tuple[int, bool] = (0, True)
     for _ in range(_MAX_CAS_RETRIES):
         with connection.cursor() as cursor:
-            cursor.execute(f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s{lock_suffix}", [db_pk])
+            cursor.execute(
+                f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s{lock_suffix}",  # nosec B608
+                [db_pk],
+            )
             raw_values = cursor.fetchone()
         if raw_values is None:
             result = (0, False)
@@ -197,7 +204,7 @@ def _rotate_row_cas(
         where_clauses = [f"{pk_col} = %s", *extra_where]
         with connection.cursor() as cursor:
             cursor.execute(
-                f"UPDATE {table} SET {', '.join(set_clauses)} WHERE {' AND '.join(where_clauses)}",
+                f"UPDATE {table} SET {', '.join(set_clauses)} WHERE {' AND '.join(where_clauses)}",  # nosec B608
                 [*set_params, db_pk, *extra_params],
             )
             if cursor.rowcount == 1:
@@ -225,11 +232,14 @@ def count_values_needing_rotation(*, batch_size: int = DEFAULT_BATCH_SIZE) -> in
     remaining = 0
     quote = connection.ops.quote_name
     for model, fields in _encrypted_fields_by_model():
+        pk_field = model._meta.pk
+        if pk_field is None:
+            continue
         table = quote(model._meta.db_table)
-        pk_col = quote(model._meta.pk.column)
-        col_sql = ", ".join(quote(field.column) for field in fields)
+        pk_col = quote(pk_field.column or pk_field.attname)
+        col_sql = ", ".join(quote(field.column or field.attname) for field in fields)
         last_pk = None
-        pk_name = model._meta.pk.attname
+        pk_name = pk_field.attname
         while True:
             qs = model._default_manager.order_by(pk_name)
             if last_pk is not None:
@@ -238,9 +248,12 @@ def count_values_needing_rotation(*, batch_size: int = DEFAULT_BATCH_SIZE) -> in
             if not batch_pks:
                 break
             for pk in batch_pks:
-                db_pk = model._meta.pk.get_db_prep_value(pk, connection=connection)
+                db_pk = pk_field.get_db_prep_value(pk, connection=connection)
                 with connection.cursor() as cursor:
-                    cursor.execute(f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s", [db_pk])
+                    cursor.execute(
+                        f"SELECT {col_sql} FROM {table} WHERE {pk_col} = %s",  # nosec B608
+                        [db_pk],
+                    )
                     raw_values = cursor.fetchone()
                 if raw_values is not None:
                     remaining += _count_row_needing_rotation(fields, raw_values)
@@ -262,8 +275,11 @@ def rotate_encrypted_model_fields(*, batch_size: int = DEFAULT_BATCH_SIZE) -> Fi
     rotated_values = 0
     cas_conflicts = 0
     for model, fields in _encrypted_fields_by_model():
+        pk_field = model._meta.pk
+        if pk_field is None:
+            continue
         last_pk = None
-        pk_name = model._meta.pk.attname
+        pk_name = pk_field.attname
         while True:
             qs = model._default_manager.order_by(pk_name)
             if last_pk is not None:

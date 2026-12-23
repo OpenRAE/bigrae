@@ -11,9 +11,9 @@ from botocore.exceptions import ClientError
 from django.test import override_settings
 
 from shared.cloud import get_secret_rotation_adapter
+from shared.cloud.aws.secret_rotation import AwsSecretRotationAdapter
 from shared.cloud.exceptions import CloudProviderNotImplementedError
 from shared.cloud.secret_rotation import (
-    AwsSecretRotationAdapter,
     RotationOutcomeUncertainError,
     SecretRotationAdapterError,
 )

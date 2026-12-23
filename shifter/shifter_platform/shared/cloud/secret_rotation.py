@@ -2,22 +2,17 @@
 
 Concrete provider adapters live symmetrically in
 :mod:`shared.cloud.aws.secret_rotation` and
-:mod:`shared.cloud.gcp.secret_rotation` (ADR-005-R1). ``AwsSecretRotationAdapter``
-is re-exported lazily here for compatibility without loading ``boto3``.
+:mod:`shared.cloud.gcp.secret_rotation` (ADR-005-R1).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from shared.contracts.secret_rotation import RotationInterval, SecretRotationTarget, TargetCapability
 
-if TYPE_CHECKING:
-    from shared.cloud.aws.secret_rotation import AwsSecretRotationAdapter as AwsSecretRotationAdapter
-
 __all__ = [
-    "AwsSecretRotationAdapter",
     "RotationObservation",
     "RotationOutcomeUncertainError",
     "SecretRotationAdapter",
@@ -77,11 +72,3 @@ class SecretRotationAdapter(Protocol):
 
     def rotate_now(self, target: SecretRotationTarget, interval: RotationInterval) -> RotationObservation:
         """Start an immediate rotation while preserving the configured schedule."""
-
-
-def __getattr__(name: str) -> type[AwsSecretRotationAdapter]:
-    if name == "AwsSecretRotationAdapter":
-        from shared.cloud.aws.secret_rotation import AwsSecretRotationAdapter  # noqa: PLC0415
-
-        return AwsSecretRotationAdapter
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -21,6 +21,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from cms.models.secret_rotation import SecretRotationPolicyState
+from cms.services.field_encryption_rotation import (
+    count_values_needing_rotation,
+    rotate_encrypted_model_fields,
+)
 from engine.services import (
     has_legacy_non_raes_aws_ranges,
     queue_ready_range_credential_rotations,
@@ -628,14 +632,23 @@ def _reserve_scheduled_target(
         return row.pk, effective, False
 
 
+def _as_rotation_target(value: object) -> SecretRotationTarget | None:
+    """Narrow an untrusted notification target value to a known ``SecretRotationTarget``."""
+    for candidate in SECRET_ROTATION_TARGETS:
+        if value == candidate:
+            return candidate
+    return None
+
+
 def _handle_one_scheduled_notification(
     client: SecretRotationAdapter,
     raw_item: tuple[object, ...],
     provider: str | None,
 ) -> tuple[str | None, int]:
     """Process one pulled notification, returning ``(ack_id_or_none, action_count)``."""
-    ack_id, message_id, target = raw_item if len(raw_item) == 3 else (raw_item[0], raw_item[0], raw_item[1])
+    ack_id, message_id, raw_target = raw_item if len(raw_item) == 3 else (raw_item[0], raw_item[0], raw_item[1])
     ack_str = str(ack_id)
+    target = _as_rotation_target(raw_target)
     if target is None or _capability_for(client, target).status != "supported":
         return ack_str, 0
     try:
@@ -684,32 +697,26 @@ def _process_scheduled_notifications(client: SecretRotationAdapter) -> int:
 def _retire_adopted_overlap_keys(client: SecretRotationAdapter, target: SecretRotationTarget) -> int:
     """Idempotently retire superseded overlap keys under a row lock after adoption (core-F9, security-F2)."""
     retire = getattr(client, "retire_superseded_keys", None)
-    ready = False
-    if callable(retire) and target in {"django", "field-encryption", "openfga-preshared"}:
-        with transaction.atomic():
-            row = SecretRotationPolicyState.objects.select_for_update().filter(target=target).first()
-            ready = bool(
-                row is not None
-                and row.last_rotation_status == "succeeded"
-                and row.last_rotated_at is not None
-                and not row.pending_operation
-                and timezone.now() - row.last_rotated_at >= _CONSUMER_ADOPTION_WINDOW
-            )
-    if not ready:
+    if not callable(retire) or target not in {"django", "field-encryption", "openfga-preshared"}:
         return 0
-    if target == "field-encryption":
-        from cms.services.field_encryption_rotation import (  # noqa: PLC0415
-            count_values_needing_rotation,
-            rotate_encrypted_model_fields,
+    with transaction.atomic():
+        row = SecretRotationPolicyState.objects.select_for_update().filter(target=target).first()
+        ready = bool(
+            row is not None
+            and row.last_rotation_status == "succeeded"
+            and row.last_rotated_at is not None
+            and not row.pending_operation
+            and timezone.now() - row.last_rotated_at >= _CONSUMER_ADOPTION_WINDOW
         )
-
+    if ready and target == "field-encryption":
         rotate_encrypted_model_fields()
-        if count_values_needing_rotation() > 0:
-            return 0
-    try:
-        retired = retire(target)
-    except SecretRotationAdapterError:
-        retired = None
+        ready = count_values_needing_rotation() == 0
+    retired: object = None
+    if ready:
+        try:
+            retired = retire(target)
+        except SecretRotationAdapterError:
+            retired = None
     return 1 if retired is not None else 0
 
 

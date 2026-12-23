@@ -1,13 +1,15 @@
 """AWS Secrets Manager implementation of :class:`SecretRotationAdapter` (#3032, #3066).
 
 Symmetric counterpart to :mod:`shared.cloud.gcp.secret_rotation` (ADR-005-R1).
-Imports ``boto3`` and ``botocore`` lazily so non-AWS runtimes never load AWS SDKs.
 """
 
 from __future__ import annotations
 
 import os
 from typing import TYPE_CHECKING
+
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 
 from shared.cloud.secret_rotation import (
     RotationObservation,
@@ -24,7 +26,6 @@ from shared.contracts.secret_rotation import (
 
 if TYPE_CHECKING:
     from botocore.client import BaseClient
-    from botocore.exceptions import ClientError
 
 _TARGET_ENV_BINDINGS: dict[SecretRotationTarget, tuple[str, str]] = {
     "database": ("DB_MASTER_SECRET_ARN", ""),
@@ -49,13 +50,6 @@ def _is_ambiguous_client_error(exc: ClientError) -> bool:
     """Return True when a provider error code leaves mutation outcome uncertain."""
     code = str((exc.response.get("Error") or {}).get("Code") or "")
     return code in _AMBIGUOUS_CLIENT_ERROR_CODES
-
-
-def _aws_exceptions() -> tuple[type[Exception], type[Exception]]:
-    """Import botocore exception types lazily for AWS-only paths."""
-    from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
-
-    return ClientError, BotoCoreError
 
 
 def _binding_for(target: SecretRotationTarget) -> tuple[str, str]:
@@ -95,8 +89,6 @@ class AwsSecretRotationAdapter:
 
     def _sm(self) -> BaseClient:
         if self._client is None:
-            import boto3  # noqa: PLC0415
-
             region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
             self._client = (
                 boto3.client("secretsmanager", region_name=region) if region else boto3.client("secretsmanager")
@@ -105,8 +97,6 @@ class AwsSecretRotationAdapter:
 
     def _rds(self) -> BaseClient:
         if self._rds_client is None:
-            import boto3  # noqa: PLC0415
-
             region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
             self._rds_client = boto3.client("rds", region_name=region) if region else boto3.client("rds")
         return self._rds_client
@@ -155,10 +145,9 @@ class AwsSecretRotationAdapter:
     def observe(self, target: SecretRotationTarget) -> RotationObservation:
         """Read current AWS rotation state and version stages for one target."""
         secret_arn, _ = _binding_for(target)
-        client_error, botocore_error = _aws_exceptions()
         try:
             return self._observe(target, secret_arn)
-        except (client_error, botocore_error):
+        except (ClientError, BotoCoreError):
             raise SecretRotationAdapterError(
                 "rotation_provider_error",
                 "Could not read the secret rotation state.",
@@ -168,7 +157,6 @@ class AwsSecretRotationAdapter:
         """Apply and verify the requested rotation interval in Secrets Manager."""
         secret_arn, lambda_arn = _binding_for(target)
         sm = self._sm()
-        client_error, botocore_error = _aws_exceptions()
         try:
             if interval == NEVER:
                 sm.cancel_rotate_secret(SecretId=secret_arn)
@@ -181,11 +169,11 @@ class AwsSecretRotationAdapter:
                 if lambda_arn:
                     request["RotationLambdaARN"] = lambda_arn
                 sm.rotate_secret(**request)
-        except botocore_error:
+        except BotoCoreError:
             raise RotationOutcomeUncertainError(
                 "Schedule change request timed out; verify provider state before retrying."
             ) from None
-        except client_error as exc:
+        except ClientError as exc:
             if _is_ambiguous_client_error(exc):
                 raise RotationOutcomeUncertainError(
                     "Schedule change outcome is uncertain; verify provider state before retrying."
@@ -196,7 +184,7 @@ class AwsSecretRotationAdapter:
             ) from None
         try:
             obs = self._observe(target, secret_arn)
-        except (client_error, botocore_error):
+        except (ClientError, BotoCoreError):
             raise RotationOutcomeUncertainError(
                 "Schedule change was submitted, but observing the updated schedule failed."
             ) from None
@@ -229,11 +217,10 @@ class AwsSecretRotationAdapter:
     ) -> RotationObservation:
         if obs.pending_version_id:
             return obs
-        client_error, botocore_error = _aws_exceptions()
         try:
             sm.cancel_rotate_secret(SecretId=secret_arn)
             obs = self._observe(target, secret_arn, requested_version_id=obs.requested_version_id)
-        except (client_error, botocore_error):
+        except (ClientError, BotoCoreError):
             raise SecretRotationAdapterError(
                 "schedule_not_preserved",
                 "Immediate rotation re-enabled automatic rotation and restoring 'never' failed.",
@@ -270,7 +257,6 @@ class AwsSecretRotationAdapter:
         """Start an immediate rotation while preserving the configured schedule."""
         secret_arn, lambda_arn = _binding_for(target)
         sm = self._sm()
-        client_error, botocore_error = _aws_exceptions()
         try:
             before_current_version = ""
             if target == "database":
@@ -279,11 +265,11 @@ class AwsSecretRotationAdapter:
             result = sm.rotate_secret(**self._build_rotate_request(secret_arn, lambda_arn, interval)) or {}
         except SecretRotationAdapterError:
             raise
-        except botocore_error:
+        except BotoCoreError:
             raise RotationOutcomeUncertainError(
                 "Immediate rotation request timed out; verify provider state before retrying."
             ) from None
-        except client_error as exc:
+        except ClientError as exc:
             if _is_ambiguous_client_error(exc):
                 raise RotationOutcomeUncertainError(
                     "Immediate rotation outcome is uncertain; verify provider state before retrying."
@@ -295,7 +281,7 @@ class AwsSecretRotationAdapter:
         requested_version = str(result.get("VersionId") or "")
         try:
             obs = self._observe(target, secret_arn, requested_version_id=requested_version)
-        except (client_error, botocore_error):
+        except (ClientError, BotoCoreError):
             raise RotationOutcomeUncertainError(
                 "Immediate rotation was submitted, but observing the secret state failed.",
                 requested_version_id=requested_version,
