@@ -658,6 +658,56 @@
       "source_file": "config/_credential_settings.py"
     },
     {
+      "default": "'300'",
+      "name": "KEYCLOAK_ACCESS_TOKEN_SECONDS",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_CA_FILE",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_CLIENT_ID",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_CLIENT_SECRET",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_INTERNAL_URL",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_ISSUER",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_PORTAL_URL",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_SERVICE_AUDIENCE",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_STATUS_CLIENT_ID",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
+      "default": "''",
+      "name": "KEYCLOAK_STATUS_CLIENT_SECRET",
+      "source_file": "config/_keycloak_settings.py"
+    },
+    {
       "default": "''",
       "name": "LOCAL_PROVISIONER",
       "source_file": "config/_cloud.py"

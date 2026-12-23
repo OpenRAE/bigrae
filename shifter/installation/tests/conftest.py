@@ -103,3 +103,136 @@ def write_config(tmp_path: Path) -> Callable[..., Path]:
         return path
 
     return _write
+
+
+@pytest.fixture
+def database_config(examples_dir):
+    value = yaml.safe_load((examples_dir / "onprem.yaml").read_text())
+    for index, host in enumerate(value["settings"]["inventory"]["platform_hosts"]):
+        host.update(platform_address=f"192.0.2.{18 + index}", platform_interface="enp2s0")
+    value["settings"]["foundation"] = {
+        "operator_user": "installer",
+        "operator_cidrs": ["192.0.2.0/28"],
+        "dns_servers": ["192.0.2.6"],
+        "time_servers": ["192.0.2.7"],
+        "mtu": 1500,
+    }
+    value["settings"]["storage"] = {
+        "rgw_hostname": "objects.example.invalid",
+        "rgw_tls_cert_ref": "file:trust/rgw-cert.pem",
+        "rgw_tls_key_ref": "file:trust/rgw-key.pem",
+        "block_pool_quota_gib": 256,
+        "object_pool_quota_gib": 128,
+        "nearfull_percent": 80,
+        "backfillfull_percent": 85,
+        "full_percent": 90,
+        "buckets": [
+            {"duty": "database-backups", "name": "synthetic-db-backups", "max_size_gib": 64, "max_objects": 50000},
+        ],
+    }
+    value["settings"]["openbao"] = {
+        "data_size_gib": 8,
+        "audit_size_gib": 4,
+        "jwt_audience": "openbao.bigrae.internal",
+        "token_ttl_seconds": 300,
+        "token_max_ttl_seconds": 1800,
+        "kv_max_versions": 4,
+        "pki": {
+            "intermediate_common_name": "Synthetic Intermediate CA",
+            "intermediate_ttl_hours": 8760,
+            "leaf_ttl_hours": 168,
+            "leaf_max_ttl_hours": 720,
+            "renew_before_hours": 48,
+            "overlap_hours": 24,
+            "roles": [
+                {
+                    "name": "postgres-server",
+                    "allowed_dns_names": [
+                        "bigrae-postgres-rw.bigrae-database.svc",
+                        "bigrae-postgres-rw.bigrae-database.svc.cluster.local",
+                        "bigrae-postgres-ro.bigrae-database.svc",
+                        "bigrae-postgres-ro.bigrae-database.svc.cluster.local",
+                    ],
+                    "server_flag": True,
+                    "client_flag": False,
+                },
+                {
+                    "name": "postgres-replication",
+                    "allowed_dns_names": ["streaming-replica.bigrae-database.svc"],
+                    "server_flag": False,
+                    "client_flag": True,
+                },
+            ],
+        },
+        "jwt_roles": [
+            {
+                "name": "portal-secrets",
+                "namespace": "bigrae-app",
+                "service_account": "portal",
+                "kv_read_duties": ["database"],
+                "pki_issue_roles": [],
+            }
+        ],
+    }
+    value["settings"]["database"] = {
+        "storage_size_gib": 40,
+        "wal_size_gib": 10,
+        "instances": 3,
+        "synchronous_min": 1,
+        "synchronous_max": 2,
+        "max_connections": 200,
+        "backup_bucket": "synthetic-db-backups",
+        "backup_prefix": "postgres/v1",
+        "backup_retention_days": 30,
+        "application_database": "bigrae",
+        "policy_database": "openfga",
+        "identity_database": "keycloak",
+        "remote_access_database": "guacamole",
+        "server_pki_role": "postgres-server",
+        "client_pki_role": "postgres-replication",
+        "workload_bindings": [
+            {
+                "duty": "portal_runtime",
+                "login": "portal_app_login",
+                "database": "bigrae",
+                "namespace": "bigrae-app",
+                "service_account": "portal",
+            },
+            {
+                "duty": "provisioner_lambda",
+                "login": "provisioner_app_login",
+                "database": "bigrae",
+                "namespace": "bigrae-jobs",
+                "service_account": "provisioner",
+            },
+            {
+                "duty": "application_migrator",
+                "login": "bigrae_migrator_login",
+                "database": "bigrae",
+                "namespace": "bigrae-app",
+                "service_account": "migrator",
+            },
+            {
+                "duty": "openfga_runtime",
+                "login": "openfga_rt_login",
+                "database": "openfga",
+                "namespace": "bigrae-policy",
+                "service_account": "openfga-runtime",
+            },
+            {
+                "duty": "keycloak_runtime",
+                "login": "keycloak_rt_login",
+                "database": "keycloak",
+                "namespace": "bigrae-identity",
+                "service_account": "keycloak",
+            },
+            {
+                "duty": "backup_recovery",
+                "login": "backup_agent_login",
+                "database": "bigrae",
+                "namespace": "bigrae-backup",
+                "service_account": "backup-agent",
+            },
+        ],
+    }
+    return value

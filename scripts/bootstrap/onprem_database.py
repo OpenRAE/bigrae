@@ -57,6 +57,7 @@ from onprem_database_tls import (
 from onprem_state import (
     FoundationState,
     OpenbaoCustodyState,
+    canonical_config_binding,
     foundation_state,
     read_private_bytes,
     write_private_bytes,
@@ -285,6 +286,10 @@ def _database_settings_and_bindings(
     for digest in release_digests:
         include_exact = previous_release_digest is not None and digest == previous_release_digest
         predecessors.extend(_release_predecessor_bindings(full_dump, digest, include_exact=include_exact))
+    # A later OpenBao run records the canonical form of this same configuration.
+    canonical = canonical_config_binding(config)
+    if canonical != binding:
+        predecessors.append(canonical)
     return config, settings, binding, frozenset(predecessors)
 
 
@@ -335,9 +340,11 @@ def _import_database_images(
     settings: OnpremSettings,
     image_archive: Path,
     expected_digest: str,
+    *,
+    stage: str = "database",
 ) -> None:
-    """Upload, digest-verify without symlinks, and import database images on every platform host."""
-    remote_archive = "/var/lib/rancher/rke2/agent/images/database-release.tar.zst"
+    """Upload, digest-verify without symlinks, and import one stage's images on every platform host."""
+    remote_archive = f"/var/lib/rancher/rke2/agent/images/{stage}-release.tar.zst"
     expected_hex = expected_digest.removeprefix("sha256:")
     verify_py = (
         "import hashlib, os, stat, sys; "
@@ -356,7 +363,7 @@ def _import_database_images(
             sensitive=True,
             timeout=30,
         ).stdout.strip()
-        staged_file = f"{stage_dir}/database-images.tar.zst"
+        staged_file = f"{stage_dir}/{stage}-images.tar.zst"
         try:
             target.runner.run(
                 ["scp", "-F", str(target.config), str(image_archive), f"{target.host}:{staged_file}"],

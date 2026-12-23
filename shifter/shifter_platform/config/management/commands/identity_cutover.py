@@ -13,7 +13,7 @@ from django.db import transaction
 from cms.services import (
     apply_identity_cutover_resources as apply_cms_cutover_resources,
 )
-from config.identity_bootstrap import verify_bootstrap_grants
+from config.identity_bootstrap import require_administrator_assurance, verify_bootstrap_grants
 from config.identity_cutover import (
     IdentityCutoverFacts,
     build_identity_cutover_plan,
@@ -123,12 +123,14 @@ class Command(BaseCommand):
     @staticmethod
     def _verify(plan: dict[str, object]) -> dict[str, object]:
         """Read every durable relationship from the pinned provider before activation."""
-        provider = configured_authorization_provider()
         state = get_identity_cutover_state()
         if state is None:
             raise CommandError("cutover has not been applied")
         if state.plan_digest != plan["plan_digest"] or state.state not in {"policy_pending", "activated"}:
             raise CommandError("cutover state is not verifiable")
+        if state.bootstrap_principal_uuid is not None:
+            require_administrator_assurance(state.bootstrap_principal_uuid)
+        provider = configured_authorization_provider()
         state = _bind_provider(state.plan_digest, provider)
         _verify_relationships(provider, state)
         confirm_identity_cutover_publication(provider.store_id, provider.model_id)

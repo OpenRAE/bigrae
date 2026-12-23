@@ -15,6 +15,7 @@ The local contribution route does not require a cloud deployment.
 - [Dedicated Ceph storage](onprem-storage.md): experimental Rook/Ceph block and RGW object storage inputs and checks
 - [Dedicated OpenBao and certificate services](onprem-openbao-services.md): experimental OpenBao Raft, JWT, PKI, and rotation contracts
 - [Dedicated PostgreSQL services](onprem-database.md): experimental CloudNativePG cluster, duty separation, and admission policies
+- [Dedicated Keycloak identity](onprem-keycloak.md): experimental identity settings, protocol checks, limits, and native evidence
 - [Dedicated Ceph RGW storage adapters](onprem-rgw.md): shared Django-free RGW `ObjectStorage` adapter reference and limits
 - [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md): experimental range-host contract, custody metadata, API confinement, and CLI reference
 - [Test commands](../../dev/testing.md)

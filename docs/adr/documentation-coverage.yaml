@@ -440,6 +440,22 @@
       ]
     },
     {
+      "id": "dedicated-keycloak-identity",
+      "title": "Dedicated Keycloak identity",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-keycloak.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-keycloak.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_keycloak*.py",
+        "shifter/shifter_platform/config/keycloak*.py",
+        "shifter/shifter_platform/config/_keycloak_settings.py"
+      ]
+    },
+    {
       "id": "dedicated-range-host-bootstrap",
       "title": "Dedicated Proxmox range-host bootstrap",
       "requirement": "GEN-002",

@@ -32,6 +32,7 @@ Every backend-owned nested record rejects unknown fields.
 | `storage` | Optional [storage](onprem-storage.md) inputs: `rgw_hostname`, `rgw_tls_cert_ref`, `rgw_tls_key_ref`, pool quotas, full ratios, and `buckets`. |
 | `openbao` | Optional [OpenBao and PKI inputs](onprem-openbao-services.md#settings): storage capacities, dedicated `jwt_audience`, token TTLs, KV version limit, `pki`, and `jwt_roles`. Requires `foundation`. |
 | `database` | Optional [PostgreSQL inputs](onprem-database.md): instance storage/WAL sizes, quorum settings, database names, PKI role names, backup bucket/prefix, and `workload_bindings`. Requires `foundation`, `storage`, and `openbao`. |
+| `identity` | Optional [Keycloak inputs](onprem-keycloak.md#installation-settings): realm, public hostname, server PKI role, administrators, and service clients. Requires `database` with both Keycloak duties. |
 
 Names, physical identities, and management endpoints must be unique across all host roles.
 Management addresses must be usable addresses within the management segment.
@@ -80,6 +81,7 @@ The foundation bootstrap requires all four.
 The optional `storage` record pins `rook_chart`, `storage_images`, and `storage_configuration` for `onprem-storage`.
 The optional `openbao` record pins `image_archive` and `configuration` for the [OpenBao command](onprem-openbao-services.md).
 The optional `database` record pins `cnpg_chart`, `database_images`, and `database_configuration` for the [database command](onprem-database.md).
+The optional `identity` record pins `keycloak_images` for the [identity command](onprem-keycloak.md).
 
 The initial architecture is `amd64`.
 Native Debian epochs and revisions are accepted; floating version labels and ranges are rejected.

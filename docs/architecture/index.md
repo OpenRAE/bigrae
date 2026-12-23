@@ -76,6 +76,7 @@ The [RGW storage adapters](on-prem-rgw.md) explanation defines the shared `RGWOb
 The [PostgreSQL preflight (#3097)](on-prem-database-preflight-3097.md)
 defines P05 database duties, custody, TLS, admission, backup, and runtime integration boundaries.
 The [dedicated PostgreSQL services](on-prem-database.md) explanation defines the P05 CloudNativePG topology, six duty categories, admission policies, and operating limits.
+The [dedicated Keycloak design](on-prem-keycloak.md) explains P07 login, bootstrap, service proofs and revocation.
 
 ## Find implementation history
 

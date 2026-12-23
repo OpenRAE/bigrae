@@ -105,6 +105,14 @@ urlpatterns.append(path("oidc/authenticate/", legacy_oidc_authenticate, name="le
 
 if settings.AUTH_PROVIDER == "oidc":
     urlpatterns.append(path("oidc/", include("mozilla_django_oidc.urls")))
+elif settings.AUTH_PROVIDER == "keycloak":
+    from config.keycloak import KeycloakAuthenticationRequestView, KeycloakCallbackView
+
+    # The portal logout view is the only logout route: it is POST-only and audited.
+    urlpatterns += [
+        path("oidc/login/", KeycloakAuthenticationRequestView.as_view(), name="oidc_authentication_init"),
+        path("oidc/callback/", KeycloakCallbackView.as_view(), name="oidc_authentication_callback"),
+    ]
 
 # Keep the routes stable across environments and enforce production blocking in the views.
 urlpatterns += [

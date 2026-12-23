@@ -273,6 +273,20 @@
       "title": "FoundationArtifacts",
       "type": "object"
     },
+    "IdentityArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified archive of the image that ``components.keycloak`` pins.",
+      "properties": {
+        "keycloak_images": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "keycloak_images"
+      ],
+      "title": "IdentityArtifacts",
+      "type": "object"
+    },
     "OpenbaoArtifacts": {
       "additionalProperties": false,
       "description": "Verified OpenBao container archive and reviewed server configuration.",
@@ -372,6 +386,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/FoundationArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "identity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IdentityArtifacts"
         },
         {
           "type": "null"

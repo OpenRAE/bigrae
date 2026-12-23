@@ -11,7 +11,7 @@ from installation.settings_onprem import OnpremSettings
 
 from gcp_inputs import DeploymentInputError
 from onprem_kube import default_deny, namespace
-from onprem_policy import _IMAGE
+from onprem_policy import release_image
 from onprem_types import JsonObject
 
 OPENBAO_NAMESPACE = "bigrae-openbao"
@@ -34,12 +34,7 @@ _APP_NAME_LABEL = "app.kubernetes.io/name"
 def openbao_image(manifest: OnpremReleaseManifest) -> str:
     """Resolve and validate the digest-pinned OCI image reference for OpenBao."""
     pin = manifest.components.openbao
-    if not pin.origin.startswith("oci://"):
-        raise DeploymentInputError("OpenBao requires an exact OCI image origin")
-    image = pin.origin.removeprefix("oci://") + "@" + pin.digest
-    if _IMAGE.fullmatch(image) is None:
-        raise DeploymentInputError("OpenBao image reference must include an exact sha256 digest")
-    return image
+    return release_image(pin.origin, pin.digest, "OpenBao")
 
 
 def peer_fqdn(ordinal: int) -> str:

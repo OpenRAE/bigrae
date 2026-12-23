@@ -190,3 +190,42 @@ def test_verify_effective_privileges_checks_all_logins_public_create_and_cross_d
     assert "func_exec" in sql_script
     assert "default_acl" in sql_script
     assert "app_dml" in sql_script
+
+
+def _identity_settings() -> DatabaseSettings:
+    value = _sample_settings().model_dump(mode="json")
+    value["workload_bindings"].append(
+        {
+            "duty": "keycloak_migrator",
+            "login": "keycloak_mig_login",
+            "database": "keycloak",
+            "namespace": "bigrae-identity",
+            "service_account": "keycloak-migrator",
+        }
+    )
+    return DatabaseSettings.model_validate(value)
+
+
+def test_keycloak_migration_owns_objects_and_runtime_receives_data_access_only():
+    statements = build_duty_reconciliation_statements(_identity_settings())
+    joined = "\n".join(statements)
+    assert 'GRANT "shifter_keycloak_owner" TO "keycloak_mig_login";' in statements
+    assert 'GRANT "shifter_keycloak_runtime" TO "keycloak_rt_login";' in statements
+    assert 'GRANT "shifter_keycloak_owner" TO "keycloak_rt_login";' not in joined
+    assert 'ALTER ROLE "keycloak_mig_login" IN DATABASE "keycloak" SET role = \'shifter_keycloak_owner\';' in joined
+    identity = joined.split("\\connect keycloak", 1)[1].split("\\connect guacamole", 1)[0]
+    assert 'ALTER DATABASE "keycloak" OWNER TO "shifter_keycloak_owner";' in identity
+    assert 'ALTER SCHEMA public OWNER TO "shifter_keycloak_owner";' in identity
+    assert 'GRANT USAGE ON SCHEMA public TO "shifter_keycloak_runtime";' in identity
+    assert (
+        'ALTER DEFAULT PRIVILEGES FOR ROLE "shifter_keycloak_owner" IN SCHEMA public '
+        'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "shifter_keycloak_runtime";'
+    ) in identity
+    assert "GRANT CREATE" not in identity
+
+
+def test_keycloak_owner_is_never_a_login_or_an_administrator():
+    joined = "\n".join(build_duty_reconciliation_statements(_identity_settings()))
+    assert 'CREATE ROLE "shifter_keycloak_owner" NOLOGIN;' in joined
+    assert 'CREATE ROLE "shifter_keycloak_runtime" NOLOGIN;' in joined
+    assert 'ALTER ROLE "keycloak_mig_login" NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;' in joined

@@ -13,7 +13,7 @@ updated_at: 2026-10-28T00:00:00Z
 
 ## Statement
 
-The repository shall maintain executable architecture governance for accepted architecture constraints. Accepted ADRs with enforceable impact shall be represented in a machine-readable registry, time-bounded exceptions, and automated checks that run locally and in CI; workflow or test skip mechanisms shall not bypass architecture conformance.
+The repository shall maintain executable architecture governance for accepted architecture constraints. A machine-readable registry, time-bounded exceptions, and automated checks shall represent accepted ADRs with enforceable impact. The automated checks shall run locally and in CI. Workflow or test skip mechanisms shall not bypass architecture conformance.
 
 ## Rationale
 
@@ -172,3 +172,17 @@ The repo now has guardrail enforcement in ADR registry, adr_guard, CI, hooks, an
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_database_duties.py` (SCRAM verifier, plaintext refusal, cross-duty denial, and privilege verification tests)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_database.py` (TLS SAN/EKU checks, hardened manifest rendering, and value-free custody tests)
 - DOCUMENTS → DOCUMENTATION `docs/architecture/on-prem-database.md` (Dedicated PostgreSQL trust boundaries, data flows, controls, and operating limits)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/onprem_keycloak.py` (Dedicated onprem-keycloak command, value-free identity custody, and overlap client rotation)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/onprem_keycloak_client.py` (Exact realm, login flow, administrator, and client documents with drift refusal)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/onprem_keycloak_kube.py` (Restricted Keycloak workloads, change lease, admission policy, and default-deny NetworkPolicies)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/config/_keycloak_settings.py` (Exact dedicated identity selection without a cloud provider fallback)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/config/keycloak_verification.py` (Exact human, service, and provider session evidence)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/config/keycloak.py` (Native login without privilege, and first administrator assurance)
+- TESTS → TEST `shifter/installation/tests/test_onprem_keycloak.py` (Typed identity settings, separate duties, release pins, and closed support profile)
+- TESTS → TEST `scripts/bootstrap/tests/test_onprem_keycloak.py` (Custody, lease, foreign-resource refusal, interrupted creation, and rotation)
+- TESTS → TEST `scripts/bootstrap/tests/test_onprem_keycloak_live.py` (Real Keycloak and PostgreSQL realm, login factors, separate duties, and rotation)
+- TESTS → TEST `scripts/bootstrap/tests/test_onprem_server_tls.py` (Exact server certificate names and digest-pinned release images)
+- TESTS → TEST `shifter/shifter_platform/tests/config/test_keycloak.py` (Substituted evidence, session checks, service proofs, and bootstrap)
+- TESTS → TEST `shifter/shifter_platform/tests/config/test_keycloak_native.py` (Opt-in application checks against a real Keycloak server)
+- TESTS → TEST `shifter/shifter_platform/tests/config/test_keycloak_concurrency_postgres.py` (One account for concurrent first logins on PostgreSQL)
+- DOCUMENTS → DOCUMENTATION `docs/architecture/on-prem-keycloak.md` (Dedicated identity trust boundaries, data flows, controls, and operating limits)

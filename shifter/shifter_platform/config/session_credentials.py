@@ -19,8 +19,14 @@ from django.contrib.sessions.backends.base import SessionBase
 from django.http import HttpRequest, HttpResponse
 
 from config.identity_platform import provider_user_state
+from config.keycloak_verification import require_active_identity
 from config.socket_authority import binds_session_credential
-from management.services import resolve_user_by_provider_identity, save_session_assurance, session_for_credential
+from management.services import (
+    resolve_user_by_exact_provider_identity,
+    resolve_user_by_provider_identity,
+    save_session_assurance,
+    session_for_credential,
+)
 from shared.authorization import ACTION_CATALOG, CredentialCeiling
 from shared.cloud import cognito_directory
 from shared.credentials import CredentialContext, resolve_current_credential, temporary_credential
@@ -34,7 +40,8 @@ logger = logging.getLogger(__name__)
 
 IDENTITY_BACKEND = "config.identity_platform.IdentityPlatformBackend"
 COGNITO_BACKEND = "config.oidc.ShifterOIDCBackend"
-ASSURED_BACKENDS = frozenset({IDENTITY_BACKEND, COGNITO_BACKEND})
+KEYCLOAK_BACKEND = "config.keycloak.KeycloakBackend"
+ASSURED_BACKENDS = frozenset({IDENTITY_BACKEND, COGNITO_BACKEND, KEYCLOAK_BACKEND})
 ASSURANCE_KEY = "identity_assurance"
 # Cognito states whose account may keep a session. Others need a new sign-in.
 _COGNITO_ADMISSIBLE_STATUSES = frozenset({"CONFIRMED", "EXTERNAL_PROVIDER"})
@@ -50,6 +57,7 @@ class IdentityAssurance(TypedDict):
     tenant: str
     seen: float
     checked: float
+    provider_session: str
 
 
 def establish_identity_session(session: SessionBase, claims: dict[str, object], *, now: float | None = None) -> None:
@@ -63,6 +71,7 @@ def establish_identity_session(session: SessionBase, claims: dict[str, object], 
         "tenant": claims.get("tenant", ""),
         "seen": timestamp,
         "checked": timestamp,
+        "provider_session": claims.get("sid", ""),
     }
 
 
@@ -70,6 +79,8 @@ def _expected_provider(backend: object) -> tuple[str, str]:
     """Return the configured issuer and tenant for one assured backend."""
     if backend == COGNITO_BACKEND:
         return str(getattr(settings, "OIDC_ISSUER_URL", "") or ""), ""
+    if backend == KEYCLOAK_BACKEND:
+        return str(getattr(settings, "KEYCLOAK_ISSUER", "") or ""), ""
     return (
         f"https://securetoken.google.com/{settings.IDENTITY_PLATFORM_PROJECT_ID}",
         settings.IDENTITY_PLATFORM_TENANT_ID,
@@ -87,6 +98,12 @@ def _validated_assurance(session: SessionBase, now: float) -> IdentityAssurance:
     expected_issuer, expected_tenant = _expected_provider(session.get(BACKEND_SESSION_KEY))
     if not expected_issuer or issuer != expected_issuer or tenant != expected_tenant or not isinstance(subject, str):
         raise ValueError("Identity assurance does not match provider configuration")
+    # Cloud sessions carry no provider session, and older rows have no such field.
+    provider_session = raw.get("provider_session", "")
+    if not isinstance(provider_session, str):
+        raise ValueError("Identity assurance is malformed")
+    if not provider_session and session.get(BACKEND_SESSION_KEY) == KEYCLOAK_BACKEND:
+        raise ValueError("Identity assurance has no provider session")
     times = _validated_assurance_times(raw, now)
     return {
         "issuer": issuer,
@@ -96,12 +113,13 @@ def _validated_assurance(session: SessionBase, now: float) -> IdentityAssurance:
         "seen": times["seen"],
         "checked": times["checked"],
         "auth_time": times["auth_time"],
+        "provider_session": provider_session,
     }
 
 
 def establish_login_assurance(sender: object, request: HttpRequest | None, user: object, **kwargs: object) -> None:
-    """Record Cognito assurance after login rotates the session key."""
-    if request is None or request.session.get(BACKEND_SESSION_KEY) != COGNITO_BACKEND:
+    """Record OIDC assurance after login rotates the session key."""
+    if request is None or request.session.get(BACKEND_SESSION_KEY) not in {COGNITO_BACKEND, KEYCLOAK_BACKEND}:
         return
     claims = getattr(request, "verified_session_claims", None)
     if isinstance(claims, dict):
@@ -109,7 +127,7 @@ def establish_login_assurance(sender: object, request: HttpRequest | None, user:
 
 
 def register_session_assurance_signal() -> None:
-    """Register the Cognito post-login assurance writer once."""
+    """Register the OIDC post-login assurance writer once."""
     user_logged_in.connect(establish_login_assurance, dispatch_uid="config_cognito_session_assurance", weak=False)
 
 
@@ -131,6 +149,9 @@ def _recheck_provider_state(state: IdentityAssurance, backend: object) -> None:
     """Require the provider account to remain enabled, verified, and unrevoked."""
     if backend == COGNITO_BACKEND:
         _recheck_cognito_state(state)
+        return
+    if backend == KEYCLOAK_BACKEND:
+        require_active_identity(state["subject"], state["provider_session"])
         return
 
     record = provider_user_state(state["subject"])
@@ -156,6 +177,14 @@ def _recheck_cognito_state(state: IdentityAssurance) -> None:
         raise ValueError("Provider identity is inactive")
 
 
+def _binding_is_current(user: User, state: IdentityAssurance, backend: object) -> bool:
+    """Require the live binding; the dedicated backend accepts only an exact native one."""
+    if backend == KEYCLOAK_BACKEND:
+        bound = resolve_user_by_exact_provider_identity(state["issuer"], state["subject"])
+        return bound is not None and bound.pk == user.pk
+    return resolve_user_by_provider_identity(state["issuer"], state["subject"]).filter(pk=user.pk).exists()
+
+
 def _identity_session_valid(
     user: User, session: SessionBase, now: float, *, touch: bool = True, provider_check: bool = True
 ) -> bool:
@@ -166,7 +195,7 @@ def _identity_session_valid(
             raise ValueError("Identity session exceeded its absolute lifetime")
         if now - state["seen"] >= settings.IDENTITY_SESSION_IDLE_SECONDS:
             raise ValueError("Identity session exceeded its idle lifetime")
-        if not resolve_user_by_provider_identity(state["issuer"], state["subject"]).filter(pk=user.pk).exists():
+        if not _binding_is_current(user, state, session.get(BACKEND_SESSION_KEY)):
             raise ValueError("Provider identity binding is unavailable")
         if provider_check and now - state["checked"] >= settings.IDENTITY_SESSION_RECHECK_SECONDS:
             _recheck_provider_state(state, session.get(BACKEND_SESSION_KEY))

@@ -27,6 +27,7 @@ docs/dev/gcp-contributor-deploy.md
 docs/dev/gcp-range-cell-deploy.md
 docs/dev/secrets-rotation-runbook.md
 docs/how-to/bigrae-rename-cutover.md
+docs/how-to/install-onprem-keycloak.md
 docs/how-to/manage-raes-image-registry.md
 docs/how-to/ngfw-demo.md
 docs/how-to/register-gcp-range-projects.md
@@ -73,6 +74,7 @@ docs/technical/architecture.md
 docs/technical/dev/api.md
 docs/technical/dev/ci-cd.md
 docs/technical/dev/installation-config.md
+docs/technical/dev/onprem-keycloak.md
 docs/technical/dev/secrets.md
 docs/technical/dev/setup.md
 docs/technical/dev/terraform.md
@@ -134,6 +136,7 @@ docs/getting-started/concepts.md
 docs/getting-started/quickstart.md
 docs/reference/faq.md
 docs/how-to/index.md
+docs/architecture/on-prem-keycloak.md
 docs/architecture/user-documentation-boundary-2805.md
 docs/architecture/user-guide-entry-paths-2805.md
 docs/architecture/on-prem-openbao-services.md

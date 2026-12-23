@@ -4957,6 +4957,7 @@
                   "openfga_admin",
                   "openfga_migrator",
                   "keycloak_runtime",
+                  "keycloak_migrator",
                   "guacamole_admin",
                   "application_migrator",
                   "backup_recovery"
@@ -5187,6 +5188,97 @@
               "github_owner_id"
             ],
             "title": "GcpReleaseTrustSettings",
+            "type": "object"
+          },
+          "IdentitySettings": {
+            "additionalProperties": false,
+            "description": "Typed P07 Keycloak realm, first users, service clients, and finite credential limits.",
+            "properties": {
+              "access_token_seconds": {
+                "default": 300,
+                "maximum": 600,
+                "minimum": 60,
+                "title": "Access Token Seconds",
+                "type": "integer"
+              },
+              "application_administrator": {
+                "$ref": "#/$defs/NativeUserSettings"
+              },
+              "public_hostname": {
+                "maxLength": 253,
+                "minLength": 3,
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+                "title": "Public Hostname",
+                "type": "string"
+              },
+              "realm": {
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "title": "Realm",
+                "type": "string"
+              },
+              "realm_administrator": {
+                "$ref": "#/$defs/NativeUserSettings"
+              },
+              "replicas": {
+                "default": 2,
+                "maximum": 3,
+                "minimum": 2,
+                "title": "Replicas",
+                "type": "integer"
+              },
+              "rotation_overlap_seconds": {
+                "default": 3600,
+                "maximum": 86400,
+                "minimum": 600,
+                "title": "Rotation Overlap Seconds",
+                "type": "integer"
+              },
+              "server_pki_role": {
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "title": "Server Pki Role",
+                "type": "string"
+              },
+              "service_clients": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "title": "Service Clients",
+                "type": "array"
+              }
+            },
+            "required": [
+              "realm",
+              "public_hostname",
+              "server_pki_role",
+              "realm_administrator",
+              "application_administrator"
+            ],
+            "title": "IdentitySettings",
+            "type": "object"
+          },
+          "NativeUserSettings": {
+            "additionalProperties": false,
+            "description": "One native Keycloak user that the installer creates without a stored password.",
+            "properties": {
+              "email": {
+                "maxLength": 254,
+                "pattern": "^[^@\\s,]+@[^@\\s,]+\\.[^@\\s,]+$",
+                "title": "Email",
+                "type": "string"
+              },
+              "username": {
+                "pattern": "^[a-z][a-z0-9._-]{1,62}$",
+                "title": "Username",
+                "type": "string"
+              }
+            },
+            "required": [
+              "username",
+              "email"
+            ],
+            "title": "NativeUserSettings",
             "type": "object"
           },
           "OnpremInventory": {
@@ -6036,6 +6128,17 @@
             "anyOf": [
               {
                 "$ref": "#/$defs/FoundationSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/IdentitySettings"
               },
               {
                 "type": "null"

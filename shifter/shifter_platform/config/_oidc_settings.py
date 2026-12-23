@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 
+from config._keycloak_settings import KEYCLOAK_PROVIDER, keycloak_settings, require_exact_selection
 from config._runtime_env import AUTH_PROVIDER, required_runtime_env
 
 __all__ = [
@@ -26,6 +27,16 @@ __all__ = [
     "IDENTITY_PLATFORM_ISSUER",
     "IDENTITY_PLATFORM_PROJECT_ID",
     "IDENTITY_PLATFORM_TOTP_DISPLAY_NAME",
+    "KEYCLOAK_ACCESS_TOKEN_SECONDS",
+    "KEYCLOAK_CA_FILE",
+    "KEYCLOAK_CLIENT_ID",
+    "KEYCLOAK_CLIENT_SECRET",
+    "KEYCLOAK_INTERNAL_URL",
+    "KEYCLOAK_ISSUER",
+    "KEYCLOAK_PORTAL_URL",
+    "KEYCLOAK_SERVICE_AUDIENCE",
+    "KEYCLOAK_STATUS_CLIENT_ID",
+    "KEYCLOAK_STATUS_CLIENT_SECRET",
     "LOGIN_REDIRECT_URL",
     "LOGIN_URL",
     "LOGOUT_REDIRECT_URL",
@@ -42,6 +53,7 @@ __all__ = [
     "OIDC_RP_SCOPES",
     "OIDC_RP_SIGN_ALGO",
     "OIDC_USERNAME_ALGO",
+    "OIDC_USE_PKCE",
     "PLATFORM_BOOTSTRAP_STAFF_EMAILS",
     "PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS",
     "SESSION_COOKIE_AGE",
@@ -60,7 +72,15 @@ def _env_csv(name: str) -> list[str]:
     return [item.strip().lower() for item in os.environ.get(name, "").split(",") if item.strip()]
 
 
-if AUTH_PROVIDER == "identity_platform":
+# The dedicated backend and Keycloak select each other; a partial selection stops here (#3099).
+_KEYCLOAK_SELECTED = require_exact_selection(AUTH_PROVIDER, debug=DEBUG)
+if _KEYCLOAK_SELECTED:
+    # No local platform password or development login; temporary CTF users keep theirs.
+    AUTHENTICATION_BACKENDS = [
+        "config.keycloak.KeycloakBackend",
+        "config.auth.CTFParticipantBackend",
+    ]
+elif AUTH_PROVIDER == "identity_platform":
     AUTHENTICATION_BACKENDS = [
         "config.identity_platform.IdentityPlatformBackend",
         "config.auth.PlatformModelBackend",
@@ -138,6 +158,22 @@ if AUTH_PROVIDER == "oidc":
     # JWKS uses the issuer URL
     OIDC_OP_JWKS_ENDPOINT = f"{_oidc_issuer}/.well-known/jwks.json"
 
+# Empty outside the dedicated backend, so each Keycloak consumer fails closed.
+KEYCLOAK_ACCESS_TOKEN_SECONDS = 0
+KEYCLOAK_CA_FILE = _oidc_placeholder
+KEYCLOAK_CLIENT_ID = _oidc_placeholder
+KEYCLOAK_CLIENT_SECRET = _oidc_placeholder
+KEYCLOAK_INTERNAL_URL = _oidc_placeholder
+KEYCLOAK_ISSUER = _oidc_placeholder
+KEYCLOAK_PORTAL_URL = _oidc_placeholder
+KEYCLOAK_SERVICE_AUDIENCE = _oidc_placeholder
+KEYCLOAK_STATUS_CLIENT_ID = _oidc_placeholder
+KEYCLOAK_STATUS_CLIENT_SECRET = _oidc_placeholder
+if _KEYCLOAK_SELECTED:
+    globals().update(keycloak_settings())
+# The Cognito app client keeps its existing flow; the Keycloak client requires S256 PKCE.
+OIDC_USE_PKCE = _KEYCLOAK_SELECTED
+
 # Token verification
 OIDC_RP_SIGN_ALGO = "RS256"
 
@@ -153,7 +189,10 @@ LOGOUT_REDIRECT_URL = "/"
 LOGIN_URL = "/dev-login/" if DEBUG else "platform_login"
 
 # OIDC logout endpoint - clears the identity provider session in addition to Django session
-OIDC_OP_LOGOUT_URL_METHOD = "config.oidc.provider_logout_url" if AUTH_PROVIDER == "oidc" else ""
+OIDC_OP_LOGOUT_URL_METHOD = {
+    "oidc": "config.oidc.provider_logout_url",
+    KEYCLOAK_PROVIDER: "config.keycloak.provider_logout_url",
+}.get(AUTH_PROVIDER, "")
 
 # Create users on first login
 OIDC_CREATE_USER = True

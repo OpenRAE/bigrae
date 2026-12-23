@@ -134,10 +134,24 @@ The [PostgreSQL preflight](../architecture/on-prem-database-preflight-3097.md) a
 Live three-host failover and backup restoration remain unverified until executed on a running cluster.
 Runtime backend capabilities and qualified support remain closed for P10, P11, P17, and P18.
 
+## P07 dedicated Keycloak identity
+
+Issue #3099 delivers the Keycloak installation stage, exact issuer and subject binding, password and OTP login, service proofs, session checks and client rotation.
+Every native Keycloak user must use password and OTP. Temporary CTF users keep their local login and have no Keycloak account.
+The dedicated selection has no Cognito or Google fallback.
+
+The [identity architecture](../architecture/on-prem-keycloak.md) defines the boundaries, failure behavior and limits.
+Cluster isolation and multiple-host operation remain unverified until executed on a running cluster.
+Runtime backend capabilities and qualified support remain closed for P10, P11, P17, and P18.
+
 ## P08 RGW storage adapters
 
 Issue #3100 adds one Django-free `RGWObjectStorage` implementation of `ObjectStorage` under `shared.contracts.cloud.onprem.storage`, re-exported by both the application and provisioner packages.
-It enforces explicit HTTPS endpoints, separate signing origin, verified TLS CA bundle, explicit credentials, exact bucket/operation/key scope bindings, version- and ETag-bound reads, non-retrying atomic `IfNoneMatch="*"` creation, value-free error classification, and credential redaction.
+It enforces explicit HTTPS endpoints, a separate signing origin, a verified TLS CA bundle, and explicit credentials.
+It binds each request to an exact bucket, operation, and key scope.
+It supplies version- and ETag-bound reads, and atomic `IfNoneMatch="*"` creation without retries.
+Its errors contain no values, and it redacts credentials.
+
 Runtime backend capabilities remain closed for P10, P11, and P18.
 The [RGW preflight](../architecture/on-prem-rgw-preflight-3100.md) and [adapter explanation](../architecture/on-prem-rgw.md) define the boundaries and limits.
 
@@ -179,5 +193,6 @@ support is introduced.
 - `docs/architecture/on-prem-openbao-services.md`
 - `docs/architecture/on-prem-database-preflight-3097.md`
 - `docs/architecture/on-prem-database.md`
+- `docs/architecture/on-prem-keycloak.md`
 - `docs/architecture/on-prem-range-host-preflight-3104.md`
 - `docs/architecture/on-prem-range-hosts.md`

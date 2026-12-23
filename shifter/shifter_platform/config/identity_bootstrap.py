@@ -1,10 +1,15 @@
 """Exact, plan-bound grants for the one-time preactivation administrator ceremony."""
 
+import sys
 from collections.abc import Mapping
 from uuid import UUID
 
+from django.conf import settings
 from django.core.management.base import CommandError
 
+from config import keycloak
+from config.keycloak_verification import ASSURANCE_LEVEL, keycloak_selected
+from management.services import principal_provider_subject
 from shared.authorization import (
     AdministrativeRoleChange,
     AuthorizationProvider,
@@ -17,6 +22,31 @@ from shared.authorization import (
 
 PERSONAL_CREDENTIAL_ACTION = "installation.use_personal_tokens"
 _BOOTSTRAP_UNRESOLVED = "bootstrap administrator grant is unresolved"
+
+
+def _read_callback(url: str) -> str:
+    """Show the login address and read the callback address, which never enters the arguments."""
+    sys.stderr.write(f"Open this address, sign in, and paste the complete final address:\n{url}\n")
+    sys.stderr.flush()
+    return sys.stdin.readline(4096)
+
+
+def require_administrator_assurance(principal_uuid: UUID) -> dict[str, object]:
+    """Require a live multifactor login on the dedicated backend, and return its audit facts.
+
+    The cloud backends keep their existing bootstrap evidence and return no facts.
+    """
+    if not keycloak_selected():
+        return {}
+    issuer = str(settings.KEYCLOAK_ISSUER)
+    subject = principal_provider_subject(principal_uuid, issuer)
+    try:
+        if subject is None:
+            raise ValueError("No exact native binding")
+        keycloak.require_bootstrap_assurance(issuer, subject, read=_read_callback)
+    except ValueError:
+        raise CommandError("the first administrator did not complete a current multifactor login") from None
+    return {"assurance": ASSURANCE_LEVEL}
 
 
 def bootstrap_grants(principal_uuid: UUID, plan: Mapping[str, object]) -> tuple[AuthorizationRelationshipChange, ...]:

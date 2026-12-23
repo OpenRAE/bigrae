@@ -4,6 +4,7 @@ The `onprem-bootstrap` command installs the P02 platform foundation on three ded
 It installs RKE2, Cilium, CoreDNS, kube-vip, host firewall rules, and foundation admission.
 It installs no application, stateful service, or Ceph storage.
 [P05 database](onprem-database.md) installs CloudNativePG in separate restricted namespaces without changing foundation contracts.
+[P07 identity](onprem-keycloak.md) installs Keycloak in its own restricted namespace.
 
 The backend keeps empty runtime capabilities.
 Only P18 can open the dedicated support profile after measured qualification.
@@ -171,6 +172,8 @@ Kube-vip announces only `platform_vip` with ARP on each `platform_interface`.
 The directory and its files must belong to the operator, with modes `0700` and `0600`.
 A different `bigrae.yaml` or release changes the input binding, and the command refuses the state.
 Adding `settings.openbao` after `ready` authorizes one narrow binding transition through [`onprem-openbao`](onprem-openbao-services.md) when all P02 fields and completed contracts match.
+Adding `settings.identity` after `database-ready` authorizes one equivalent transition through [`onprem-keycloak`](onprem-keycloak.md).
+
 The host observer also reports `/var/lib` free space and OpenBao member storage ownership without changing disks.
 The command never relearns a contract from a running workload.
 Keep the secure join token with the etcd recovery material.
@@ -199,4 +202,5 @@ No command in this repository builds the foundation release; P16 owns release pa
 The admission policy holds at most 64 system Pod contracts.
 Each contract must fit in one Kubernetes CEL expression of 100,000 code points.
 Unit tests, rendered files, and API-server tests do not establish host qualification.
+
 P12 reuses the foundation lock (with an authorized range-binding transition that preserves existing Ceph custody), SSH transport, and isolated Ansible helpers for standalone Proxmox range hosts; see [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md).

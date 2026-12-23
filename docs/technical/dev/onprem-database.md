@@ -38,6 +38,12 @@ Two fail-closed `ValidatingAdmissionPolicy` objects govern `cnpg-system` and `bi
 Both namespaces carry `foundation-default-deny` and explicit DNS egress.
 `bigrae-database` admits TCP `5432`, `8000`, and `9187` intra-cluster, TCP `5432` from `bigrae.io/db-client: "true"` namespaces, and TCP `8443` egress to `rook-ceph`.
 
+## Identity database duties
+
+The `keycloak_migrator` login acts as the owner role of the identity database.
+The `keycloak_runtime` login can read and change rows, but it cannot change the schema.
+The [Keycloak identity command](onprem-keycloak.md) uses these two duties.
+
 ## Operating limits
 
 P05 does not activate runtime adapters, install Keycloak or OpenFGA, or deliver P17 off-cluster disaster recovery.
