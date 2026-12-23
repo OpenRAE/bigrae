@@ -90,3 +90,5 @@ Three platform hosts cannot restore three host-separated copies while one host r
 `StorageHealthObservation` sets `degraded_redundancy: true` whenever fewer than three hosts or OSDs are active or any placement group is degraded.
 Normal reruns never wipe disks, delete pools, or remove finalizers.
 Pre-P12 foundation bindings and authorized P12 range-transition storage-contract readability are preserved; see [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md).
+
+See also [On-premises messaging services](onprem-messaging.md) for how P06 prepares and commits recoverable storage-contract binding transitions while preserving retained predecessor policy continuity.

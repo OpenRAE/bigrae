@@ -527,7 +527,12 @@ def _verify_predecessor_components(
     if not previous["components"]:
         raise DeploymentInputError("installed storage admission references an empty contract set")
     if previous["complete"] and installed_digest != expected_digest:
-        raise DeploymentInputError("installed storage admission contract digest does not match custody")
+        same_rebound_components = (
+            previous["binding"] != custody.state.value["binding"]
+            and previous["components"] == custody.value["components"]
+        )
+        if not same_rebound_components:
+            raise DeploymentInputError("installed storage admission contract digest does not match custody")
 
 
 def _verify_existing_storage_policy_predecessor(
@@ -552,7 +557,7 @@ def _verify_existing_storage_policy_predecessor(
         if ann.get("bigrae.io/installation") != custody.state.installation_id:
             raise DeploymentInputError("installed storage admission belongs to another installation")
         installed_digest = ann.get("bigrae.io/storage-contract")
-        previous = custody.read(installed_digest)  # type: ignore[arg-type]
+        previous = custody.read(installed_digest, allow_retained_predecessor=True)  # type: ignore[arg-type]
         _verify_predecessor_components(previous, custody, installed_digest, expected_digest)
         expected_obj = _expected_installed_policy_object(previous, ceph_image, kind, name)
         if existing["spec"] != _canonical_object_spec(access, expected_obj):

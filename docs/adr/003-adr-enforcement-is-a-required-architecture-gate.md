@@ -165,28 +165,18 @@ source/dependency results or exact deployed-artifact evidence.
 
 ### ADR-003-R9
 
-Pull requests to `dev` merge through a GitHub merge queue.
-`docs/adr/dev-ruleset.json` is the `dev` repository ruleset, because GitHub
-configures a merge queue only through a ruleset. The ruleset targets only `dev`;
-`main` does not use a merge queue and keeps strict status checks. The queue
-groups more than one pull request in a merge group (`max_entries_to_merge` and
-`max_entries_to_build` are at least 2). `dev` does not require strict status
-checks, and that is permitted only with the merge queue, which tests each pull
-request against the latest `dev`. Each required context has a producer workflow
-that runs on `pull_request` to `dev` and on `merge_group` (`checks_requested`),
-and a producer job condition that filters events includes `merge_group`. On a
-merge group, Quality change detection compares with the queue base branch, which
-is the base of the SonarQube Cloud analysis; the other change detection and
-diff-based gates compare with `merge_group.base_sha`; `Lint PR title` checks the
-current titles of the queued pull requests that the merge group contains;
-`GitGuardian scan` runs ggshield on the new commits, because the GitGuardian App
-does not report on a merge group; CodeQL gates `dev` through a `code_scanning`
-ruleset rule, not a required status check, because the code scanning check run
-does not report on a merge group; and the SonarQube Cloud scan is a pull request
-analysis of the queued pull request against the queue base branch, because
-SonarQube Cloud has no reference-branch new-code mode for a branch analysis. No
-required check is removed, made non-blocking, or replaced by a check that always
-passes.
+Pull requests to `dev` do not use a GitHub merge queue.
+`docs/adr/dev-ruleset.json` is the `dev` repository ruleset. The ruleset
+targets only `dev`, forbids a `merge_queue` rule, and requires strict status
+checks (`strict_required_status_checks_policy: true`), matching `main`. Each
+required context has a producer workflow that runs on `pull_request` to `dev`.
+CodeQL gates `dev` through a `code_scanning` ruleset rule, and its `CodeQL`
+workflow runs on `pull_request` to `dev`. Secret scanning on `dev` uses GitHub
+secret scanning (with push protection, non-provider patterns, and validity
+checks) plus `Quality / Security (gitleaks)` inside `PR Gate`; the repository
+does not run `.github/workflows/gitguardian.yml` or require `GitGuardian scan`
+because the GitGuardian GitHub App skips forked repositories by default and
+`ggshield` Actions runs provide no GitHub review UI.
 
 ## Enforcement
 
@@ -197,7 +187,6 @@ passes.
 - `.github/workflows/_quality.yml`
 - `.github/workflows/deploy.yml`
 - `.github/workflows/pr-title-lint.yml`
-- `.github/workflows/gitguardian.yml`
 - `.github/actions/merge-group-prs/action.yml`
 - `docs/adr/dev-ruleset.json`
 - `scripts/adr_guard/tests/test_merge_queue.py`

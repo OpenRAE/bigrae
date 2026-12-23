@@ -440,6 +440,20 @@
       ]
     },
     {
+      "id": "dedicated-messaging-services",
+      "title": "Dedicated RabbitMQ quorum queues and authenticated TLS Redis",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/install-onprem-messaging.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-messaging.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_messaging*.py"
+      ]
+    },
+    {
       "id": "dedicated-range-host-bootstrap",
       "title": "Dedicated Proxmox range-host bootstrap",
       "requirement": "GEN-002",

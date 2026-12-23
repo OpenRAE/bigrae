@@ -21,6 +21,7 @@ GATED_COMMANDS = (
     "gcp-install",
     "onprem-bootstrap",
     "onprem-database",
+    "onprem-messaging",
     "onprem-openbao",
     "onprem-range",
     "onprem-storage",

@@ -1264,15 +1264,27 @@ def rotate_kv_secret_with_overlap(**kwargs: Unpack[RotateKvKwargs]) -> int:
 
 
 def _openbao_binding_roots(dumped: JsonObject) -> list[JsonObject]:
-    """Return unstripped and P12-normalized roots when range_hosts is unset."""
-    if dumped.get("settings", {}).get("range_hosts") is not None:
-        return [dumped]
+    """Return unstripped and P06/P12-normalized roots when optional extensions are unset."""
+    roots = [dumped]
     stripped = deepcopy(dumped)
-    stripped["settings"].pop("range_hosts", None)
-    for host in stripped["settings"].get("inventory", {}).get("range_hosts", []):
-        host.pop("range_transit_address", None) if host.get("range_transit_address") is None else None
-        host.pop("range_interface", None) if host.get("range_interface") is None else None
-    return [dumped, stripped]
+    changed = False
+    if stripped.get("settings", {}).get("messaging") is None and "messaging" in stripped.get("settings", {}):
+        stripped["settings"].pop("messaging", None)
+        changed = True
+    if stripped.get("settings", {}).get("range_hosts") is None:
+        if "range_hosts" in stripped.get("settings", {}):
+            stripped["settings"].pop("range_hosts", None)
+            changed = True
+        for host in stripped["settings"].get("inventory", {}).get("range_hosts", []):
+            if host.get("range_transit_address") is None:
+                host.pop("range_transit_address", None)
+                changed = True
+            if host.get("range_interface") is None:
+                host.pop("range_interface", None)
+                changed = True
+    if changed:
+        roots.append(stripped)
+    return roots
 
 
 def _openbao_predecessors(roots: Sequence[JsonObject], previous_release_digest: str | None) -> list[str]:

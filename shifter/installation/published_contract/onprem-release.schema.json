@@ -273,6 +273,28 @@
       "title": "FoundationArtifacts",
       "type": "object"
     },
+    "MessagingArtifacts": {
+      "additionalProperties": false,
+      "description": "Verified RabbitMQ and Redis image archives and reviewed configuration.",
+      "properties": {
+        "configuration": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rabbitmq_image_archive": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "redis_image_archive": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "rabbitmq_image_archive",
+        "redis_image_archive",
+        "configuration"
+      ],
+      "title": "MessagingArtifacts",
+      "type": "object"
+    },
     "OpenbaoArtifacts": {
       "additionalProperties": false,
       "description": "Verified OpenBao container archive and reviewed server configuration.",
@@ -372,6 +394,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/FoundationArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "messaging": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MessagingArtifacts"
         },
         {
           "type": "null"

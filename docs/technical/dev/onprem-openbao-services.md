@@ -91,4 +91,5 @@ Certificate revocation publishes updated X.509 CRLs at `/v1/pki_int/crl/pem`; co
 - `cd scripts/bootstrap && ADMISSION_KUBECONFIG=<kubeconfig> uv run pytest tests/test_onprem_policy_apiserver.py -m integration`
 - `python3 scripts/adr_guard/adr_guard.py --all --level ci`
 
+See also [On-premises messaging services](onprem-messaging.md) for how P06 reuses `verified-deploy.sh` and completed P04 custody checks.
 Pre-P12 foundation bindings remain accepted alongside P12 range-host bootstrap; see [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md).

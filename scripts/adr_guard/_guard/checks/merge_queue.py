@@ -1,23 +1,17 @@
-"""ADR-003-R9: pull requests to ``dev`` merge through a merge queue.
+"""ADR-003-R9: ``dev`` uses strict required status checks without a merge queue.
 
 ``docs/adr/dev-ruleset.json`` is the repository ruleset that protects ``dev``.
-GitHub configures a merge queue only through a ruleset. The queue runs the
-required checks again on each merge group, and a required context that does
-not report on the merge group blocks the queue. This check reads the ruleset
-and the workflows as data and fails when:
+This check reads the ruleset and the workflows as data and fails when:
 
 * the ruleset does not target exactly ``dev`` or is not active;
-* the ruleset has no merge queue, or the queue cannot group more than one pull
-  request;
-* the ruleset requires strict status checks, or turns them off without a merge
-  queue;
+* the ruleset includes a ``merge_queue`` rule;
+* the ruleset lacks ``required_status_checks`` or does not enable
+  ``strict_required_status_checks_policy``;
 * a required context has no producer workflow;
-* a required status check comes from the code scanning app, which does not
-  report a check run on a merge group;
+* a required status check comes from the code scanning app;
 * the ruleset has no ``code_scanning`` rule for CodeQL, or the ``CodeQL``
-  workflow does not run on ``pull_request`` for ``dev`` and on ``merge_group``; or
-* a producer does not run on ``pull_request`` for ``dev`` and on
-  ``merge_group``, or its job condition filters events without ``merge_group``.
+  workflow does not run on ``pull_request`` for ``dev``; or
+* a producer does not run on ``pull_request`` for ``dev``.
 
 A producer is a workflow job whose ``name`` equals the context.
 """
@@ -27,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .._common import Violation, is_guard_source_path, load_strict_json
-from .._workflow_model import _dw_job_if, _dw_jobs, _dw_load_workflow, _DwShapeError
+from .._workflow_model import _dw_jobs, _dw_load_workflow, _DwShapeError
 
 _CHECK = "dev-merge-queue"
 _RULE_ID = "ADR-003-R9"
@@ -36,7 +30,6 @@ _WORKFLOW_DIR = ".github/workflows"
 # (workflow path, workflow, jobs that report the context)
 _Producer = tuple[str, dict[str, object], list[object]]
 _DEV_REF = "refs/heads/dev"
-_MERGE_GROUP_TYPE = "checks_requested"
 # GitHub Advanced Security, which posts the code scanning check runs.
 _CODE_SCANNING_APP_ID = 57789
 _CODEQL_TOOL = "CodeQL"
@@ -49,7 +42,7 @@ def _violation(path: str, message: str) -> Violation:
 
 
 def _relevant(files: list[str] | None) -> bool:
-    """True when a changed file can affect the merge queue contract."""
+    """True when a changed file can affect the dev ruleset contract."""
     if files is None:
         return True
     return any(
@@ -82,44 +75,27 @@ def _target_violations(ruleset: dict[str, object]) -> list[Violation]:
         violations.append(
             _violation(
                 DEV_RULESET_REL,
-                f"the dev ruleset must include exactly {_DEV_REF}; main does not use the merge queue",
+                f"the dev ruleset must include exactly {_DEV_REF}",
             )
         )
     return violations
 
 
 def _queue_violations(rules: dict[str, dict[str, object]]) -> list[Violation]:
-    """``dev`` needs a merge queue that groups pull requests and non-strict checks."""
+    """``dev`` must not use a merge queue and must require strict status checks."""
     violations: list[Violation] = []
-    queue = rules.get("merge_queue")
-    if queue is None:
-        violations.append(_violation(DEV_RULESET_REL, "the dev ruleset must have a merge_queue rule"))
-    else:
-        for key in ("max_entries_to_merge", "max_entries_to_build"):
-            value = queue.get(key)
-            if not isinstance(value, int) or value < 2:
-                violations.append(
-                    _violation(
-                        DEV_RULESET_REL,
-                        f"merge_queue {key} must be at least 2 so a merge group holds more than one pull request",
-                    )
-                )
+    if "merge_queue" in rules:
+        violations.append(_violation(DEV_RULESET_REL, "the dev ruleset must not have a merge_queue rule"))
     checks = rules.get("required_status_checks")
     if checks is None:
         violations.append(_violation(DEV_RULESET_REL, "the dev ruleset must have a required_status_checks rule"))
         return violations
-    strict = checks.get("strict_required_status_checks_policy")
-    if strict is not False:
+    if checks.get("strict_required_status_checks_policy") is not True:
         violations.append(
             _violation(
                 DEV_RULESET_REL,
-                "dev must not require strict status checks; the merge queue tests each pull request "
-                "against the latest dev",
+                "dev must require strict status checks (strict_required_status_checks_policy: true)",
             )
-        )
-    elif queue is None:
-        violations.append(
-            _violation(DEV_RULESET_REL, "dev may turn off strict status checks only when it uses the merge queue")
         )
     return violations
 
@@ -135,7 +111,7 @@ def _required_contexts(rules: dict[str, dict[str, object]]) -> list[str]:
 def _code_scanning_violations(
     rules: dict[str, dict[str, object]], workflows: dict[str, dict[str, object]]
 ) -> list[Violation]:
-    """CodeQL gates the queue through a code_scanning rule, not a required check run."""
+    """CodeQL gates ``dev`` through a code_scanning rule, not a required check run."""
     return [
         *_code_scanning_check_run_violations(rules),
         *_codeql_rule_violations(rules),
@@ -149,8 +125,8 @@ def _code_scanning_check_run_violations(rules: dict[str, dict[str, object]]) -> 
     return [
         _violation(
             DEV_RULESET_REL,
-            f"required context '{item.get('context')}' comes from code scanning, which does not report "
-            "on a merge group; require code scanning results with a code_scanning rule",
+            f"required context '{item.get('context')}' comes from code scanning; "
+            "require code scanning results with a code_scanning rule",
         )
         for item in (checks if isinstance(checks, list) else [])
         if isinstance(item, dict) and item.get("integration_id") == _CODE_SCANNING_APP_ID
@@ -166,7 +142,7 @@ def _codeql_rule_violations(rules: dict[str, dict[str, object]]) -> list[Violati
 
 
 def _codeql_workflow_violations(workflows: dict[str, dict[str, object]]) -> list[Violation]:
-    """Require a CodeQL workflow that reports on dev pull requests and merge groups."""
+    """Require a CodeQL workflow that reports on dev pull requests."""
     codeql = [(rel, wf) for rel, wf in workflows.items() if wf.get("name") == _CODEQL_WORKFLOW]
     if not codeql:
         return [_violation(DEV_RULESET_REL, "the code_scanning rule for CodeQL has no CodeQL workflow")]
@@ -212,14 +188,6 @@ def _branches_cover_dev(config: object) -> bool:
     return isinstance(branches, list) and "dev" in [str(branch) for branch in branches]
 
 
-def _merge_group_requested(config: object) -> bool:
-    """True when a merge_group trigger config includes the checks_requested type."""
-    if not isinstance(config, dict):
-        return True
-    types = config.get("types")
-    return types is None or (isinstance(types, list) and _MERGE_GROUP_TYPE in types)
-
-
 def _trigger_map(on: object) -> dict[str, object]:
     """Return the workflow triggers as an event-to-config mapping."""
     if isinstance(on, str):
@@ -229,30 +197,12 @@ def _trigger_map(on: object) -> dict[str, object]:
     return {str(event): config for event, config in on.items()} if isinstance(on, dict) else {}
 
 
-def _producer_violations(context: str, rel: str, wf: dict[str, object], jobs: list[object]) -> list[Violation]:
-    """A producer must run on pull_request for dev and on merge_group."""
+def _producer_violations(context: str, rel: str, wf: dict[str, object], _jobs: list[object]) -> list[Violation]:
+    """A producer must run on pull_request for dev."""
     events = _trigger_map(wf.get("on"))
-    violations: list[Violation] = []
     if "pull_request" not in events or not _branches_cover_dev(events["pull_request"]):
-        violations.append(_violation(rel, f"producer of required context '{context}' must run on pull_request to dev"))
-    if "merge_group" not in events or not _merge_group_requested(events["merge_group"]):
-        violations.append(
-            _violation(
-                rel,
-                f"producer of required context '{context}' must run on merge_group "
-                f"({_MERGE_GROUP_TYPE}) because dev merges through a merge queue",
-            )
-        )
-    for job in jobs:
-        condition = _dw_job_if(job) if isinstance(job, dict) else ""
-        if "event_name" in condition and "merge_group" not in condition:
-            violations.append(
-                _violation(
-                    rel,
-                    f"a job that reports required context '{context}' filters events without merge_group",
-                )
-            )
-    return violations
+        return [_violation(rel, f"producer of required context '{context}' must run on pull_request to dev")]
+    return []
 
 
 def _load_ruleset(repo_root: Path) -> tuple[dict[str, object] | None, str]:
@@ -267,7 +217,7 @@ def _load_ruleset(repo_root: Path) -> tuple[dict[str, object] | None, str]:
 
 
 def check_dev_merge_queue(repo_root: Path, files: list[str] | None) -> list[Violation]:
-    """ADR-003-R9: dev uses a merge queue whose required contexts report on merge groups."""
+    """ADR-003-R9: dev uses strict required status checks without a merge queue."""
     if not _relevant(files):
         return []
     ruleset, load_error = _load_ruleset(repo_root)
