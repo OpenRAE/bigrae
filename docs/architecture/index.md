@@ -69,6 +69,11 @@ defines the restricted Raft topology, offline custody, JWT roles, PKI hierarchy,
 The [range-host bootstrap architecture](on-prem-range-hosts.md)
 describes the P12 Proxmox VE host admission, encrypted ZFS mirror, API confinement, and slot baseline implementation.
 
+The [messaging preflight (#3098)](on-prem-messaging-preflight-3098.md)
+defines P06 broker durability, Redis compatibility, credential custody, and cross-cutting validation boundaries.
+The [messaging services explanation](on-prem-messaging.md)
+defines the restricted RabbitMQ quorum-queue topology, authenticated TLS Redis, credential custody, and probe boundaries.
+
 The [RGW adapter preflight (#3100)](on-prem-rgw-preflight-3100.md)
 explains version checks, atomic writes, signed access and cleanup after competing writes in P08.
 The [RGW storage adapters](on-prem-rgw.md) explanation defines the shared `RGWObjectStorage` implementation, data flows, controls, and limits.

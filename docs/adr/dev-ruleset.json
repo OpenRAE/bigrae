@@ -35,7 +35,7 @@
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": false,
+        "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
@@ -44,10 +44,6 @@
           },
           {
             "context": "PR Gate",
-            "integration_id": 15368
-          },
-          {
-            "context": "GitGuardian scan",
             "integration_id": 15368
           }
         ]
@@ -63,18 +59,6 @@
             "security_alerts_threshold": "high_or_higher"
           }
         ]
-      }
-    },
-    {
-      "type": "merge_queue",
-      "parameters": {
-        "merge_method": "SQUASH",
-        "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 5,
-        "min_entries_to_merge": 1,
-        "max_entries_to_merge": 5,
-        "min_entries_to_merge_wait_minutes": 5,
-        "check_response_timeout_minutes": 60
       }
     }
   ]

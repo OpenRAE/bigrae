@@ -735,11 +735,9 @@ The first slice intentionally stays small:
 
 - `dev-merge-queue`
   Enforces ADR-003-R9. The check runs at fast and CI levels. It reads the `dev` ruleset in `docs/adr/dev-ruleset.json` and the workflows as data.
-  The ruleset must target only `dev` and have a `merge_queue` rule that can group more than one pull request.
-  `dev` must not require strict status checks, and the check accepts that only with the merge queue.
-  Each required context must have a producer workflow that runs on `pull_request` to `dev` and on `merge_group`.
-  A producer job condition that filters events must include `merge_group`.
-  A producer is a workflow job whose `name` equals the context. Code scanning reports a context with the workflow name, so a workflow whose `name` equals the context is also a producer.
+  The ruleset must target only `dev`, have no `merge_queue` rule, and require strict status checks (`strict_required_status_checks_policy: true`).
+  Each required context must have a producer workflow that runs on `pull_request` to `dev`.
+  CodeQL must be required through a `code_scanning` rule whose `CodeQL` workflow runs on `pull_request` to `dev`, not through a required status check from the code scanning app.
 
 ## Local Usage
 

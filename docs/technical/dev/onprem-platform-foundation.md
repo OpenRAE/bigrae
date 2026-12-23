@@ -199,4 +199,5 @@ No command in this repository builds the foundation release; P16 owns release pa
 The admission policy holds at most 64 system Pod contracts.
 Each contract must fit in one Kubernetes CEL expression of 100,000 code points.
 Unit tests, rendered files, and API-server tests do not establish host qualification.
+See also [On-premises messaging services](onprem-messaging.md) for the P06 `onprem-messaging` journal transition and prerequisite checks.
 P12 reuses the foundation lock (with an authorized range-binding transition that preserves existing Ceph custody), SSH transport, and isolated Ansible helpers for standalone Proxmox range hosts; see [Dedicated Proxmox range-host bootstrap](onprem-range-hosts.md).

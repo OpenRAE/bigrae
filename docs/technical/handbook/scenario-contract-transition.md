@@ -65,6 +65,10 @@ The 2026-12-12 image dependency change (#3060) moved the GCP SDKs into the
 package pins, the serialized plan versions, the ownership boundary, or the
 migration contract.
 
+The 2026-12-23 dependency security update raised the `sqlparse` floor to 0.6.1
+for CVE-2026-112307. It did not change the RAES package pins, the serialized
+plan versions, the ownership boundary, or the migration contract.
+
 The 2026-12-13 plan validation change (#2874) replaced the hand-written plan
 checks in the provisioner with Pydantic models. It rejects a wrong resource
 domain and malformed present values. It did not change the RAES package pins,

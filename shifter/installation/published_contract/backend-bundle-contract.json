@@ -5189,6 +5189,31 @@
             "title": "GcpReleaseTrustSettings",
             "type": "object"
           },
+          "MessagingSettings": {
+            "additionalProperties": false,
+            "description": "Closed P06 RabbitMQ quorum-queue and authenticated TLS Redis settings.",
+            "properties": {
+              "rabbitmq": {
+                "$ref": "#/$defs/RabbitmqSettings"
+              },
+              "redis": {
+                "$ref": "#/$defs/RedisSettings"
+              },
+              "rotation_overlap_seconds": {
+                "default": 3600,
+                "maximum": 86400,
+                "minimum": 60,
+                "title": "Rotation Overlap Seconds",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rabbitmq",
+              "redis"
+            ],
+            "title": "MessagingSettings",
+            "type": "object"
+          },
           "OnpremInventory": {
             "additionalProperties": false,
             "description": "The selected dedicated footprint; later readback must verify the claims.",
@@ -5595,6 +5620,174 @@
             "title": "PlatformHost",
             "type": "object"
           },
+          "RabbitmqQueueDuty": {
+            "additionalProperties": false,
+            "description": "One bounded quorum-queue duty with non-cyclic dead-letter protection.",
+            "properties": {
+              "dead_letter_exchange": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+                "title": "Dead Letter Exchange",
+                "type": "string"
+              },
+              "dead_letter_max_length": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Dead Letter Max Length",
+                "type": "integer"
+              },
+              "dead_letter_max_length_bytes": {
+                "maximum": 68719476736,
+                "minimum": 1024,
+                "title": "Dead Letter Max Length Bytes",
+                "type": "integer"
+              },
+              "dead_letter_queue": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+                "title": "Dead Letter Queue",
+                "type": "string"
+              },
+              "delivery_limit": {
+                "maximum": 20,
+                "minimum": 1,
+                "title": "Delivery Limit",
+                "type": "integer"
+              },
+              "max_length": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Max Length",
+                "type": "integer"
+              },
+              "max_length_bytes": {
+                "maximum": 68719476736,
+                "minimum": 1024,
+                "title": "Max Length Bytes",
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$",
+                "title": "Name",
+                "type": "string"
+              },
+              "queue_name": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+                "title": "Queue Name",
+                "type": "string"
+              },
+              "vhost": {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                "title": "Vhost",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "vhost",
+              "queue_name",
+              "dead_letter_exchange",
+              "dead_letter_queue",
+              "max_length",
+              "max_length_bytes",
+              "delivery_limit",
+              "dead_letter_max_length",
+              "dead_letter_max_length_bytes"
+            ],
+            "title": "RabbitmqQueueDuty",
+            "type": "object"
+          },
+          "RabbitmqSettings": {
+            "additionalProperties": false,
+            "description": "Typed P06 RabbitMQ quorum-queue capacity, limits, and duty declarations.",
+            "properties": {
+              "disk_free_limit_gib": {
+                "maximum": 512,
+                "minimum": 2,
+                "title": "Disk Free Limit Gib",
+                "type": "integer"
+              },
+              "hostname": {
+                "maxLength": 253,
+                "minLength": 4,
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+                "title": "Hostname",
+                "type": "string"
+              },
+              "max_channels_per_connection": {
+                "maximum": 256,
+                "minimum": 1,
+                "title": "Max Channels Per Connection",
+                "type": "integer"
+              },
+              "max_connections": {
+                "maximum": 4096,
+                "minimum": 16,
+                "title": "Max Connections",
+                "type": "integer"
+              },
+              "max_message_bytes": {
+                "maximum": 16777216,
+                "minimum": 1024,
+                "title": "Max Message Bytes",
+                "type": "integer"
+              },
+              "memory_high_watermark_percent": {
+                "default": 60,
+                "maximum": 80,
+                "minimum": 40,
+                "title": "Memory High Watermark Percent",
+                "type": "integer"
+              },
+              "namespace": {
+                "default": "bigrae-rabbitmq",
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "title": "Namespace",
+                "type": "string"
+              },
+              "prefetch_count": {
+                "maximum": 256,
+                "minimum": 1,
+                "title": "Prefetch Count",
+                "type": "integer"
+              },
+              "queue_duties": {
+                "items": {
+                  "$ref": "#/$defs/RabbitmqQueueDuty"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Queue Duties",
+                "type": "array"
+              },
+              "storage_size_gib": {
+                "maximum": 2048,
+                "minimum": 10,
+                "title": "Storage Size Gib",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hostname",
+              "storage_size_gib",
+              "max_message_bytes",
+              "max_connections",
+              "max_channels_per_connection",
+              "prefetch_count",
+              "disk_free_limit_gib",
+              "queue_duties"
+            ],
+            "title": "RabbitmqSettings",
+            "type": "object"
+          },
           "RangeHost": {
             "additionalProperties": false,
             "description": "Separate KVM host with mirrored data disks and explicit placement bounds.",
@@ -5897,6 +6090,75 @@
             "title": "RangeSettings",
             "type": "object"
           },
+          "RedisSettings": {
+            "additionalProperties": false,
+            "description": "Typed P06 authenticated TLS Redis advisory-cache bounds (DB 0 Channels, DB 1 admission).",
+            "properties": {
+              "eviction_policy": {
+                "default": "noeviction",
+                "enum": [
+                  "noeviction",
+                  "volatile-lru",
+                  "volatile-ttl"
+                ],
+                "title": "Eviction Policy",
+                "type": "string"
+              },
+              "hostname": {
+                "maxLength": 253,
+                "minLength": 4,
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+                "title": "Hostname",
+                "type": "string"
+              },
+              "max_clients": {
+                "maximum": 4096,
+                "minimum": 16,
+                "title": "Max Clients",
+                "type": "integer"
+              },
+              "max_memory_mib": {
+                "maximum": 65536,
+                "minimum": 128,
+                "title": "Max Memory Mib",
+                "type": "integer"
+              },
+              "memory_limit_mib": {
+                "maximum": 131072,
+                "minimum": 256,
+                "title": "Memory Limit Mib",
+                "type": "integer"
+              },
+              "namespace": {
+                "default": "bigrae-redis",
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "title": "Namespace",
+                "type": "string"
+              },
+              "storage_size_gib": {
+                "anyOf": [
+                  {
+                    "maximum": 512,
+                    "minimum": 2,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Storage Size Gib"
+              }
+            },
+            "required": [
+              "hostname",
+              "max_memory_mib",
+              "memory_limit_mib",
+              "max_clients"
+            ],
+            "title": "RedisSettings",
+            "type": "object"
+          },
           "StorageBucketSettings": {
             "additionalProperties": false,
             "description": "One isolated RGW bucket duty with bounded byte and object quotas.",
@@ -6045,6 +6307,17 @@
           },
           "inventory": {
             "$ref": "#/$defs/OnpremInventory"
+          },
+          "messaging": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MessagingSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "network": {
             "$ref": "#/$defs/OnpremNetwork"

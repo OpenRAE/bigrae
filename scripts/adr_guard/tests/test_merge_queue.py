@@ -65,6 +65,23 @@ def _require_code_scanning_check(ruleset: dict) -> None:
     )
 
 
+def _add_merge_queue(ruleset: dict) -> None:
+    ruleset["rules"].append(
+        {
+            "type": "merge_queue",
+            "parameters": {
+                "merge_method": "SQUASH",
+                "grouping_strategy": "ALLGREEN",
+                "max_entries_to_build": 5,
+                "min_entries_to_merge": 1,
+                "max_entries_to_merge": 5,
+                "min_entries_to_merge_wait_minutes": 5,
+                "check_response_timeout_minutes": 60,
+            },
+        }
+    )
+
+
 class DevMergeQueueTest(unittest.TestCase):
     """The ruleset and the producer workflows hold the ADR-003-R9 contract."""
 
@@ -100,14 +117,10 @@ class DevMergeQueueTest(unittest.TestCase):
 
     def test_ruleset_breaks_fail(self) -> None:
         cases = {
-            "no merge queue": (_drop_rule("merge_queue"), "must have a merge_queue rule"),
-            "single-entry groups": (
-                _set_param("merge_queue", "max_entries_to_merge", 1),
-                "max_entries_to_merge must be at least 2",
-            ),
-            "strict checks": (
-                _set_param("required_status_checks", "strict_required_status_checks_policy", True),
-                "must not require strict status checks",
+            "merge queue present": (_add_merge_queue, "must not have a merge_queue rule"),
+            "non-strict checks": (
+                _set_param("required_status_checks", "strict_required_status_checks_policy", False),
+                "must require strict status checks",
             ),
             "main targeted": (_include(["refs/heads/dev", "refs/heads/main"]), "must include exactly refs/heads/dev"),
             "no required checks": (_drop_rule("required_status_checks"), "must have a required_status_checks rule"),
@@ -120,34 +133,19 @@ class DevMergeQueueTest(unittest.TestCase):
                 messages = self._violations(ruleset_mutation=mutation)
                 self.assertTrue(any(expected in m for m in messages), messages)
 
-    def test_non_strict_without_queue_fails(self) -> None:
-        messages = self._violations(ruleset_mutation=_drop_rule("merge_queue"))
-        self.assertTrue(any("only when it uses the merge queue" in m for m in messages), messages)
-
     def test_producer_breaks_fail(self) -> None:
         cases = {
-            "title lint without merge_group": (
-                ("pr-title-lint.yml", "  merge_group:\n    types: [checks_requested]\n", ""),
-                "'Lint PR title' must run on merge_group",
-            ),
-            "codeql without merge_group": (
-                ("codeql-analysis.yml", "  merge_group:\n    types: [checks_requested]\n", ""),
-                "'CodeQL' must run on merge_group",
-            ),
-            "PR Gate filters out merge_group": (
-                (
-                    "deploy.yml",
-                    "if: ${{ always() && (github.event_name == 'pull_request' || "
-                    "github.event_name == 'merge_group') }}\n    runs-on: ubuntu-latest\n    steps:\n"
-                    "      - name: Assert required PR jobs passed",
-                    "if: ${{ always() && github.event_name == 'pull_request' }}\n    runs-on: ubuntu-latest\n"
-                    "    steps:\n      - name: Assert required PR jobs passed",
-                ),
-                "'PR Gate' filters events without merge_group",
-            ),
             "title lint skips dev": (
                 ("pr-title-lint.yml", "    branches:\n      - dev\n      - main\n", "    branches:\n      - main\n"),
                 "'Lint PR title' must run on pull_request to dev",
+            ),
+            "codeql skips dev": (
+                (
+                    "codeql-analysis.yml",
+                    "  pull_request:\n    branches:\n      - main\n      - dev\n",
+                    "  pull_request:\n    branches:\n      - main\n",
+                ),
+                "'CodeQL' must run on pull_request to dev",
             ),
         }
         for label, (edit, expected) in cases.items():

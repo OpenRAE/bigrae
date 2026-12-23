@@ -312,6 +312,123 @@ class DatabaseSettings(_ContractModel):
         return self
 
 
+_QUEUE_NAME = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+_VHOST_NAME = r"^[a-z0-9][a-z0-9_-]{0,31}$"
+QueueName = Annotated[str, Field(min_length=1, max_length=64, pattern=_QUEUE_NAME)]
+VhostName = Annotated[str, Field(min_length=1, max_length=32, pattern=_VHOST_NAME)]
+ByteQuota = Annotated[int, Field(strict=True, ge=1024, le=64 * 1024 * 1024 * 1024)]
+
+
+class RabbitmqQueueDuty(_ContractModel):
+    """One bounded quorum-queue duty with non-cyclic dead-letter protection."""
+
+    name: DutyName
+    vhost: VhostName
+    queue_name: QueueName
+    dead_letter_exchange: QueueName
+    dead_letter_queue: QueueName
+    max_length: PositiveCount
+    max_length_bytes: ByteQuota
+    delivery_limit: int = Field(strict=True, ge=1, le=20)
+    dead_letter_max_length: PositiveCount
+    dead_letter_max_length_bytes: ByteQuota
+
+    @model_validator(mode="after")
+    def reject_cyclic_dead_letter(self) -> RabbitmqQueueDuty:
+        """Prevent a queue from dead-lettering directly back to itself."""
+        if self.dead_letter_queue == self.queue_name:
+            raise ValueError("dead_letter_queue must differ from queue_name")
+        return self
+
+
+class RabbitmqSettings(_ContractModel):
+    """Typed P06 RabbitMQ quorum-queue capacity, limits, and duty declarations."""
+
+    namespace: Annotated[str, Field(pattern=_KUBE_NAME)] = "bigrae-rabbitmq"
+    hostname: Hostname
+    storage_size_gib: int = Field(strict=True, ge=10, le=2048)
+    max_message_bytes: int = Field(strict=True, ge=1024, le=16 * 1024 * 1024)
+    max_connections: int = Field(strict=True, ge=16, le=4096)
+    max_channels_per_connection: int = Field(strict=True, ge=1, le=256)
+    prefetch_count: int = Field(strict=True, ge=1, le=256)
+    memory_high_watermark_percent: int = Field(default=60, strict=True, ge=40, le=80)
+    disk_free_limit_gib: int = Field(strict=True, ge=2, le=512)
+    queue_duties: list[RabbitmqQueueDuty] = Field(min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def consistent_queue_duties(self) -> RabbitmqSettings:
+        """Require distinct duties, unique queue names per vhost, and acyclic DLQ routing."""
+        _validate_domain(self.hostname)
+        if self.namespace in _FORBIDDEN_WORKLOAD_NAMESPACES:
+            raise ValueError("RabbitMQ namespace must be dedicated and outside system namespaces")
+        if self.disk_free_limit_gib >= self.storage_size_gib:
+            raise ValueError("RabbitMQ disk_free_limit_gib must be less than storage_size_gib")
+        duty_names = [duty.name for duty in self.queue_duties]
+        if len(set(duty_names)) != len(duty_names):
+            raise ValueError("RabbitMQ queue duty names must be unique")
+        active = {(duty.vhost, duty.queue_name) for duty in self.queue_duties}
+        dead = {(duty.vhost, duty.dead_letter_queue) for duty in self.queue_duties}
+        exchanges = {(duty.vhost, duty.dead_letter_exchange) for duty in self.queue_duties}
+        generated_exchanges = {
+            (duty.vhost, name)
+            for duty in self.queue_duties
+            for name in (f"{duty.queue_name}.exchange", f"{duty.queue_name}.p06-probe.exchange")
+        }
+        probes = {(duty.vhost, f"{duty.queue_name}.p06-probe") for duty in self.queue_duties}
+        if len(active) != len(self.queue_duties) or len(dead) != len(self.queue_duties):
+            raise ValueError("RabbitMQ queue and dead-letter names must be unique within each vhost")
+        if len(exchanges) != len(self.queue_duties):
+            raise ValueError("RabbitMQ dead-letter exchanges must be unique within each vhost")
+        if exchanges & generated_exchanges:
+            raise ValueError(
+                "RabbitMQ dead-letter exchanges must not collide with derived publisher or probe exchanges"
+            )
+        if active & dead:
+            raise ValueError("RabbitMQ dead-letter queues must not overlap active queues in the same vhost")
+        if probes & (active | dead):
+            raise ValueError("RabbitMQ active and dead-letter queues must not collide with derived .p06-probe queues")
+        return self
+
+
+class RedisSettings(_ContractModel):
+    """Typed P06 authenticated TLS Redis advisory-cache bounds (DB 0 Channels, DB 1 admission)."""
+
+    namespace: Annotated[str, Field(pattern=_KUBE_NAME)] = "bigrae-redis"
+    hostname: Hostname
+    max_memory_mib: int = Field(strict=True, ge=128, le=65536)
+    memory_limit_mib: int = Field(strict=True, ge=256, le=131072)
+    max_clients: int = Field(strict=True, ge=16, le=4096)
+    eviction_policy: Literal["noeviction", "volatile-lru", "volatile-ttl"] = "noeviction"
+    storage_size_gib: int | None = Field(default=None, strict=True, ge=2, le=512)
+
+    @model_validator(mode="after")
+    def consistent_redis_bounds(self) -> RedisSettings:
+        """Require a dedicated namespace, valid DNS name, and headroom above maxmemory."""
+        _validate_domain(self.hostname)
+        if self.namespace in _FORBIDDEN_WORKLOAD_NAMESPACES:
+            raise ValueError("Redis namespace must be dedicated and outside system namespaces")
+        if self.memory_limit_mib <= self.max_memory_mib:
+            raise ValueError("Redis memory_limit_mib must exceed max_memory_mib")
+        return self
+
+
+class MessagingSettings(_ContractModel):
+    """Closed P06 RabbitMQ quorum-queue and authenticated TLS Redis settings."""
+
+    rabbitmq: RabbitmqSettings
+    redis: RedisSettings
+    rotation_overlap_seconds: int = Field(default=3600, strict=True, ge=60, le=86400)
+
+    @model_validator(mode="after")
+    def distinct_services(self) -> MessagingSettings:
+        """Keep RabbitMQ and Redis isolated in distinct namespaces and hostnames."""
+        if self.rabbitmq.namespace == self.redis.namespace:
+            raise ValueError("RabbitMQ and Redis must use distinct namespaces")
+        if self.rabbitmq.hostname == self.redis.hostname:
+            raise ValueError("RabbitMQ and Redis must use distinct hostnames")
+        return self
+
+
 _PVE_USER = r"^[a-z][a-z0-9._-]{1,31}@pve$"
 _PVE_ID = r"^[a-zA-Z][a-zA-Z0-9_-]{1,31}$"
 _ZFS_NAME = r"^[a-z][a-z0-9_-]{1,47}$"
@@ -378,6 +495,7 @@ class OnpremSettings(_ContractModel):
     storage: StorageSettings | None = None
     openbao: OpenbaoSettings | None = None
     database: DatabaseSettings | None = None
+    messaging: MessagingSettings | None = None
     range_hosts: RangeSettings | None = None
 
     @model_validator(mode="after")
@@ -397,6 +515,8 @@ class OnpremSettings(_ContractModel):
             self._openbao_network_bindings()
         if self.database is not None:
             self._database_bindings()
+        if self.messaging is not None:
+            self._messaging_bindings()
         if self.range_hosts is not None:
             self._range_bindings()
         return self
@@ -462,6 +582,16 @@ class OnpremSettings(_ContractModel):
         if database.backup_bucket not in backup_buckets:
             raise ValueError("database backup_bucket must match a declared storage bucket with duty database-backups")
         self._validate_database_pki_roles(database, self.openbao)
+
+    def _messaging_bindings(self) -> None:
+        """Require completed P02/P03/P04 dependencies and non-colliding service hostnames."""
+        messaging = self.messaging
+        if messaging is None:
+            return
+        if self.foundation is None or self.storage is None or self.openbao is None:
+            raise ValueError("messaging settings require explicit foundation, storage, and openbao bindings")
+        if self.storage.rgw_hostname in (messaging.rabbitmq.hostname, messaging.redis.hostname):
+            raise ValueError("messaging hostnames must be distinct from storage.rgw_hostname")
 
     def _foundation_bindings(self, bindings: list[object]) -> None:
         """Validate complete bindings and exclude participant-controlled destinations."""
