@@ -47,7 +47,7 @@ def test_key_of_another_certificate_is_refused():
 
 
 def test_release_image_is_pinned_by_digest():
-    assert release_image("oci://registry.example.invalid/keycloak", DIGEST, "Keycloak") == (
+    assert release_image("oci://registry.example.invalid/keycloak", DIGEST) == (
         f"registry.example.invalid/keycloak@{DIGEST}"
     )
 
@@ -62,4 +62,4 @@ def test_release_image_is_pinned_by_digest():
 )
 def test_unsafe_release_image_is_refused(origin, digest):
     with pytest.raises(DeploymentInputError):
-        release_image(origin, digest, "Keycloak")
+        release_image(origin, digest)
