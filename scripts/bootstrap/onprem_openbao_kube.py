@@ -34,7 +34,7 @@ _APP_NAME_LABEL = "app.kubernetes.io/name"
 def openbao_image(manifest: OnpremReleaseManifest) -> str:
     """Resolve and validate the digest-pinned OCI image reference for OpenBao."""
     pin = manifest.components.openbao
-    return release_image(pin.origin, pin.digest, "OpenBao")
+    return release_image(pin.origin, pin.digest)
 
 
 def peer_fqdn(ordinal: int) -> str:

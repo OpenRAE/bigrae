@@ -173,6 +173,7 @@ The directory and its files must belong to the operator, with modes `0700` and `
 A different `bigrae.yaml` or release changes the input binding, and the command refuses the state.
 Adding `settings.openbao` after `ready` authorizes one narrow binding transition through [`onprem-openbao`](onprem-openbao-services.md) when all P02 fields and completed contracts match.
 Adding `settings.identity` after `database-ready` authorizes one equivalent transition through [`onprem-keycloak`](onprem-keycloak.md).
+The P06 messaging and P07 identity transitions can occur in either order.
 
 The host observer also reports `/var/lib` free space and OpenBao member storage ownership without changing disks.
 The command never relearns a contract from a running workload.

@@ -90,7 +90,7 @@ def test_drift_is_refused(service, admin):
     browser = admin.client(plan.clients[BROWSER_DUTY])
     path = f"/clients/{browser['id']}"
     admin._call("PUT", path, payload={**browser, "directAccessGrantsEnabled": True}, allowed=(204,))
-    with pytest.raises(DeploymentInputError, match="browser client differs"):
+    with pytest.raises(DeploymentInputError, match="live Keycloak client differs"):
         admin.verify_realm(plan)
     admin._call("PUT", path, payload={**browser, "directAccessGrantsEnabled": False}, allowed=(204,))
 

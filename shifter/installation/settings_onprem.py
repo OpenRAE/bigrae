@@ -574,13 +574,17 @@ class OnpremSettings(_ContractModel):
             self._openbao_network_bindings()
         if self.database is not None:
             self._database_bindings()
+        self._extension_bindings()
+        return self
+
+    def _extension_bindings(self) -> None:
+        """Validate the optional stages that extend an installed foundation."""
         if self.messaging is not None:
             self._messaging_bindings()
         if self.range_hosts is not None:
             self._range_bindings()
         if self.identity is not None:
             self._identity_bindings(self.identity)
-        return self
 
     def _validate_platform_addresses(self, bindings: list[object]) -> None:
         """Require distinct usable platform segment addresses that exclude the VIP."""
@@ -660,18 +664,28 @@ class OnpremSettings(_ContractModel):
             raise ValueError("identity installation requires foundation, storage, openbao, and database bindings")
         if identity.public_hostname == self.storage.rgw_hostname:
             raise ValueError("identity public_hostname must differ from the RGW hostname")
-        role = next((item for item in self.openbao.pki.roles if item.name == identity.server_pki_role), None)
+        self._identity_server_role(identity, self.openbao)
+        self._identity_database_duties(self.database)
+        self._identity_secret_readers(identity, self.openbao)
+
+    @staticmethod
+    def _identity_server_role(identity: IdentitySettings, openbao: OpenbaoSettings) -> None:
+        """Require one server-only PKI role for exactly the public and internal Keycloak hosts."""
+        role = next((item for item in openbao.pki.roles if item.name == identity.server_pki_role), None)
         if role is None or not role.server_flag or role.client_flag:
             raise ValueError("identity server_pki_role must match a declared server-only PKI role")
         if set(role.allowed_dns_names) != {identity.public_hostname, *_KEYCLOAK_SERVICE_NAMES}:
             raise ValueError("identity server_pki_role must name only the public and internal Keycloak hosts")
-        self._identity_database_duties(self.database)
+
+    @staticmethod
+    def _identity_secret_readers(identity: IdentitySettings, openbao: OpenbaoSettings) -> None:
+        """Require one separate OpenBao reader for each identity credential duty."""
         service_duties = [KEYCLOAK_SERVICE_DUTY_PREFIX + name for name in identity.service_clients]
         credential_duties = {KEYCLOAK_APPLICATION_DUTY, *service_duties}
         for duty in credential_duties:
-            if sum(duty in item.kv_read_duties for item in self.openbao.jwt_roles) != 1:
+            if sum(duty in item.kv_read_duties for item in openbao.jwt_roles) != 1:
                 raise ValueError("each identity credential duty requires exactly one OpenBao JWT role")
-        if any(len(credential_duties & set(item.kv_read_duties)) > 1 for item in self.openbao.jwt_roles):
+        if any(len(credential_duties & set(item.kv_read_duties)) > 1 for item in openbao.jwt_roles):
             raise ValueError("an OpenBao JWT role can read only one identity credential duty")
 
     @staticmethod

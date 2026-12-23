@@ -822,7 +822,7 @@ def test_service_retirement_waits_until_every_old_proof_expired(identity_run, mo
 def test_retained_credential_that_keycloak_refuses_is_not_ready(identity_run):
     run = _install(identity_run)
     identity_run.keycloak.clients[run.plan.clients["status"].uuid]["secret"] = "changed-outside-the-installer"
-    with pytest.raises(DeploymentInputError, match="retained status"):
+    with pytest.raises(DeploymentInputError, match="retained client credential differs"):
         identity_run().publish_active()
 
 

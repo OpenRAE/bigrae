@@ -109,7 +109,9 @@ class KeycloakTransport:
         base = self.endpoint.base_url
         if not base.startswith("https://") or not path.startswith("/"):
             raise DeploymentInputError("Keycloak requests require the fixed HTTPS issuer origin")
-        body = urlencode(form) if form is not None else json.dumps(payload) if payload is not None else None
+        body = json.dumps(payload) if payload is not None else None
+        if form is not None:
+            body = urlencode(form)
         envelope = {
             "url": base + path,
             "connect_address": self.endpoint.connect_address,
@@ -174,7 +176,8 @@ class RealmPlan:
 
     def with_client(self, duty: str, record: ClientRecord) -> RealmPlan:
         """Return this plan with one replaced client identity."""
-        return replace(self, clients={**self.clients, duty: record})
+        plan: RealmPlan = replace(self, clients={**self.clients, duty: record})
+        return plan
 
 
 def realm_plan(
@@ -452,7 +455,7 @@ class KeycloakAdmin:
         """Call one administration path below the owned realm."""
         response = self._send(method, f"/admin/realms/{self.realm}{path}", payload)
         if response.status not in allowed:
-            raise DeploymentInputError(f"Keycloak administration returned an unexpected status {response.status}")
+            raise DeploymentInputError("Keycloak administration returned an unexpected status")
         return response.data
 
     def _mapping(self, path: str) -> JsonObject:
@@ -597,14 +600,14 @@ class KeycloakAdmin:
             expected = client_document(plan, duty, "")
             actual = live[record.client_id]
             if not _client_matches(expected, actual):
-                raise DeploymentInputError(f"the live Keycloak {duty} client differs from the installation")
+                raise DeploymentInputError("a live Keycloak client differs from the installation")
             # The account grant and the token scope must both hold the declared rights and no other.
             rights = {"realm-management": {"view-users"}} if duty == STATUS_DUTY else {}
             holders = [f"/clients/{record.uuid}/scope-mappings"]
             if duty != BROWSER_DUTY:
                 holders.append(f"/users/{self.service_subject(record)}/role-mappings")
             if any(self._client_roles(path) != rights for path in holders):
-                raise DeploymentInputError(f"the Keycloak {duty} client has unexpected realm rights")
+                raise DeploymentInputError("a Keycloak client has unexpected realm rights")
 
     def _client_roles(self, path: str) -> dict[str, set[str]]:
         """Return the direct client roles of one user or one client scope."""
@@ -683,6 +686,7 @@ def credential_accepted(transport: KeycloakTransport, plan: RealmPlan, duty: str
 
 
 def _token_error(response: KeycloakResponse) -> object:
+    """Return the protocol error name of one token response, if it has one."""
     return response.data.get("error") if isinstance(response.data, dict) else None
 
 

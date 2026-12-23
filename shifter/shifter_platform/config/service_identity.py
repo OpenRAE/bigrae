@@ -48,15 +48,20 @@ def _aws_account() -> str:
     return str(getattr(settings, "AWS_ACCOUNT_ID", "") or "")
 
 
+def _keycloak_profile() -> ServiceProofProfile:
+    """Return the dedicated realm's profile, or an empty one for a mixed selection."""
+    try:
+        realm = realm_settings()
+    except KeycloakUnavailable:
+        # A mixed selection closes admission; no cloud profile replaces it.
+        return ServiceProofProfile(issuer="", audience="", subject_valid=valid_subject)
+    return ServiceProofProfile(issuer=realm.issuer, audience=realm.service_audience, subject_valid=valid_subject)
+
+
 def service_proof_profile() -> ServiceProofProfile:
     """Return the selected provider's issuer, audience and subject grammar."""
     if keycloak_selected():
-        try:
-            realm = realm_settings()
-        except KeycloakUnavailable:
-            # A mixed selection closes admission; no cloud profile replaces it.
-            return ServiceProofProfile(issuer="", audience="", subject_valid=valid_subject)
-        return ServiceProofProfile(issuer=realm.issuer, audience=realm.service_audience, subject_valid=valid_subject)
+        return _keycloak_profile()
     if _aws_selected():
         account = _aws_account()
         issuer = str(getattr(settings, "AWS_SERVICE_TOKEN_ISSUER", "") or "")

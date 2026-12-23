@@ -263,6 +263,24 @@ def _release_predecessor_bindings(
     return candidates
 
 
+def _authorized_predecessors(
+    config: RootConfig, full_dump: JsonObject, previous_release_digest: str | None
+) -> frozenset[str]:
+    """Compute each earlier binding that this configuration can extend, for both release digests."""
+    release_digests = [full_dump["settings"]["release_manifest_digest"]]
+    if previous_release_digest is not None:
+        release_digests.append(previous_release_digest)
+    predecessors: list[str] = []
+    for digest in release_digests:
+        include_exact = previous_release_digest is not None and digest == previous_release_digest
+        predecessors.extend(_release_predecessor_bindings(full_dump, digest, include_exact=include_exact))
+    # A later OpenBao run records the canonical form of this same configuration.
+    canonical = canonical_config_binding(config)
+    if canonical != _digest_json_document(full_dump):
+        predecessors.append(canonical)
+    return frozenset(predecessors)
+
+
 def _database_settings_and_bindings(
     inputs: Path,
     *,
@@ -278,19 +296,8 @@ def _database_settings_and_bindings(
             "database installation requires explicit foundation, storage, openbao, and database settings"
         )
     full_dump = config.model_dump(mode="json")
-    binding = _digest_json_document(full_dump)
-    release_digests = [full_dump["settings"]["release_manifest_digest"]]
-    if previous_release_digest is not None:
-        release_digests.append(previous_release_digest)
-    predecessors: list[str] = []
-    for digest in release_digests:
-        include_exact = previous_release_digest is not None and digest == previous_release_digest
-        predecessors.extend(_release_predecessor_bindings(full_dump, digest, include_exact=include_exact))
-    # A later OpenBao run records the canonical form of this same configuration.
-    canonical = canonical_config_binding(config)
-    if canonical != binding:
-        predecessors.append(canonical)
-    return config, settings, binding, frozenset(predecessors)
+    predecessors = _authorized_predecessors(config, full_dump, previous_release_digest)
+    return config, settings, _digest_json_document(full_dump), predecessors
 
 
 def _parse_backup_credentials(raw_json: str) -> tuple[str, str]:

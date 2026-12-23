@@ -72,25 +72,27 @@ def _env_csv(name: str) -> list[str]:
     return [item.strip().lower() for item in os.environ.get(name, "").split(",") if item.strip()]
 
 
+_CTF_PARTICIPANT_BACKEND = "config.auth.CTFParticipantBackend"
+
 # The dedicated backend and Keycloak select each other; a partial selection stops here (#3099).
 _KEYCLOAK_SELECTED = require_exact_selection(AUTH_PROVIDER, debug=DEBUG)
 if _KEYCLOAK_SELECTED:
     # No local platform password or development login; temporary CTF users keep theirs.
     AUTHENTICATION_BACKENDS = [
         "config.keycloak.KeycloakBackend",
-        "config.auth.CTFParticipantBackend",
+        _CTF_PARTICIPANT_BACKEND,
     ]
 elif AUTH_PROVIDER == "identity_platform":
     AUTHENTICATION_BACKENDS = [
         "config.identity_platform.IdentityPlatformBackend",
         "config.auth.PlatformModelBackend",
-        "config.auth.CTFParticipantBackend",
+        _CTF_PARTICIPANT_BACKEND,
     ]
 else:
     AUTHENTICATION_BACKENDS = [
         "config.oidc.ShifterOIDCBackend",
         "config.auth.PlatformModelBackend",
-        "config.auth.CTFParticipantBackend",
+        _CTF_PARTICIPANT_BACKEND,
     ]
 
 CTF_PARTICIPANT_ACCOUNT_RETENTION_HOURS = int(os.environ.get("CTF_PARTICIPANT_ACCOUNT_RETENTION_HOURS", "24"))

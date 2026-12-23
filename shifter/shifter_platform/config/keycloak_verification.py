@@ -83,6 +83,7 @@ def keycloak_selected() -> bool:
 
 
 def _setting(name: str) -> str:
+    """Return one setting as text, and empty text for an absent value."""
     return str(getattr(settings, name, "") or "")
 
 
@@ -108,6 +109,16 @@ def realm_settings() -> RealmSettings:
     return RealmSettings(**values, access_token_seconds=int(settings.KEYCLOAK_ACCESS_TOKEN_SECONDS))
 
 
+def _bounded_body(response: requests.Response, deadline: float) -> bytes:
+    """Read one response body within the size and time limits."""
+    body = b""
+    for chunk in response.iter_content(65_536):
+        body += chunk
+        if len(body) > _MAX_RESPONSE_BYTES or time.monotonic() > deadline:
+            raise KeycloakUnavailable(_UNAVAILABLE)
+    return body
+
+
 def _exchange(
     realm: RealmSettings,
     method: str,
@@ -121,7 +132,6 @@ def _exchange(
     if bearer is not None:
         headers["Authorization"] = f"Bearer {bearer}"
     deadline = time.monotonic() + _TOTAL_SECONDS
-    body = b""
     try:
         with requests.Session() as session:
             # Process proxies, netrc credentials, and CA overrides must not apply.
@@ -136,12 +146,10 @@ def _exchange(
                 verify=realm.ca_file,
                 stream=True,
             ) as response:
-                for chunk in response.iter_content(65_536):
-                    body += chunk
-                    if len(body) > _MAX_RESPONSE_BYTES or time.monotonic() > deadline:
-                        raise KeycloakUnavailable(_UNAVAILABLE)
+                body = _bounded_body(response, deadline)
                 return response.status_code, json.loads(body) if body else None
-    except (requests.RequestException, OSError, ValueError):
+    except (OSError, ValueError):
+        # Each error of the requests library is an OSError.
         raise KeycloakUnavailable(_UNAVAILABLE) from None
 
 
@@ -193,13 +201,13 @@ class _StatusToken:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._token = ""
+        self._token: str | None = None
         self._expires = float("-inf")
 
-    def get(self, realm: RealmSettings, *, rejected: str = "") -> str:
+    def get(self, realm: RealmSettings, *, rejected: str | None = None) -> str:
         """Return a current token, and replace one that Keycloak rejected."""
         with self._lock:
-            if self._token == rejected or _monotonic() >= self._expires:
+            if self._token is None or self._token == rejected or _monotonic() >= self._expires:
                 form = {
                     "grant_type": "client_credentials",
                     "client_id": realm.status_client_id,
@@ -259,25 +267,32 @@ def _verified_claims(realm: RealmSettings, token: object, *, audience: str, requ
     return claims
 
 
+def _valid_login_facts(claims: Mapping[str, Any]) -> bool:
+    """Return whether the login time, provider session, and verified email have their exact types."""
+    auth_time, sid, email = claims["auth_time"], claims["sid"], claims["email"]
+    return (
+        type(auth_time) is int
+        and 0 <= auth_time <= int(time.time())
+        and isinstance(sid, str)
+        and 1 <= len(sid) <= 128
+        and isinstance(email, str)
+        and bool(email.strip())
+        and claims["email_verified"] is True
+    )
+
+
 def verify_human_token(token: object, *, nonce: str) -> dict[str, Any]:
     """Return the claims of one completed multifactor login for this browser client."""
     realm = realm_settings()
     required = ["auth_time", "nonce", "acr", "sid", "email", "email_verified"]
     claims = _verified_claims(realm, token, audience=realm.client_id, required=required)
-    auth_time, sid, email = claims["auth_time"], claims["sid"], claims["email"]
     if (
         claims["azp"] != realm.client_id
         or claims.get("typ") != "ID"
         or not nonce
         or claims["nonce"] != nonce
         or claims["acr"] != ASSURANCE_LEVEL
-        or type(auth_time) is not int
-        or not 0 <= auth_time <= int(time.time())
-        or not isinstance(sid, str)
-        or not 1 <= len(sid) <= 128
-        or not isinstance(email, str)
-        or not email.strip()
-        or claims["email_verified"] is not True
+        or not _valid_login_facts(claims)
     ):
         raise KeycloakDenied(_DENIED)
     return claims

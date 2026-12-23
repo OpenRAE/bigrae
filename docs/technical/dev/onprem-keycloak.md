@@ -124,5 +124,6 @@ KEYCLOAK_NATIVE_TESTS=1 uv run pytest -n0 tests/config/test_keycloak_native.py
 
 The native tests need Docker.
 They start the pinned Keycloak and PostgreSQL images with the installer SQL, server options and realm document.
+A private socket carries the synthetic client credentials between the two test processes.
 The [OpenBao live test](https://github.com/OpenRAE/bigrae/blob/dev/scripts/bootstrap/tests/test_onprem_openbao_live.py) writes, reads and destroys the client credentials on a real three-member cluster.
 These tests do not cover network isolation, a multiple-host installation or credential delivery to a running consumer.

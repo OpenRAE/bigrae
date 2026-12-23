@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import time
 import uuid
@@ -43,28 +44,28 @@ BOOTSTRAP_DIR = Path(__file__).resolve().parents[4] / "scripts" / "bootstrap"
 
 
 class Realm:
-    """Drive the harness process over JSON lines."""
+    """Drive the harness process over a private socket with JSON lines."""
 
     def __init__(self) -> None:
         uv = shutil.which("uv")
         assert uv is not None
-        self.process = subprocess.Popen(  # noqa: S603 - fixed local harness
-            [uv, "run", "python", "-m", "tests.keycloak_harness"],
-            cwd=BOOTSTRAP_DIR,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
+        self.channel, remote = socket.socketpair()
+        with remote:
+            self.process = subprocess.Popen(  # noqa: S603 - fixed local harness
+                [uv, "run", "python", "-m", "tests.keycloak_harness", str(remote.fileno())],
+                cwd=BOOTSTRAP_DIR,
+                pass_fds=(remote.fileno(),),
+            )
+        self.replies = self.channel.makefile()
         self.facts = self._read()
 
     def _read(self):
-        line = self.process.stdout.readline()
+        line = self.replies.readline()
         assert line, "the Keycloak harness stopped"
         return json.loads(line)
 
     def call(self, operation: str, **values):
-        self.process.stdin.write(json.dumps({"op": operation, **values}) + "\n")
-        self.process.stdin.flush()
+        self.channel.sendall(json.dumps({"op": operation, **values}).encode() + b"\n")
         return self._read()
 
     def admin(self, method: str, target: str, payload=None):
@@ -83,9 +84,9 @@ class Realm:
         return response.json()
 
     def close(self) -> None:
-        self.process.stdin.close()
+        self.replies.close()
+        self.channel.close()
         self.process.wait(timeout=60)
-        self.process.stdout.close()
 
 
 @pytest.fixture(scope="module")

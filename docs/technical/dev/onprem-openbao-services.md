@@ -72,7 +72,7 @@ The `--state` directory retains value-free metadata and the local bootstrap list
 
 Adding `settings.openbao` after P02 authorizes a narrow `journal.json` binding transition only when `ContractCustody` is complete and all P02 fields match.
 Subsequent P05 database release upgrades from `database-ready` reuse the same predecessor transition check to preserve completed custody lineage.
-An OpenBao run after the P05 or P07 stage keeps the completed contracts and records the canonical binding of the same configuration.
+An OpenBao run after the P05, P06 or P07 stage keeps the completed contracts and records the canonical binding of the same configuration.
 
 ## Rotation, authentication, and limits
 

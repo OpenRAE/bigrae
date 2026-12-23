@@ -43,6 +43,7 @@ Both namespaces carry `foundation-default-deny` and explicit DNS egress.
 The `keycloak_migrator` login acts as the owner role of the identity database.
 The `keycloak_runtime` login can read and change rows, but it cannot change the schema.
 The [Keycloak identity command](onprem-keycloak.md) uses these two duties.
+A database run after an OpenBao run accepts the canonical binding of the same configuration.
 
 ## Operating limits
 

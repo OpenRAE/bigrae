@@ -34,6 +34,8 @@ _NS_LABEL = "kubernetes.io/metadata.name"
 DATA_MOUNT = "/opt/keycloak/data"
 _TLS_MOUNT = "/etc/keycloak/tls"
 _CA_MOUNT = "/etc/keycloak/database-ca"
+# A mount point in the container for an emptyDir that only one Pod can use, not a shared directory.
+_TMP_MOUNT = "/tmp"  # noqa: S108  # nosec B108  # NOSONAR
 _POD_POLICY = "dedicated-identity-pods"
 _ADMISSION_VERSION = "admissionregistration.k8s.io/v1"
 
@@ -115,6 +117,7 @@ def identity_namespace(installation_id: str) -> JsonObject:
 
 
 def _secret_variable(name: str, secret: str, key: str) -> JsonObject:
+    """Render one environment variable that reads a Secret key."""
     return {"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": key}}}
 
 
@@ -151,7 +154,7 @@ def _pod_spec(image: str, account: str, arguments: list[str], environment: list[
                 "volumeMounts": [
                     {"name": "tls", "mountPath": _TLS_MOUNT, "readOnly": True},
                     {"name": "database-ca", "mountPath": _CA_MOUNT, "readOnly": True},
-                    {"name": "tmp", "mountPath": "/tmp"},  # nosec B108 # noqa: S108
+                    {"name": "tmp", "mountPath": _TMP_MOUNT},
                     # The transaction manager needs a writable object store under a read-only root.
                     {"name": "data", "mountPath": DATA_MOUNT},
                 ],
@@ -175,12 +178,14 @@ def _binding(settings: OnpremSettings, duty: str) -> tuple[str, str]:
 
 
 def _public_url(settings: OnpremSettings) -> str:
+    """Return the public HTTPS origin of the identity service."""
     if settings.identity is None:
         raise DeploymentInputError("identity installation requires explicit identity settings")
     return f"https://{settings.identity.public_hostname}"
 
 
 def _jdbc(settings: OnpremSettings) -> str:
+    """Return the verified TLS address of the identity database."""
     if settings.database is None:
         raise DeploymentInputError("identity installation requires database settings")
     host = f"{READ_WRITE_SERVICE}.{DATABASE_NAMESPACE}.svc.cluster.local"
@@ -207,6 +212,7 @@ def server_objects(settings: OnpremSettings, installation_id: str, image: str) -
     )
 
     def probe(path: str, failures: int) -> JsonObject:
+        """Render one HTTPS probe of the private management port."""
         target = {"path": path, "port": MANAGEMENT_PORT, "scheme": "HTTPS"}
         return {"httpGet": target, "periodSeconds": 5, "timeoutSeconds": 5, "failureThreshold": failures}
 
@@ -279,6 +285,7 @@ def migration_job(settings: OnpremSettings, installation_id: str, image: str, cl
 
 
 def _network_policy(name: str, selector: JsonObject, **rules: list[JsonObject]) -> JsonObject:
+    """Render one NetworkPolicy in the identity namespace."""
     return {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
@@ -428,6 +435,7 @@ def owned_namespace(access: HostAccess, installation_id: str) -> None:
 
 
 def _now() -> str:
+    """Return the current time in the Kubernetes microsecond format."""
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 

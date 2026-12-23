@@ -303,6 +303,7 @@ Both providers use the same principal, credential and OpenFGA contracts. The
 records the AWS bindings and their approved deviations.
 The dedicated on-premises backend has a separate [Keycloak identity reference](dev/onprem-keycloak.md).
 That backend stays closed until its support profile opens.
+Each provider selection keeps the local login backend for temporary CTF users.
 
 On GCP, the browser gateway uses its dedicated Google workload identity to
 call the portal's HTTPS authority endpoint. Deployment obtains that identity's

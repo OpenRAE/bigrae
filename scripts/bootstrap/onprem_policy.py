@@ -24,13 +24,13 @@ CEL_EXPRESSION_LIMIT = 100_000
 _IMAGE = re.compile(r"[a-z0-9][a-z0-9.:-]*/[a-zA-Z0-9_./-]+(?::[a-zA-Z0-9_.-]+)?@sha256:[0-9a-f]{64}")
 
 
-def release_image(origin: str, digest: str, title: str) -> str:
+def release_image(origin: str, digest: str) -> str:
     """Resolve one release component to its exact digest-pinned OCI image reference."""
     if not origin.startswith("oci://"):
-        raise DeploymentInputError(f"{title} requires an exact OCI image origin")
+        raise DeploymentInputError("a release image requires an exact OCI image origin")
     image = origin.removeprefix("oci://") + "@" + digest
     if _IMAGE.fullmatch(image) is None:
-        raise DeploymentInputError(f"{title} image reference must include an exact sha256 digest")
+        raise DeploymentInputError("a release image reference must include an exact sha256 digest")
     return image
 
 

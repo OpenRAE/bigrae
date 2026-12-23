@@ -505,9 +505,9 @@ def _serve_operation(
     raise AssertionError(f"unknown harness operation {operation}")
 
 
-def serve() -> None:
-    """Serve one harness over JSON lines until standard input closes."""
-    with keycloak_harness() as harness:
+def serve(descriptor: int) -> None:
+    """Serve one harness over a private inherited socket, because a reply can contain a client secret."""
+    with socket.socket(fileno=descriptor) as channel, channel.makefile() as requests, keycloak_harness() as harness:
         plan = harness.plan
         facts = {
             "issuer": plan.issuer,
@@ -518,11 +518,11 @@ def serve() -> None:
             "administrator": plan.application_administrator.uuid,
             "clients": {duty: [item.client_id, harness.client_secrets[duty]] for duty, item in plan.clients.items()},
         }
-        print(json.dumps(facts), flush=True)
+        channel.sendall(json.dumps(facts).encode() + b"\n")
         browsers: dict[str, NativeBrowser] = {}
-        for line in sys.stdin:
-            print(json.dumps(_serve_operation(harness, browsers, json.loads(line))), flush=True)
+        for line in requests:
+            channel.sendall(json.dumps(_serve_operation(harness, browsers, json.loads(line))).encode() + b"\n")
 
 
 if __name__ == "__main__":
-    serve()
+    serve(int(sys.argv[1]))

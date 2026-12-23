@@ -171,7 +171,22 @@ def _generation(value: JsonObject) -> int:
 
 
 def _record(value: JsonObject) -> ClientRecord:
+    """Return the client identity in one retained entry."""
     return ClientRecord(value["client_id"], value["uuid"])
+
+
+def _valid_client_entry(item: JsonObject) -> bool:
+    """Require the closed form of one active client and its optional successor."""
+    return (
+        set(item) == {"active", "next"}
+        and set(item["active"]) == _CLIENT_KEYS
+        and (item["next"] is None or set(item["next"]) == _NEXT_KEYS)
+    )
+
+
+def _valid_identifiers(identifiers: JsonObject) -> bool:
+    """Require one canonical identifier for the realm and for each native user."""
+    return set(identifiers) == {"realm", *_USERS} and all(str(uuid.UUID(item)) == item for item in identifiers.values())
 
 
 def _valid_custody(value: object, state: FoundationState, issuer: str, duties: set[str]) -> bool:
@@ -183,15 +198,9 @@ def _valid_custody(value: object, state: FoundationState, issuer: str, duties: s
         value["installation_id"] == state.installation_id
         and value["issuer"] == issuer
         and type(value["realm_created"]) is bool
-        and set(value["identifiers"]) == {"realm", *_USERS}
-        and all(str(uuid.UUID(item)) == item for item in value["identifiers"].values())
+        and _valid_identifiers(value["identifiers"])
         and set(clients) == duties
-        and all(
-            set(item) == {"active", "next"}
-            and set(item["active"]) == _CLIENT_KEYS
-            and (item["next"] is None or set(item["next"]) == _NEXT_KEYS)
-            for item in clients.values()
-        )
+        and all(_valid_client_entry(item) for item in clients.values())
     )
 
 
@@ -323,7 +332,7 @@ class IdentityRun:
         """Read the complete credential of one live client without a login."""
         plan = self.plan
         if self.admin.client(record) is None:
-            raise DeploymentInputError(f"the published Keycloak {duty} client is missing")
+            raise DeploymentInputError("a published Keycloak client is missing")
         data = {
             "issuer": plan.issuer,
             "client_id": record.client_id,
@@ -340,7 +349,7 @@ class IdentityRun:
         """Read one live credential and prove that Keycloak accepts it."""
         data, subject = self._live_credential(record, duty)
         if not credential_accepted(self.transport, self.plan, duty, record.client_id, data["client_secret"]):
-            raise DeploymentInputError(f"Keycloak refused the {duty} client credential")
+            raise DeploymentInputError("Keycloak refused a published client credential")
         return data, subject
 
     def _verify_published(self, duty: str, entry: JsonObject) -> None:
@@ -350,7 +359,7 @@ class IdentityRun:
         """
         data, subject = self._live_credential(_record(entry), duty)
         if subject != entry["subject"] or self.store.read(duty, entry["kv_version"]) != data:
-            raise DeploymentInputError(f"the retained {duty} client credential differs from Keycloak")
+            raise DeploymentInputError("a retained client credential differs from Keycloak")
 
     def install_realm(self, passwords: Mapping[str, str] | None) -> None:
         """Create the realm once from retained identifiers and refuse a missing retained realm."""
@@ -382,7 +391,7 @@ class IdentityRun:
         for duty, item in self.custody.records("next").items():
             if self.admin.client(item) is None:
                 if clients[duty]["next"]["published_at"] is not None:
-                    raise DeploymentInputError(f"the published Keycloak {duty} client is missing")
+                    raise DeploymentInputError("a published Keycloak client is missing")
                 continue
             if clients[duty]["next"]["closing"]:
                 # An interrupted retirement can leave the old client enabled, disabled, or deleted.
@@ -440,6 +449,16 @@ class IdentityRun:
         pending |= {"kv_version": version, "subject": subject, "baseline": baseline, "published_at": int(time.time())}
         self.custody.save("identity-rotation-published")
 
+    def _destroy_retired(self, duty: str, entry: JsonObject, old: ClientRecord) -> None:
+        """Destroy one disabled client and its secret after Keycloak refuses it and its proofs expire."""
+        if credential_accepted(self.transport, self.plan, duty, old.client_id, self.admin.client_secret(old)):
+            raise DeploymentInputError("Keycloak still accepts the retired identity credential")
+        if duty.startswith(SERVICE_DUTY_PREFIX):
+            self._expire_proofs()
+            self._verify_published(duty, entry["next"])
+        self.store.destroy(duty, entry["active"]["kv_version"])
+        self.admin.delete_client(old)
+
     def retire(self, duty: str) -> None:
         """Retire the old client only after its consumer used the new one."""
         entry = self.custody.value["clients"][duty]
@@ -464,13 +483,7 @@ class IdentityRun:
         if not used:
             raise DeploymentInputError("the rotation overlap ended without consumer use; the old client is closed")
         if live:
-            if credential_accepted(self.transport, self.plan, duty, old.client_id, self.admin.client_secret(old)):
-                raise DeploymentInputError("Keycloak still accepts the retired identity credential")
-            if duty.startswith(SERVICE_DUTY_PREFIX):
-                self._expire_proofs()
-                self._verify_published(duty, pending)
-            self.store.destroy(duty, entry["active"]["kv_version"])
-            self.admin.delete_client(old)
+            self._destroy_retired(duty, entry, old)
         self.custody.value["clients"][duty] = {"active": {key: pending[key] for key in _CLIENT_KEYS}, "next": None}
         self.plan = self.plan.with_client(duty, _record(pending))
         self.custody.save("identity-rotation-retired")
@@ -583,7 +596,7 @@ def _verified_identity_release(release: Path, workdir: Path, settings: OnpremSet
     pin = manifest.components.keycloak
     digest = manifest.identity.keycloak_images.digest
     archive = copy_verified(release / IDENTITY_IMAGES_ARCHIVE, workdir / IDENTITY_IMAGES_ARCHIVE, digest)
-    return release_image(pin.origin, pin.digest, "Keycloak"), archive, digest
+    return release_image(pin.origin, pin.digest), archive, digest
 
 
 @dataclass(frozen=True)
@@ -603,14 +616,15 @@ class _Cluster:
         items: list[JsonObject] = json.loads(result.stdout).get("items", [])
         return items
 
-    def _until(self, ready: object, seconds: int, error: str) -> None:
+    def _until(self, ready: Callable[[], bool], seconds: int) -> bool:
         """Poll one condition and renew the lease, so that a long wait keeps ownership."""
         deadline = time.monotonic() + seconds
-        while not ready():  # type: ignore[operator]
+        while not ready():
             if time.monotonic() >= deadline:
-                raise DeploymentInputError(error)
+                return False
             time.sleep(5)
             self.lease.renew()
+        return True
 
     def stop_servers(self) -> None:
         """Stop every server, because the native recovery command requires stopped nodes."""
@@ -620,7 +634,8 @@ class _Cluster:
         ).stdout.strip()
         if found:
             self.primary.kubectl("scale", found, "-n", KEYCLOAK_NAMESPACE, "--replicas=0")
-        self._until(lambda: not self._pods(), 180, "the earlier Keycloak servers did not stop")
+        if not self._until(lambda: not self._pods(), 180):
+            raise DeploymentInputError("the earlier Keycloak servers did not stop")
 
     def migrate(self, client_id: str, client_secret: str, password: str) -> None:
         """Run the schema and temporary administrator duty, then remove its credentials."""
@@ -636,13 +651,15 @@ class _Cluster:
             apply(self.primary, [migration_job(self.settings, self.installation_id, self.image, client_id)])
 
             def finished() -> bool:
+                """Return whether the migration succeeded, and stop after its last failure."""
                 raw = kubectl("get", "job", client_id, "-n", KEYCLOAK_NAMESPACE, "-o", "json").stdout
                 status = json.loads(raw).get("status", {})
                 if status.get("failed", 0) > 1:
                     raise DeploymentInputError("the Keycloak schema migration failed")
                 return bool(status.get("succeeded"))
 
-            self._until(finished, 660, "the Keycloak schema migration did not finish")
+            if not self._until(finished, 660):
+                raise DeploymentInputError("the Keycloak schema migration did not finish")
         finally:
             kubectl("delete", "secret", MIGRATION_SECRET, "-n", KEYCLOAK_NAMESPACE, "--ignore-not-found")
             kubectl("delete", "job", client_id, "-n", KEYCLOAK_NAMESPACE, "--ignore-not-found")
@@ -653,7 +670,8 @@ class _Cluster:
         apply(self.primary, server_objects(self.settings, self.installation_id, self.image))
         assert self.settings.identity is not None
         replicas = self.settings.identity.replicas
-        self._until(lambda: self._ready_pods() == replicas, 600, "the Keycloak servers did not become ready")
+        if not self._until(lambda: self._ready_pods() == replicas, 600):
+            raise DeploymentInputError("the Keycloak servers did not become ready")
 
     def _ready_pods(self) -> int:
         """Count ready Pods that run the exact release digest."""

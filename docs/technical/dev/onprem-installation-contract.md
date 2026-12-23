@@ -81,6 +81,7 @@ The foundation bootstrap requires all four.
 The optional `storage` record pins `rook_chart`, `storage_images`, and `storage_configuration` for `onprem-storage`.
 The optional `openbao` record pins `image_archive` and `configuration` for the [OpenBao command](onprem-openbao-services.md).
 The optional `database` record pins `cnpg_chart`, `database_images`, and `database_configuration` for the [database command](onprem-database.md).
+One OpenBao JWT role can read only one identity credential duty.
 The optional `identity` record pins `keycloak_images` for the [identity command](onprem-keycloak.md).
 
 The initial architecture is `amd64`.
